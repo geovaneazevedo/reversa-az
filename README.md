@@ -14,15 +14,17 @@ Esta distribuição contém as ferramentas de coordenação. Cada equipe mantém
 
 Código sob [licença MIT](LICENSE). As [atribuições de terceiros](THIRD_PARTY_NOTICES.md) acompanham o pacote.
 
+Um [monitor local opcional](payload/.reversa/central/README.md#monitor-de-opiniões-87) encaminha opiniões textuais autorizadas entre Codex e Claude com as conversas fechadas. A instalação não habilita tarefas de fundo.
+
 ## Primeiro acesso
 
-Abra [primeiro-acesso.html](primeiro-acesso.html) diretamente no navegador, na raiz da distribuição. Se ainda não tiver Git ou Node.js, [baixe o HTML da versão 8.6.0](https://raw.githubusercontent.com/geovaneazevedo/reversa-az/v8.6.0/primeiro-acesso.html) e salve-o como arquivo HTML. Confirme a origem antes de abrir. Guarde-o fora do projeto. A página funciona offline, sem servidor, login ou instalação.
+Abra [primeiro-acesso.html](primeiro-acesso.html) diretamente no navegador, na raiz da distribuição. Se ainda não tiver Git ou Node.js, [baixe o HTML da versão 8.7.0](https://raw.githubusercontent.com/geovaneazevedo/reversa-az/v8.7.0/primeiro-acesso.html) e salve-o como arquivo HTML. Confirme a origem antes de abrir. Guarde-o fora do projeto. A página funciona offline, sem servidor, login ou instalação.
 
 1. Escolha [como conectar o projeto](docs/instalacao.md#escolher-como-conectar-o-projeto). **Criar repositório privado** prepara um novo destino no GitHub. **Conectar repositório** preserva um projeto existente. **Somente local** dispensa GitHub. A recomendação depende do diagnóstico e não autoriza a criação.
 2. Escolha o cliente de IA, use **Revisar pedido completo** e **Copiar pedido** e cole o texto na conversa que você abriu. A página não ativa IA, executa comandos nem envia dados.
 3. Marque apenas o que conferiu ou use **Importar relatório** com o [JSON do diagnóstico](docs/instalacao.md#diagnóstico). Em **Revisão**, retome as pendências. Antes de autorizar mudanças, confira as evidências no projeto. Escolher um modo ou uma proposta de edição não concede acesso.
 
-A 8.6.0 mantém a política de impacto da 8.3. Se ainda houver sessões da 8.2, [coordene a migração](docs/instalacao.md#migrar-todas-as-sessões-para-a-830) antes de criar tarefas.
+A 8.7.0 mantém a política de impacto da 8.3. Se ainda houver sessões da 8.2, [coordene a migração](docs/instalacao.md#migrar-todas-as-sessões-para-a-830) antes de criar tarefas.
 
 ## Pedir em linguagem natural
 
@@ -30,11 +32,11 @@ Abra esta distribuição com Codex, Claude Code, Google Antigravity, Gemini CLI 
 
 **Instalar em um projeto**
 
-> Prepare a instalação local do Reversa AZ v8.6.0 em C:/dev/MeuProjeto. Confira o commit aprovado `<SHA>` e o manifesto. Simule, preserve minhas instruções locais e mostre o plano para minha autorização. Depois da aplicação autorizada, confira o status final.
+> Prepare a instalação local do Reversa AZ v8.7.0 em C:/dev/MeuProjeto. Confira o commit aprovado `<SHA>` e o manifesto. Simule, preserve minhas instruções locais e mostre o plano para minha autorização. Depois da aplicação autorizada, confira o status final.
 
 **Preparar também a Central**
 
-> Instale o Reversa AZ v8.6.0 nesta pasta com uma Central privada. Confira a tag e o SHA aprovado. Verifique se já existe um repositório e preserve qualquer conexão existente. Sem conexão, confirme comigo se devo criar um repositório privado ou vincular um existente. Mostre o plano, confira os arquivos e peça as autorizações de cada operação. Verifique a Central com duas sessões.
+> Instale o Reversa AZ v8.7.0 nesta pasta com uma Central privada. Confira a tag e o SHA aprovado. Verifique se já existe um repositório e preserve qualquer conexão existente. Sem conexão, confirme comigo se devo criar um repositório privado ou vincular um existente. Mostre o plano, confira os arquivos e peça as autorizações de cada operação. Verifique a Central com duas sessões.
 
 **Atualizar um projeto**
 
@@ -49,7 +51,7 @@ Abra esta distribuição com Codex, Claude Code, Google Antigravity, Gemini CLI 
 Use Git e Node.js 22.14 ou posterior. Para a primeira instalação, obtenha o SHA completo da versão pelo canal de aprovação da equipe e confira-o antes de executar qualquer script. Exemplo em PowerShell para uma pasta nova.
 
 ```powershell
-$tag = 'v8.6.0'
+$tag = 'v8.7.0'
 $sha = Read-Host 'SHA completo do commit aprovado'
 git clone --branch $tag --single-branch https://github.com/geovaneazevedo/reversa-az.git C:/dev/Reversa-AZ
 if ($LASTEXITCODE) { throw 'Confira o acesso e a tag' }

@@ -192,7 +192,7 @@ function consultarFila(op) {
       const auditoriaProduto = c.auditoriaProduto;
       const executor = atual.troca?.executor ?? (etapa === "revisao" ? undefined : t.responsavel);
       motivo = restricaoFila(fila, t, { tipo: "reserva", etapa, executor, auditoriaProduto,
-        autor: assumir ? "" : sessao?.autor ?? op.autor ?? "", ...(assumir && { evento: "assumir" }) });
+        autor: assumir ? "" : sessao?.autor ?? op.autor ?? "", ...(assumir && { evento: "assumir" }) }, sessao?.autor ?? op.autor);
       if (!motivo && !capacidade[auditoriaProduto ? "auditoria" : "desenvolvimento"]) motivo = "Aguardar vaga local";
     }
     if (motivo && !assumir) operacao = undefined;

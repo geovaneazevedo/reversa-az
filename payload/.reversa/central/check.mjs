@@ -39,6 +39,16 @@ export function conferirPlano(c, op) {
     throw Error("Confirme o plano vigente e as ordens atuais");
 }
 
+// O rótulo existe só no cartão. O valor original identifica a decisão.
+export function cartao({ opcoes, recomendada, motivo, padrao }) {
+  if (!Array.isArray(opcoes) || opcoes.length < 2 || !text(motivo) ||
+      !opcoes.every(o => text(o) && o === o.trim() && !/[\r\n]|\brecomm?end(?:ed|ad[ao])\b/i.test(o)) ||
+      new Set(opcoes.map(o => o.toLowerCase())).size !== opcoes.length ||
+      !opcoes.includes(recomendada) || (padrao !== undefined && padrao !== recomendada))
+    throw Error("Confira alternativas, recomendação, padrão e justificativa");
+  return { opcoes: opcoes.map(o => o === recomendada ? o + " (recomendado)" : o), motivo };
+}
+
 // O histórico auxiliar não pode conceder um aceite ou avançar o rito.
 function conferirContinuidade(t, canceladas) {
   const c = t.continuidade;
@@ -81,20 +91,26 @@ function conferirContinuidade(t, canceladas) {
     else if (e.evento === "pergunta") {
       if (pendente || !text(e.pergunta) || perguntas.has(e.pergunta) || !text(e.assunto))
         throw Error("Confira a pergunta pendente");
+      if (e.opcoes !== undefined || e.recomendada !== undefined) cartao(e);
       if (e.padrao !== undefined) {
         if (e.assunto !== "tecnica" || !text(e.padrao) || e.opcional !== true || e.reversivel !== true ||
             e.baixoRisco !== true) throw Error("Decisão exige resposta explícita");
         conferirProva(e.delegacao);
       }
       perguntas.add(e.pergunta);
-      pendente = e;
+      pendente = { ...e, envio: undefined };
+    } else if (e.evento === "tecnica" && e.envioDe !== undefined) {
+      if (!pendente?.padrao || pendente.envio || e.envioDe !== pendente.pergunta ||
+          e.autor !== pendente.autor || e.etapa !== pendente.etapa || e.sha !== pendente.sha)
+        throw Error("Confira a prova de envio da pergunta");
+      pendente.envio = e.at;
     } else if (e.evento === "resposta" || e.evento === "padrao") {
       if (!pendente || e.pergunta !== pendente.pergunta || e.etapa !== pendente.etapa || e.sha !== pendente.sha)
         throw Error("Confira pergunta e versão");
       if (e.evento === "resposta") {
         if (!text(e.resposta) || e.origem !== "Operador") throw Error("Confira a resposta");
       } else {
-        if (!pendente.padrao || at - Date.parse(pendente.at) < 60000 || e.resposta !== pendente.padrao)
+        if (!pendente.padrao || (pendente.opcoes && !pendente.envio) || at - Date.parse(pendente.envio ?? pendente.at) < 60000 || e.resposta !== pendente.padrao)
           throw Error("Padrão indisponível");
         conferirProva(e.conferencia);
       }
@@ -115,7 +131,7 @@ function conferirContinuidade(t, canceladas) {
   const resultado = t.tipo === "comando" && !t.ciclo &&
     t.eventos.some(e => e.tipo === "prova" && e.etapa === "resultado" && e.sha === t.refs.sha);
   const espera = substituida ? "Tarefa substituída por " + substituida : pausa ? "Pausa do operador" :
-    pendente ? (pendente.padrao && Date.now() - Date.parse(pendente.at) >= 60000 ? "Reconferir pergunta" : "Aguardar resposta") :
+    pendente ? (pendente.padrao && pendente.envio && Date.now() - Date.parse(pendente.envio) >= 60000 ? "Reconferir pergunta" : "Aguardar resposta") :
     cancelada && !nova ? "Aguardar decisão de nova tentativa" : resultado ? "Conferir fecho do comando" : undefined;
   return { continuidade: c, espera, pergunta: pendente, troca: nova };
 }
@@ -151,7 +167,47 @@ function proximaOperacao(t, atual, sessao) {
   return { operacao: v || t.ciclo ? "reservar" : "abrir" };
 }
 
-function consultarFila(op) {
+// A posição lida orienta o coordenador. Só transition registra uma decisão ou reserva.
+function orientar(fila, sessao, tarefas, proxima, pausa) {
+  if (sessao?.intencao !== "continuar" || typeof pausa !== "boolean")
+    throw Error("Confira a sessão, as autorizações e a pausa antes de decidir");
+  const confirmarEnvio = [], reconferir = [], decisoes = [], acompanhar = [], conferir = [];
+  let esperaMs = null;
+  const agora = Date.now();
+  for (const { id, motivo, etapa } of tarefas) {
+    const { tarefa: t, atual } = fila.itens.get(id);
+    if (!atual.continuidade || proximaOperacao(t, atual, sessao).operacao !== "reservar") continue;
+    for (const e of atual.continuidade.historico)
+      if (!e.envioDe && ["tecnica", "resposta", "padrao"].includes(e.evento))
+        decisoes.push({ id, evento: e.evento, pergunta: e.pergunta, resposta: e.resposta, motivo: e.motivo, prova: e.prova });
+    if (pausa || atual.estado === "concluida" || (fila.exclusiva && fila.exclusiva !== id)) continue;
+    if (atual.retomada.length && !atual.espera && !atual.bloqueios.length && !atual.dependencias.length) {
+      acompanhar.push(id);
+      continue;
+    }
+    if (atual.estado !== "aberta") continue;
+    const q = atual.pergunta;
+    if (q?.padrao && q.autor === sessao.autor && !atual.aguardar &&
+        q.etapa === etapa && q.sha === t.refs.sha &&
+        ["Reconferir pergunta", "Aguardar resposta"].includes(motivo)) {
+      if (!q.envio) {
+        confirmarEnvio.push(id);
+        continue;
+      }
+      const faltam = Date.parse(q.envio) + 60000 - agora;
+      if (faltam <= 0) reconferir.push(id);
+      else esperaMs = Math.min(esperaMs ?? Infinity, faltam);
+    }
+    if (atual.espera && atual.espera !== "Conferir fecho do comando") continue;
+    if (["Declare a análise antes de editar", "Declare os recursos da tarefa antes da próxima reserva",
+      "Conferir baixa de dependência", "Conferir candidato", "Conferir fecho", "Conferir fecho do comando"].includes(motivo))
+      conferir.push(id);
+  }
+  const podeParar = !proxima && !confirmarEnvio.length && !reconferir.length && esperaMs === null && !acompanhar.length && !conferir.length;
+  return { proxima, confirmarEnvio, reconferir, esperaMs, acompanhar, conferir, podeParar, decisoes };
+}
+
+function consultarFila(op, ciclo) {
   const planos = new Map();
   if (Object.hasOwn(op, "planos")) {
     if (!Array.isArray(op.planos) || Object.hasOwn(op, "plano") || Object.hasOwn(op, "versao"))
@@ -201,7 +257,8 @@ function consultarFila(op) {
   tarefas.sort((a, b) => (a.continuidade?.prioridade ?? Infinity) - (b.continuidade?.prioridade ?? Infinity)
     || (a.id < b.id ? -1 : 1));
   const prontas = tarefas.filter(t => !t.motivo);
-  return { recomendacao: prontas[0] ?? null, elegiveis: prontas.map(t => t.id), tarefas };
+  return { recomendacao: prontas[0] ?? null, elegiveis: prontas.map(t => t.id), tarefas,
+    ...(ciclo && { ciclo: orientar(fila, sessao, tarefas, prontas[0]?.id ?? null, op.pausa) }) };
 }
 
 function iniciarExecucao(e, completa) {
@@ -378,10 +435,20 @@ export function check(task) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const id = process.argv[2];
   try {
-    if (id === "--fila") {
-      const result = consultarFila(lerJson(readFileSync(0, "utf8")));
-      console.log(JSON.stringify(result, null, 2));
-      if (!result.recomendacao) process.exitCode = 2;
+    if (process.argv.length === 3 && ["--fila", "--ciclo", "--parar", "--aguardar"].includes(id)) {
+      const result = consultarFila(lerJson(readFileSync(0, "utf8")), id !== "--fila");
+      const ciclo = result.ciclo;
+      if (id === "--aguardar" && ciclo.esperaMs !== null && !ciclo.proxima &&
+          !ciclo.confirmarEnvio.length && !ciclo.reconferir.length && !ciclo.conferir.length) {
+        // Não retenha a trava da fila. Acordar exige nova leitura remota e do chat.
+        await new Promise(resolve => setTimeout(resolve, Math.min(ciclo.esperaMs, 60000)));
+        console.log(JSON.stringify({ ciclo: { reler: true, podeParar: false } }));
+        process.exitCode = 3;
+      } else {
+        console.log(JSON.stringify(result, null, 2));
+        if (id === "--parar" && !ciclo.podeParar) process.exitCode = 3;
+        else if (!result.recomendacao) process.exitCode = 2;
+      }
     } else {
       if (!id || !idPattern.test(id)) throw Error("uso: node .reversa/central/check.mjs <id>");
       const bytes = readFileSync(new URL("./" + id + ".json", import.meta.url));

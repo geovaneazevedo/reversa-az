@@ -161,6 +161,32 @@ function pedidos(fila) {
   return lista;
 }
 
+// Os alertas descrevem a fila já conferida. Não participam da seleção de pedidos.
+function alertas(fila,agora) {
+  const lista=[];
+  if (fila.pausa) return lista;
+  for (const [id,{tarefa:t,atual:s}] of fila.itens) {
+    if (!s.continuidade || (s.estado!=="aberta" && !s.retomada.length) || s.bloqueios.length || s.dependencias.length ||
+      s.colaboracao?.transferencia || s.colaboracao?.saida || s.colaboracao?.acaoImpedida ||
+      ["escopo","aceite-tela","drenagem"].includes(s.seguinte??s.etapa)) continue;
+    if (s.espera) {
+      if (!s.aguardar && s.espera==="Reconferir pergunta" && s.pergunta?.padrao && agora-Date.parse(s.pergunta.envio)>=60000)
+        lista.push({id,estado:"reconferir-pergunta"});
+      continue;
+    }
+    let ultima;
+    for (const eventos of [t.eventos,t.colaboracao??[],s.continuidade.historico]) {
+      for (const e of eventos) {
+        const at=Date.parse(e.at);
+        if (at<=agora && (ultima===undefined || at>ultima)) ultima=at;
+      }
+    }
+    if (ultima!==undefined && agora-ultima>=900000)
+      lista.push({id,estado:s.retomada.length?"reserva-a-conferir":"sem-progresso"});
+  }
+  return lista;
+}
+
 export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora}) {
   demandar(/^[\w-]+\/[\w.-]+$/.test(repo) && !/^geovaneazevedo\/reversa-(az|pro)$/i.test(repo) &&
     ["ativar","autorizar","consultar","status","pausar","retomar"].includes(modo));
@@ -187,7 +213,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {pausa:pausado()};
   }
   if (modo!=="ativar") demandar(cfg?.repo===repo && candidato(cfg.base));
-  if (pausado() && modo==="consultar") return {pausa:true};
+  if (pausado() && modo==="consultar") return {pausa:true,continuidade:[]};
   let fila=ler(g,cfg?.base);
   const lista=pedidos(fila);
   if(modo==="ativar") {
@@ -216,7 +242,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       : usadas>=3 ? "limite" : "pronta";
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:identidade(p),digest:p.artefato?.hash};
   });
-  const status={base:fila.pai,pausa:pausado() || fila.pausa,usadas,avisos};
+  const status={base:fila.pai,pausa:pausado() || fila.pausa,usadas,avisos,continuidade:alertas(fila,hora())};
   if (modo==="status" || status.pausa) return status;
   const logins=new Map();
   for (const x of avisos) {
@@ -273,10 +299,10 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
         demandar(fila.itens.get(alvo).atual.colaboracao.pedidos.some(q=>q.chave===p.chave && q.resposta?.prova==="monitor/"+key));
         rmSync(destino);
       }
-      return {id:alvo,chave:p.chave,estado,usadas:usadas+(retomada?0:1)};
+      return {id:alvo,chave:p.chave,estado,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
     } catch { if(n===2) break; }
   }
-  return {id:alvo,chave:p.chave,estado:"reconciliar"};
+  return {id:alvo,chave:p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

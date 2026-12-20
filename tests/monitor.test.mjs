@@ -142,6 +142,7 @@ test('falha após inferência permite entregar o retorno local sem usar outra ch
     return 'O texto não explica o custo.'
   }})
   assert.equal(r.estado,'reconciliar')
+  assert.deepEqual(r.continuidade,[])
   await f.run({modo:'retomar'})
   const d=join(f.cwd,'.git','az-monitor')
   const ret=join(d,readdirSync(d).find(name=>name.endsWith('.retorno')))
@@ -149,7 +150,7 @@ test('falha após inferência permite entregar o retorno local sem usar outra ch
   writeFileSync(ret,JSON.stringify({codigo:'outro',resposta:'Parecer de outra tarefa.'}))
   await assert.rejects(f.run())
   writeFileSync(ret,original)
-  await f.run()
+  assert.deepEqual((await f.run()).continuidade,[])
   assert.equal(f.calls(),0)
   assert.equal(f.get('retomar').colaboracao.at(-1).assunto,'O texto não explica o custo.')
 })
@@ -207,4 +208,75 @@ test('recusa local preserva a tarefa recusada sem impedir outra opinião', async
   assert.equal(f.calls(),1)
   assert.equal(f.get('livre').colaboracao.at(-1).evento,'responder')
   assert.deepEqual(f.get('recusada'),antiga)
+})
+
+function acompanhada(f,id) {
+  const t=f.add(id)
+  t.colaboracao.pop()
+  t.continuidade={plano:'demo',versao:'1',prova:'demo/plano',prioridade:1,historico:[]}
+  return t
+}
+
+function decisao(t,evento,extra={}) {
+  t.continuidade.historico.push({evento,autor:'titular',motivo:'Detalhe privado',prova:'demo/'+evento,
+    proxima:'Ação privada',versao:'1',etapa:'requirements',sha:t.refs.sha,at:new Date(now).toISOString(),...extra})
+}
+
+test('alertas de continuidade usam a atividade mais recente e não alteram a fila',async t=>{
+  const f=fixture(t)
+  const livre=acompanhada(f,'livre')
+  const ocupada=acompanhada(f,'ocupada')
+  const reserva={tipo:'reserva',autor:'titular',executor:'dev',acao:'privada',etapa:'requirements',
+    skill:'reversa-requirements',modelo:'demo',plataforma:'codex',base:ocupada.refs.sha,at:new Date(now).toISOString()}
+  ocupada.eventos.push(reserva)
+  const progresso=acompanhada(f,'progresso')
+  const recente=new Date(now+1).toISOString()
+  progresso.eventos.push(reserva,{...reserva,tipo:'relato',autor:'dev',situacao:'progresso',
+    prova:'demo/progresso',sha:progresso.refs.sha,at:recente})
+  decisao(acompanhada(f,'decisao'),'tecnica',{at:recente})
+  const conversa=acompanhada(f,'conversa')
+  decisao(conversa,'tecnica')
+  conversa.colaboracao[0].at=recente
+  delete acompanhada(f,'sem-data').colaboracao
+  f.add('legado')
+  f.push()
+  await assert.rejects(f.run({modo:'status'}))
+  await f.run({modo:'ativar'})
+  const pai=f.git('--git-dir='+f.remote,'rev-parse',ref)
+  assert.deepEqual((await f.run({modo:'status',agora:now+899999})).continuidade,[])
+  assert.deepEqual((await f.run({agora:now+900000})).continuidade,[
+    {id:'livre',estado:'sem-progresso'},{id:'ocupada',estado:'reserva-a-conferir'}])
+  assert.deepEqual((await f.run({modo:'status',agora:now+900001})).continuidade,[
+    {id:'conversa',estado:'sem-progresso'},{id:'decisao',estado:'sem-progresso'},
+    {id:'livre',estado:'sem-progresso'},{id:'ocupada',estado:'reserva-a-conferir'},
+    {id:'progresso',estado:'reserva-a-conferir'}])
+  assert.equal(f.calls(),0)
+  assert.equal(f.git('--git-dir='+f.remote,'rev-parse',ref),pai)
+  assert.deepEqual(f.get('livre'),livre)
+})
+
+test('somente pergunta opcional delegada pede reconferência aos 60 s, sem decidir pelo operador',async t=>{
+  const f=fixture(t)
+  const dados={pergunta:'pergunta-privada',assunto:'tecnica',opcoes:['Opção privada','Outra'],recomendada:'Opção privada'}
+  const delegada={...dados,padrao:dados.recomendada,opcional:true,baixoRisco:true,reversivel:true,delegacao:'demo/delegacao'}
+  const tarefa=acompanhada(f,'opcional')
+  decisao(tarefa,'pergunta',delegada)
+  decisao(tarefa,'tecnica',{envioDe:dados.pergunta})
+  decisao(acompanhada(f,'obrigatoria'),'pergunta',dados)
+  decisao(acompanhada(f,'recusada'),'recusa',{origem:'Operador'})
+  decisao(acompanhada(f,'pausada'),'pausa',{origem:'Operador'})
+  decisao(acompanhada(f,'substituida'),'substituicao',{por:'opcional'})
+  acompanhada(f,'bloqueada').bloqueios.push('Dados privados')
+  acompanhada(f,'dependente').dependencias.push('obrigatoria')
+  acompanhada(f,'aguardando').estado='aguardando'
+  f.push()
+  await f.run({modo:'ativar'})
+  const pai=f.git('--git-dir='+f.remote,'rev-parse',ref)
+  assert.deepEqual((await f.run({agora:now+59999})).continuidade,[])
+  const alertas=[{id:'opcional',estado:'reconferir-pergunta'}]
+  assert.deepEqual((await f.run({modo:'status',agora:now+60000})).continuidade,alertas)
+  assert.deepEqual((await f.run({agora:now+900000})).continuidade,alertas)
+  assert.equal(f.git('--git-dir='+f.remote,'rev-parse',ref),pai)
+  assert.deepEqual(f.get('opcional'),tarefa)
+  assert.equal(f.calls(),0)
 })

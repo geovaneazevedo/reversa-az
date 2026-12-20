@@ -1,0 +1,430 @@
+import { isDeepStrictEqual } from "node:util";
+
+export const plataforma = p => ["codex", "claude", "antigravity", "gemini", "opencode"].includes(p);
+const oposta = p => p === "codex" ? "claude" : p === "claude" ? "codex" : undefined;
+const texto = s => typeof s === "string" && s.trim() === s && s.length > 0 && s.length <= 600 &&
+  !/[\x00-\x1f\x7f]|bearer\s|authorization:|(?:password|secret|token|api[-_]?key)\s*[:=]|-----BEGIN |gh[pousr]_|sk-[\w-]{12}|[\w.+-]+@[\w.-]+\.\w+/i.test(s);
+const chave = s => texto(s) && /^[\w-]+$/.test(s);
+export const sessaoValida = s => chave(s) && !s.startsWith("-");
+const sha = s => typeof s === "string" && /^[0-9a-f]{40}$/.test(s);
+const caminho = s => texto(s) && s.split("/").every(p => /^[\p{L}\p{N}_.@()[\] -]+$/u.test(p) &&
+  !/^[ .]$|^\.git$|^\.env|[. ]$|\.(pem|key|p12)$/i.test(p));
+const agente = ({ autor, plataforma }) => ({ autor, plataforma });
+const mesmo = (a, b) => a.autor === b.autor && a.plataforma === b.plataforma;
+
+function exigir(ok, mensagem) {
+  if (!ok) throw Error(mensagem);
+}
+
+export function validarArtefato(a) {
+  exigir(sha(a?.commit) && caminho(a.caminho) && typeof a.hash === "string" &&
+    /^[a-f0-9]{64}$/.test(a.hash) && Object.keys(a).length === 3, "Confira commit, caminho e SHA-256 do artefato");
+}
+
+export function precisaAnalise(t, op) {
+  return t.politicaSelecao === "8.3" && t.mudanca !== "texto" &&
+    ["reserva", "impedimento"].includes(op.tipo) && ["tdd", "implementacao"].includes(op.etapa);
+}
+
+function recursos(e, t) {
+  const { arquivos, modulos } = e;
+  exigir(Array.isArray(arquivos) && arquivos.every(caminho) && Array.isArray(modulos) && modulos.every(chave),
+    "Confira arquivos e módulos reservados");
+  const a = e.analise;
+  if (a === undefined) return { arquivos, modulos, analise: undefined };
+  exigir(arquivos.length && a && Object.keys(a).length === 6 && sha(a.base) &&
+    texto(a.plano) && texto(a.versao) && a.plano === t.continuidade?.plano && a.versao === t.continuidade.versao &&
+    Array.isArray(a.lerArquivos) && a.lerArquivos.every(caminho) && Array.isArray(a.lerModulos) &&
+    a.lerModulos.every(chave) && Array.isArray(a.pendencias) && !a.pendencias.length,
+    "Confira a análise, o escopo e as pendências");
+  return { arquivos, modulos, analise: { ...a, prova: e.prova } };
+}
+
+const campos = {
+  abrir: "preferencia arquivos modulos analise", recursos: "arquivos modulos analise", preferencia: "preferencia",
+  sair: "feito pendencias referencia proxima", assumir: "executor autorizacao",
+  pedir: "destino motivo origem", recusar: "motivo", entregar: "feito pendencias referencia", confirmar: "executor",
+  ajuda: "assunto artefato destino", auditar: "assunto sha artefato destino tecnico", responder: "assunto sha artefato veredito",
+  sugerir: "assunto parecer revisao tela", decidir: "revisao origem aprovada executar",
+  previa: "revisao origem artefato", executar: "revisao",
+  enfileirar: "base sha ordem anterior impacto", reconferir: "base sha anterior impacto", integrar: "base sha impacto", desfazer: "base sha motivo semEfeito", integrado: "base sha resultado",
+};
+
+function validarEvento(e, provas) {
+  exigir(Object.hasOwn(campos, e.evento) && texto(e.autor) && plataforma(e.plataforma) && texto(e.prova) &&
+    !provas.has(e.prova) && Number.isFinite(Date.parse(e.at)), "Confira evento, sessão e prova inédita da V8");
+  provas.add(e.prova);
+  const permitidos = ("evento autor plataforma prova chave at posicao " + campos[e.evento]).split(" ");
+  exigir(Object.entries(e).every(([nome, valor]) => permitidos.includes(nome) &&
+    (typeof valor === "string" ? texto(valor) : ["arquivos", "modulos", "destino", "artefato", "analise"].includes(nome) ||
+      typeof valor === "boolean" || Number.isSafeInteger(valor))), "Campo inesperado ou conteúdo sensível na V8");
+  if (e.artefato !== undefined) validarArtefato(e.artefato);
+}
+
+function transferencia(v, e, avisar, pendente) {
+  const pedido = v.transferencia;
+  const origem = v.titular;
+  const atual = mesmo(origem, e);
+  if (e.evento === "pedir") {
+    const d = e.destino;
+    exigir(!pedido && texto(e.motivo) && plataforma(d?.plataforma) &&
+      texto(d.autor) && d.autor.toLowerCase() !== v.titular.autor.toLowerCase() &&
+      isDeepStrictEqual(d, agente(d)) && (atual || (mesmo(e, d) && e.origem === "Operador")),
+      "Pedido concorrente ou destino inválido");
+    v.transferencia = e;
+    avisar(atual ? d : origem);
+    return;
+  }
+  exigir(pedido && pedido.chave === e.chave, "Confira a transferência aberta");
+  const destino = mesmo(pedido.destino, e);
+  if (e.evento === "recusar") {
+    exigir(atual || destino, "Recusa fora da transferência");
+    delete v.transferencia;
+  } else if (e.evento === "entregar") {
+    exigir(atual && !pedido.entrega && !pendente && [e.feito, e.pendencias, e.referencia].every(texto),
+      "Concilie a reserva e entregue o checkpoint completo");
+    v.transferencia = { ...pedido, entrega: e };
+  } else {
+    exigir(destino && pedido.entrega && !pendente, "Só o destino confirma o checkpoint entregue");
+    if (e.executor !== undefined) exigir(texto(e.executor) && e.executor.toLowerCase() !== e.autor.toLowerCase(),
+      "Confira o executor da sucessão");
+    v.titular = agente(e);
+    v.checkpoint = pedido.entrega;
+    delete v.transferencia;
+  }
+  avisar(atual ? pedido.destino : origem);
+}
+
+const destinatario = p => p.destino ?? { plataforma: oposta(p.plataforma) };
+const dirigido = (p, e) => destinatario(p).plataforma === e.plataforma &&
+  (!p.destino?.autor || p.destino.autor === e.autor) && p.autor.toLowerCase() !== e.autor.toLowerCase();
+
+function mensagem(v, e, avisar, autores, candidato, abertas) {
+  const p = v.pedidos.find(p => p.chave === e.chave);
+  exigir(texto(e.assunto), "Informe assunto sanitizado");
+  const independente = autor => !autores.has(autor.toLowerCase());
+  if (e.evento === "responder") {
+    exigir(p && !p.resposta && dirigido(p, e), "Confira destino e resposta anterior");
+    if (p.evento === "auditar")
+      exigir(e.sha === p.sha && (!p.destino || e.sha === candidato) && independente(e.autor),
+        "Exija auditor independente e a mesma revisão");
+    if (p.tecnico || e.veredito !== undefined)
+      exigir(p.tecnico && p.chave === v.pedidoTecnico && p.acao && abertas.has(p.acao) && p.executor === e.autor &&
+        ["aprovado", "reprovado"].includes(e.veredito), "Confira reserva e parecer técnico");
+    p.resposta = e;
+    avisar(p, !p.destino);
+  } else {
+    const d = destinatario(e);
+    exigir(plataforma(d?.plataforma) && (d.autor === undefined || (sessaoValida(d.autor) &&
+      d.autor.toLowerCase() !== e.autor.toLowerCase() && (e.evento !== "auditar" || independente(d.autor)))) &&
+      Object.keys(d).every(k => ["plataforma", "autor"].includes(k)) && e.destino !== null,
+      "Confira o destino da mensagem");
+    exigir(!v.transferencia?.entrega && mesmo(e, v.titular) &&
+      (e.evento !== "auditar" || (sha(e.sha) && (!e.destino || e.sha === candidato))), "Confira a titular e a revisão");
+    if (e.tecnico !== undefined) exigir(typeof e.tecnico === "boolean", "Confira o tipo de pedido");
+    if (e.tecnico) {
+      exigir(e.destino && !v.pedidoTecnico && !abertas.size && !v.acaoImpedida,
+        "Confira o destino e a revisão técnica em curso");
+      v.pedidoTecnico = e.chave;
+    }
+    v.pedidos.push({ ...e });
+    avisar(d);
+  }
+}
+
+function sugestao(v, e, avisar) {
+  const s = v.sugestoes.findLast(item => item.chave === e.chave);
+  if (e.evento === "sugerir") {
+    const p = v.pedidos.find(p => p.chave === e.parecer);
+    exigir(p?.evento === "auditar" && p.resposta && mesmo(p.resposta, e) && texto(e.assunto) &&
+      typeof e.tela === "boolean" && e.revisao === (s?.revisao ?? 0) + 1 && (!s || s.parecer === e.parecer),
+      "Confira parecer e próxima versão da sugestão");
+    v.sugestoes.push({ ...e, sha: p.sha });
+    avisar(v.titular);
+    return;
+  }
+  exigir(s && s.revisao === e.revisao && !s.execucao, "Sugestão ausente, antiga ou já executada");
+  if (e.evento === "executar") {
+    exigir(s.decisao?.aprovada && s.decisao.executar === e.plataforma && (!s.tela || s.previa),
+      "Confira aceites e plataforma escolhida");
+    s.execucao = e;
+    avisar(v.titular);
+    return;
+  }
+  exigir(mesmo(v.titular, e) && e.origem === "Operador", "Exija decisão explícita do operador");
+  if (e.evento === "previa") {
+    exigir(s.tela && !s.previa && e.artefato?.caminho.endsWith(".html"), "Confira a prévia HTML aceita");
+    s.previa = e;
+  } else {
+    exigir(!s.decisao && typeof e.aprovada === "boolean" &&
+      (e.aprovada ? plataforma(e.executar) : e.executar === undefined), "Confira a decisão individual");
+    s.decisao = e;
+  }
+  avisar(s);
+}
+
+function integracao(v, e) {
+  exigir(mesmo(v.titular, e) && sha(e.base) && sha(e.sha), "Confira titular, base e candidato");
+  const i = v.integracao;
+  if (e.evento === "enfileirar") {
+    exigir(!i && Number.isSafeInteger(e.ordem) && e.ordem > 0, "Confira entrada única na integração");
+    v.integracao = e;
+  } else {
+    exigir(i && !i.resultado, "Confira fila de integração");
+    if (e.evento !== "reconferir") exigir(e.base === i.base && e.sha === i.sha, "Reconfira base e candidato");
+    if (e.evento === "integrado" || e.evento === "desfazer") {
+      exigir(i.evento === "integrar" && (e.evento === "desfazer" ? e.semEfeito === true && texto(e.motivo) :
+        sha(e.resultado) && e.resultado !== e.base), "Comprove a conclusão ou a ausência de efeito");
+    } else exigir(i.evento !== "integrar" && (i.evento !== "desfazer" || e.evento === "reconferir"),
+      "Reconfira a reserva de integração");
+    v.integracao = { ...e, ordem: i.ordem };
+  }
+}
+
+// O índice liga os eventos V8 às ações V3/V4 sem reescrever reservas nem recibos.
+export function reconstruir(t) {
+  exigir(Array.isArray(t.colaboracao) && ["abrir", "pedir"].includes(t.colaboracao[0]?.evento), "Confira a abertura da V8");
+  const v = { avisos: [], pedidos: [], sugestoes: [] };
+  const provas = new Set(), usadas = new Set(), abertas = new Map();
+  let posicao = 0, ultimaTitular, ultimaPlataforma, titularNaV8;
+  const inicial = t.eventos.find(x => x.tipo === "reserva");
+  let candidato = inicial ? inicial.base : t.refs.sha;
+  // O responsável atual pode ter sido atribuído depois de uma solicitação antiga.
+  const atribuicao = e => ["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined;
+  let responsavel = t.colaboracao.some(atribuicao) ? undefined : t.responsavel;
+  const implementadores = new Set();
+  function avancar(ate) {
+    exigir(Number.isSafeInteger(ate) && ate >= posicao && ate <= t.eventos.length, "Posição V8 inválida");
+    while (posicao < ate) {
+      const x = t.eventos[posicao++];
+      if (precisaAnalise(t, x)) exigir(v.analise && !v.analise.reconferir, "Declare a análise antes de editar");
+      if (x.tipo === "candidato") {
+        candidato = x.sha;
+        delete v.pedidoTecnico;
+      }
+      if (x.etapa === "implementacao" && ["reserva", "relato", "prova"].includes(x.tipo))
+        implementadores.add((x.executor ?? x.autor).trim().toLowerCase());
+      if (v.titular && ["reserva", "operador", "impedimento", "fechar", "candidato"].includes(x.tipo))
+        autorizar(v, x.tipo === "impedimento" ? { ...x, plataforma: x.escopo?.plataforma, pedido: x.escopo?.pedido } : x);
+      if (x.etapa === "revisao" && ["reserva", "impedimento"].includes(x.tipo) && responsavel)
+        exigir(x.executor.trim().toLowerCase() !== responsavel.trim().toLowerCase(), "Revisão sem independência");
+      if (x.tipo === "impedimento" && x.escopo?.pedido !== undefined)
+        exigir(x.escopo.base === candidato && v.pedidoTecnico === x.escopo.pedido, "Confira a revisão impedida");
+      if (x.tipo === "reserva" && x.pedido !== undefined) {
+        const p = v.pedidos.find(p => p.chave === x.pedido);
+        exigir(p?.tecnico && p.sha === candidato && p.sha === x.base, "Confira a versão do pedido");
+        p.acao = x.acao;
+        p.executor = x.executor;
+      }
+      if (x.tipo === "relato" && x.situacao === "entrega") {
+        const p = v.pedidos.find(p => p.acao && p.acao === x.acao);
+        if (p) exigir(p.resposta && p.resposta.autor === x.autor && p.resposta.prova === x.prova &&
+          p.resposta.veredito === x.veredito && p.sha === x.sha, "Confira a resposta da revisão reservada");
+      }
+      if (["recibo", "cancelamento"].includes(x.tipo) && v.pedidos.some(p => p.acao && p.acao === x.acao))
+        delete v.pedidoTecnico;
+      if (["reserva", "operador", "candidato", "impedimento"].includes(x.tipo)) ultimaTitular = titularNaV8 = x.autor;
+      // Antes da V8.1 a abertura podia ter sido publicada pela recuperadora da ação.
+      if (["transferencia", "recibo"].includes(x.tipo)) titularNaV8 = x.autor;
+      if (x.tipo === "impedimento") {
+        ultimaPlataforma = x.escopo?.plataforma;
+        v.acaoImpedida = x.acao;
+      }
+      if (x.tipo === "reserva") {
+        ultimaPlataforma = x.plataforma;
+        delete v.acaoImpedida;
+      }
+      if (x.tipo === "reserva" || x.tipo === "transferencia") abertas.set(x.acao, x.autor);
+      if (x.tipo === "recibo" || x.tipo === "cancelamento") abertas.delete(x.acao);
+    }
+  }
+  for (const e of t.colaboracao) {
+    validarEvento(e, provas);
+    avancar(e.posicao);
+    if (["confirmar", "assumir"].includes(e.evento)) {
+      delete v.pedidoTecnico;
+      if (v.analise) v.analise.reconferir = true;
+      if (atribuicao(e)) responsavel = e.executor;
+    }
+    if (!v.titular && e.evento === "pedir") {
+      const anteriores = t.eventos.slice(0, posicao);
+      const reserva = anteriores.findLast(x => x.tipo === "reserva");
+      exigir(["7.2", "8.3"].includes(t.politicaSelecao) && reserva && texto(reserva.acesso?.prova) &&
+        reserva.autor === ultimaTitular && plataforma(reserva.plataforma) && reserva.plataforma === ultimaPlataforma &&
+        !anteriores.slice(anteriores.lastIndexOf(reserva)).some(x => x.tipo === "transferencia") &&
+        [...abertas.values()].every(a => a === reserva.autor) && e.origem === "Operador" &&
+        e.destino && mesmo(e.destino, e),
+        "Sem reserva comprovada, peça à titular que abra a colaboração");
+      v.titular = agente(reserva);
+      Object.assign(v, { arquivos: [], modulos: [], conferirRecursos: true });
+    }
+    const avisar = (d, legado = false) => v.avisos.push({ ...e, destinatario: d.plataforma,
+      ...(d.autor && { sessao: d.autor }), ...(legado && { legado: true }) });
+    if (v.saida) {
+      exigir(e.evento === "assumir" && e.chave === v.saida.chave && e.autorizacao === t.continuidade?.prova &&
+        texto(e.autorizacao) && e.autor.toLowerCase() !== v.titular.autor.toLowerCase(),
+        "Confira autorização, sucessora e chave da saída");
+      if (e.executor !== undefined) exigir(texto(e.executor) && e.executor.toLowerCase() !== e.autor.toLowerCase(),
+        "Confira o executor da sucessão");
+      v.titular = agente(e);
+      v.checkpoint = v.saida;
+      delete v.saida;
+    } else if (e.evento === "sair") {
+      exigir(mesmo(v.titular, e) && t.continuidade && chave(e.chave) && !usadas.has(e.chave) &&
+        !v.transferencia && !v.conferirRecursos && !abertas.size && !v.acaoImpedida && v.integracao?.evento !== "integrar" &&
+        [e.feito, e.pendencias, e.referencia, e.proxima].every(texto), "Concilie a tarefa e confira o checkpoint de saída");
+      usadas.add(e.chave);
+      if (v.analise) v.analise.reconferir = true;
+      v.saida = e;
+    } else if (["abrir", "recursos", "preferencia"].includes(e.evento)) {
+      if (e.evento === "abrir") {
+        exigir(!v.titular && (!ultimaTitular || e.autor === ultimaTitular || e.autor === titularNaV8) &&
+          (!ultimaPlataforma || e.plataforma === ultimaPlataforma) && [...abertas.values()].every(a => a === e.autor),
+          "Confira titular e plataforma da abertura");
+        v.titular = agente(e);
+      } else exigir(mesmo(v.titular, e) && !v.transferencia?.entrega && !abertas.size, "Confira titular e reservas");
+      if (e.preferencia !== undefined) {
+        exigir(plataforma(e.preferencia), "Preferência desconhecida");
+        v.preferencia = e.preferencia;
+      }
+      if (e.evento !== "preferencia") {
+        exigir(v.integracao?.evento !== "integrar" || !v.analise, "Concilie a integração antes de alterar a análise");
+        Object.assign(v, recursos(e, t));
+        if (t.colaboracao[0].evento === "pedir")
+          exigir(v.arquivos.length || v.modulos.length, "Declare arquivos ou módulos antes de retomar");
+        v.conferirRecursos = false;
+      }
+    } else if (["enfileirar", "reconferir", "integrar", "desfazer", "integrado"].includes(e.evento)) {
+      exigir((!v.transferencia || ["desfazer", "integrado"].includes(e.evento)) && !abertas.size, "Concilie transferência e reservas");
+      if (["enfileirar", "reconferir", "integrar"].includes(e.evento) &&
+          ((t.politicaSelecao === "8.3" && t.mudanca !== "texto") || v.analise)) {
+        exigir(v.analise && !v.analise.reconferir && v.analise.base === e.base && e.base !== e.sha && v.analise.prova === e.impacto && candidato === e.sha,
+          "Reconfira análise, base e candidato");
+      }
+      integracao(v, e);
+    } else {
+      exigir(chave(e.chave), "Informe a chave da solicitação");
+      if (["pedir", "ajuda", "auditar", "sugerir"].includes(e.evento) && !(e.evento === "sugerir" && e.revisao > 1)) {
+        exigir(!usadas.has(e.chave), "Chave de pedido já utilizada");
+        usadas.add(e.chave);
+      }
+      if (["pedir", "recusar", "entregar", "confirmar"].includes(e.evento))
+        transferencia(v, e, avisar, abertas.size || v.acaoImpedida || v.integracao?.evento === "integrar");
+      else if (["ajuda", "auditar", "responder"].includes(e.evento)) {
+        const autores = new Set(implementadores);
+        if (responsavel) autores.add(responsavel.trim().toLowerCase());
+        mensagem(v, e, avisar, autores, candidato, abertas);
+      } else {
+        exigir(!v.transferencia?.entrega, "Confirme o checkpoint antes da decisão");
+        sugestao(v, e, avisar);
+      }
+    }
+  }
+  avancar(t.eventos.length);
+  return v;
+}
+
+function retomaAcesso(v, op) {
+  return v.acaoImpedida && op?.acao === v.acaoImpedida && ["reserva", "impedimento"].includes(op.tipo);
+}
+
+export function autorizar(v, op) {
+  // Pendência e retorno usam a titular da ação conferida por transition.mjs, inclusive após interrupção.
+  exigir(!v?.saida, "Assuma o checkpoint antes de continuar");
+  if (!v || ["relato", "colaboracao", "pendencia", "retorno"].includes(op.tipo)) return;
+  if (op.tipo === "continuidade" && op.evento === "substituicao")
+    exigir(v.integracao?.evento !== "integrar", "Concilie a integração antes da substituição");
+  if (v.transferencia && !retomaAcesso(v, op)) exigir(!["reserva", "impedimento", "operador", "candidato", "fechar"].includes(op.tipo),
+    "Entregue ou recuse a transferência antes de nova etapa");
+  if (op.tipo === "candidato") exigir(!["integrar", "integrado"].includes(v.integracao?.evento),
+    "Concilie a integração antes de trocar o candidato");
+  if (["reserva", "impedimento"].includes(op.tipo) && (op.pedido !== undefined || (op.etapa === "revisao" && v.pedidoTecnico))) {
+    const p = v.pedidos.find(p => p.chave === op.pedido);
+    exigir(op.etapa === "revisao" && p?.tecnico && op.pedido === v.pedidoTecnico && !p.resposta && !p.acao &&
+      mesmo(p, v.titular) && op.autor === v.titular.autor && sessaoValida(op.executor) &&
+      dirigido(p, { autor: op.executor, plataforma: op.plataforma }), "Confira o pedido de revisão");
+    return;
+  }
+  exigir(!v.transferencia?.entrega && op.autor === v.titular.autor &&
+    (!["reserva", "impedimento"].includes(op.tipo) || op.plataforma === v.titular.plataforma),
+    "Confira titularidade e confirmação do checkpoint");
+  if (op.tipo === "fechar") exigir(v.integracao?.resultado, "Conclua a integração antes do fecho");
+}
+
+const substituida = atual => atual.continuidade?.historico.at(-1)?.evento === "substituicao";
+
+export function conflito(fila, id, v, op) {
+  if (!v) return;
+  if (v.saida && op?.evento !== "assumir") return "Assuma o checkpoint antes de continuar";
+  if (v.conferirRecursos) return "Declare os recursos da tarefa antes da próxima reserva";
+  const declarando = op?.tipo === "colaboracao" && op.evento === "recursos";
+  if (v.transferencia && !declarando && !retomaAcesso(v, op)) return "Conferir pedido de transferência e checkpoint";
+  for (const [outro, { atual }] of fila.itens) {
+    const r = atual.colaboracao;
+    if (outro === id || !r || atual.estado === "concluida" || (substituida(atual) && r.integracao?.evento !== "integrar")) continue;
+    for (const [campo, ler] of [["arquivos", "lerArquivos"], ["modulos", "lerModulos"]]) {
+      const nomes = new Set(r[campo].map(s => s.toLowerCase()));
+      const leituras = new Set(r.analise?.[ler].map(s => s.toLowerCase()));
+      const recurso = v[campo].find(s => nomes.has(s.toLowerCase()) || leituras.has(s.toLowerCase())) ??
+        v.analise?.[ler].find(s => nomes.has(s.toLowerCase()));
+      if (recurso) return "Arquivo ou módulo reservado por " + outro + " (" + recurso + ")";
+    }
+  }
+}
+
+export function registrar(t, op, atual, fila) {
+  const { tipo, fila: lista, plano, versao, pausa, capacidade, ...dados } = op;
+  exigir(t.estado !== "concluida" && !t.ciclo && !substituida(atual), "Tarefa fora da colaboração");
+  if (["sair", "assumir"].includes(op.evento))
+    exigir(!fila.exclusiva && !atual.pendentes.length && atual.espera !== "Pausa do operador" &&
+      (op.evento === "sair" || atual.colaboracao?.saida), "Confira a saída, a pausa e a fila");
+  const e = { ...dados, at: new Date().toISOString(), posicao: t.eventos.length };
+  // A titular V8.1 pode encerrar sua atuação mesmo se o identificador antigo não servir na caixa.
+  const vAtual = atual.colaboracao;
+  const conciliacaoLegada = vAtual && mesmo(vAtual.titular, e) &&
+    ["pedir", "entregar", "recusar", "sair", "integrado", "desfazer"].includes(e.evento);
+  const destino = e.evento === "entregar" ? vAtual?.transferencia?.destino : e.destino;
+  exigir((sessaoValida(e.autor) || conciliacaoLegada) && (destino?.autor === undefined || sessaoValida(destino.autor)),
+    "Confira o identificador da sessão e do destino");
+  if (e.tecnico === true) exigir(t.rito === 4 && atual.seguinte === "revisao" && !atual.aguardar && !atual.espera,
+    "Aguarde a etapa de revisão técnica V4");
+  const inscritas = [...fila.itens.values()].filter(i => i.atual.colaboracao?.integracao)
+    .sort((a, b) => a.atual.colaboracao.integracao.ordem - b.atual.colaboracao.integracao.ordem);
+  const integracoes = inscritas.filter(({ atual }) => !substituida(atual) ||
+    ["integrar", "integrado"].includes(atual.colaboracao.integracao.evento)).map(i => i.atual.colaboracao.integracao);
+  if (e.evento === "enfileirar") e.ordem = (inscritas.at(-1)?.atual.colaboracao.integracao.ordem ?? 0) + 1;
+  if (e.evento === "auditar" || (e.evento === "responder" && atual.colaboracao?.pedidos.some(p => p.chave === e.chave && p.evento === "auditar"))) exigir(e.sha === t.refs.sha, "Confira o candidato da auditoria");
+  if (["decidir", "previa", "executar"].includes(e.evento)) {
+    const s = atual.colaboracao?.sugestoes.findLast(s => s.chave === e.chave);
+    exigir(s && s.sha === t.refs.sha && !atual.espera && !atual.aguardar, "Confira candidato, espera e parecer");
+  }
+  if (["enfileirar", "reconferir", "integrar", "desfazer", "integrado"].includes(e.evento)) {
+    const conciliacao = ["desfazer", "integrado"].includes(e.evento);
+    exigir(atual.seguinte === "fecho" && t.refs.sha === e.sha &&
+      (conciliacao || (!atual.espera && !atual.aguardar && !fila.exclusiva)), "Confira fecho, candidato e fila");
+    const anterior = integracoes.findLast(i => i.resultado);
+    if (["enfileirar", "reconferir"].includes(e.evento)) {
+      delete e.anterior;
+      if (anterior) e.anterior = anterior.resultado;
+      if (anterior && e.evento === "reconferir") {
+        const vencida = integracoes.some(i => i.resultado && (i.base === e.base || i.resultado === e.base));
+        const repetida = t.colaboracao?.some(i => ["enfileirar", "reconferir"].includes(i.evento) &&
+          i.base === e.base && i.anterior !== anterior.resultado);
+        exigir(e.base === anterior.resultado || (!vencida && !repetida), "Base superada por integração já comprovada");
+      }
+    }
+    if (e.evento === "integrar") {
+      exigir(integracoes.find(i => !i.resultado)?.ordem === atual.colaboracao?.integracao?.ordem, "Aguarde sua vez de integrar");
+      if (anterior) exigir(e.base === anterior.resultado || atual.colaboracao.integracao.evento === "reconferir" &&
+        atual.colaboracao.integracao.anterior === anterior.resultado, "Reconfira a base após a integração anterior");
+    }
+  }
+  (t.colaboracao ??= []).push(e);
+  const v = reconstruir(t);
+  if (["abrir", "assumir", "recursos", "executar", "integrar"].includes(e.evento)) {
+    const motivo = conflito(fila, t.id, v, op);
+    if (motivo) throw Error(motivo);
+  }
+  if (["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined) t.responsavel = e.executor;
+  return {};
+}

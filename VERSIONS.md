@@ -1,0 +1,11 @@
+# Histórico do Reversa AZ
+
+O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
+
+## v8.5.0
+
+Primeira edição pública. Inclui o assistente de primeiro acesso, as skills, o instalador, o diagnóstico e o motor da Central. A distribuição não inclui dados de projetos. O diagnóstico e a criação da Central recusam a origem do framework. A Central compartilhada exige um repositório privado próprio.
+
+**Atualização.** Use `node bin/reversa-az.mjs update --target <pasta>` em uma cópia separada e revise a simulação antes de aplicar. Por compatibilidade, o nome `.reversa/reversa-pro.lock.json` e os delimitadores `REVERSA PRO` continuam válidos. Não renomeie esses arquivos ou edite os blocos gerenciados. Centrais vazias antigas continuam reconhecidas. Gere o relatório de diagnóstico com a mesma versão do assistente.
+
+A política de impacto permanece em 8.3. Quem ainda utiliza sessões da 8.2 deve [coordenar a atualização](docs/instalacao.md#migrar-todas-as-sessões-para-a-830). Não há atualização automática dos projetos.

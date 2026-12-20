@@ -1,0 +1,402 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+
+export const versao = bytes => createHash("sha256").update(bytes).digest("hex");
+import { conferirModo, plataformaValida, exigirV8, candidato, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, restricaoFila, text, titularLegada } from "./rito.mjs";
+export { candidato, identidade, idPattern, text };
+
+export const impedimento = "Acesso da sessão pendente";
+
+const orientacoes = {
+  turno: "confirmar as permissões do turno atual",
+  area: "anexar a área de trabalho indicada na tarefa",
+  escrita: "autorizar escrita só nos arquivos da etapa na cópia indicada",
+  git: "autorizar só a operação Git necessária",
+  testes: "permitir testes com cache temporário isolado",
+  prova: "registrar prova nova da conferência de acesso",
+};
+
+export function solicitarAcesso(evento) {
+  if (!evento?.escopo) return {
+    pedido: "Reconciliar a ação, etapa e executor com o histórico. Conferir turno, área, escrita, Git e testes aplicáveis. Registrar as faltas e a prova antes de retomar.",
+  };
+  const { acao, faltas } = evento;
+  if (!text(acao) || !idPattern.test(acao) || !Array.isArray(faltas) || !faltas.length ||
+      !faltas.every(f => typeof f === "string" && Object.hasOwn(orientacoes, f)))
+    throw Error("Diagnóstico de acesso inválido");
+  if (evento.historico) return { acao, faltas, pedido: "Conferir o acesso atual da mesma ação e registrar uma prova nova." };
+  const externas = faltas.filter(f => ["escrita", "git", "testes"].includes(f));
+  const listar = itens => itens.map(f => orientacoes[f]).join(", ");
+  const pedido = "Para liberar esta etapa, " + listar(faltas) + ". Conferir o acesso e retomar a mesma ação.";
+  const operador = externas.length ? "Pode " + listar(externas) + "? Depois confiro o acesso e retomo esta ação." : undefined;
+  return { acao, faltas, pedido, operador };
+}
+
+export function conferirPlano(c, op) {
+  if (op.plano !== c.plano || op.versao !== c.versao || op.pausa !== false)
+    throw Error("Confirme o plano vigente e as ordens atuais");
+}
+
+// O histórico auxiliar não pode conceder um aceite ou avançar o rito.
+function conferirContinuidade(t, canceladas) {
+  const c = t.continuidade;
+  if (c === undefined) return {};
+  if (![c?.plano, c?.versao, c?.prova].every(text) || !Number.isSafeInteger(c.prioridade) ||
+      c.prioridade < 0 || !Array.isArray(c.historico)) throw Error("Confira autorização, plano e prioridade");
+  if (c.auditoriaProduto !== undefined)
+    conferirAuditoria(t, { autor: "", executor: t.responsavel, etapa: "resultado", auditoriaProduto: c.auditoriaProduto });
+  for (const e of t.eventos) {
+    if ((e.tipo === "reserva" || e.tipo === "impedimento") &&
+        !isDeepStrictEqual((e.tipo === "reserva" ? e : e.escopo)?.auditoriaProduto, c.auditoriaProduto))
+      throw Error("Categoria divergente do plano");
+  }
+  const provas = new Set([c.prova.trim()]);
+  const perguntas = new Set();
+  const trocas = new Set();
+  let pendente, substituida, troca, pausa = false, anterior = 0;
+  function conferirProva(ref) {
+    if (!text(ref) || provas.has(ref.trim())) throw Error("Exija prova inédita da decisão");
+    provas.add(ref.trim());
+  }
+  for (const e of c.historico) {
+    const at = Date.parse(e.at);
+    if (substituida || !Number.isFinite(at) || at < anterior || at > Date.now() ||
+        ![e.autor, e.motivo, e.proxima, e.etapa].every(text) || e.versao !== c.versao ||
+        !(e.sha === null || candidato(e.sha))) throw Error("Histórico de continuidade inválido");
+    anterior = at;
+    conferirProva(e.prova);
+    if (e.evento === "substituicao") {
+      if (!text(e.por) || e.por === t.id) throw Error("Identifique a substituta");
+      substituida = e.por;
+    } else if (e.evento === "pausa" || e.evento === "recusa") {
+      if (e.origem !== "Operador") throw Error("Confira a ordem do operador");
+      pausa = true;
+      if (pendente?.padrao) pendente = undefined;
+    } else if (e.evento === "retomada") {
+      if (!pausa || e.origem !== "Operador") throw Error("Exija a retomada expressa");
+      pausa = false;
+    } else if (pausa) throw Error("Tarefa pausada");
+    else if (e.evento === "pergunta") {
+      if (pendente || !text(e.pergunta) || perguntas.has(e.pergunta) || !text(e.assunto))
+        throw Error("Confira a pergunta pendente");
+      if (e.padrao !== undefined) {
+        if (e.assunto !== "tecnica" || !text(e.padrao) || e.opcional !== true || e.reversivel !== true ||
+            e.baixoRisco !== true) throw Error("Decisão exige resposta explícita");
+        conferirProva(e.delegacao);
+      }
+      perguntas.add(e.pergunta);
+      pendente = e;
+    } else if (e.evento === "resposta" || e.evento === "padrao") {
+      if (!pendente || e.pergunta !== pendente.pergunta || e.etapa !== pendente.etapa || e.sha !== pendente.sha)
+        throw Error("Confira pergunta e versão");
+      if (e.evento === "resposta") {
+        if (!text(e.resposta) || e.origem !== "Operador") throw Error("Confira a resposta");
+      } else {
+        if (!pendente.padrao || at - Date.parse(pendente.at) < 60000 || e.resposta !== pendente.padrao)
+          throw Error("Padrão indisponível");
+        conferirProva(e.conferencia);
+      }
+      pendente = undefined;
+    } else if (e.evento === "substituir-executor") {
+      if (!canceladas.has(e.anterior) || trocas.has(e.anterior) || !text(e.executor) ||
+          !text(e.acao) || !idPattern.test(e.acao) || e.acao === e.anterior)
+        throw Error("Reconcilie a reserva anterior e use nova chave");
+      trocas.add(e.anterior);
+      troca = e;
+    } else if (e.evento === "baixa") {
+      if (!text(e.dependencia) || t.dependencias.includes(e.dependencia)) throw Error("Baixa inválida");
+    } else if (e.evento !== "tecnica") throw Error("Decisão desconhecida");
+  }
+  const ultima = t.eventos.findLast(e => ["reserva", "cancelamento", "recibo"].includes(e.tipo));
+  const cancelada = ultima?.tipo === "cancelamento" ? ultima.acao : undefined;
+  const nova = cancelada && troca?.anterior === cancelada ? troca : undefined;
+  const resultado = t.tipo === "comando" && !t.ciclo &&
+    t.eventos.some(e => e.tipo === "prova" && e.etapa === "resultado" && e.sha === t.refs.sha);
+  const espera = substituida ? "Tarefa substituída por " + substituida : pausa ? "Pausa do operador" :
+    pendente ? (pendente.padrao && Date.now() - Date.parse(pendente.at) >= 60000 ? "Reconferir pergunta" : "Aguardar resposta") :
+    cancelada && !nova ? "Aguardar decisão de nova tentativa" : resultado ? "Conferir fecho do comando" : undefined;
+  return { continuidade: c, espera, pergunta: pendente, troca: nova };
+}
+
+function validarSessao(op, planos) {
+  if (!Object.hasOwn(op, "sessao")) return;
+  const s = op.sessao;
+  if (!exigirV8().sessaoValida(s?.autor) || !plataformaValida(s.plataforma) ||
+      !["consultar", "continuar"].includes(s.intencao) || !Array.isArray(s.autorizadas) ||
+      (op.autor !== undefined && op.autor !== s.autor)) throw Error("Confira a sessão e a intenção");
+  const provas = new Map();
+  for (const a of s.autorizadas) {
+    if (!text(a?.id) || !text(a.prova) || !text(a.versao) || planos.get(a.plano) !== a.versao || provas.has(a.id))
+      throw Error("Confira a autorização individual e a versão do plano");
+    provas.set(a.id, a);
+  }
+  return { ...s, provas };
+}
+
+function proximaOperacao(t, atual, sessao) {
+  const c = atual.continuidade, v = atual.colaboracao;
+  const a = sessao.provas.get(t.id);
+  if (sessao.intencao !== "continuar") return { motivo: "Somente consulta" };
+  if (!a || a.plano !== c.plano || a.versao !== c.versao || a.prova !== c.prova)
+    return { motivo: "Conferir autorização da tarefa" };
+  if (v?.saida) return v.titular.autor.toLowerCase() === sessao.autor.toLowerCase()
+    ? { motivo: "Aguardar outra conversa assumir a saída" } : { operacao: "assumir" };
+  const titular = v?.titular ?? titularLegada(t);
+  if (titular && (titular.autor !== sessao.autor || (!titular.drenagemLegada && titular.plataforma !== sessao.plataforma)))
+    return { motivo: "Conferir titular e plataforma da tarefa" };
+  if (!titular && t.eventos.length) return { motivo: "Reconciliar histórico sem titular" };
+  if (v?.transferencia) return { motivo: "Conferir transferência" };
+  return { operacao: v || t.ciclo ? "reservar" : "abrir" };
+}
+
+function consultarFila(op) {
+  const planos = new Map();
+  if (Object.hasOwn(op, "planos")) {
+    if (!Array.isArray(op.planos) || Object.hasOwn(op, "plano") || Object.hasOwn(op, "versao"))
+      throw Error("Informe somente a lista de planos autorizados ou o par individual");
+    for (const item of op.planos) {
+      if (!text(item?.plano) || !text(item.versao) || planos.has(item.plano))
+        throw Error("Confira uma versão vigente por plano autorizado");
+      planos.set(item.plano, item.versao);
+    }
+  } else planos.set(op.plano, op.versao);
+  const sessao = validarSessao(op, planos);
+  const fila = lerFila(op.fila, check);
+  const { capacidade } = op;
+  if (![capacidade?.desenvolvimento, capacidade?.auditoria].every(n => Number.isSafeInteger(n) && n >= 0))
+    throw Error("Informe as vagas locais disponíveis");
+  const tarefas = [];
+  for (const { tarefa: t, atual } of fila.itens.values()) {
+    const c = atual.continuidade;
+    const etapa = atual.seguinte ?? t.etapa;
+    let motivo, operacao;
+    if (atual.estado === "concluida") motivo = "Concluída";
+    else if (atual.retomada.length) motivo = "Conferir reserva e agente";
+    else if (!c || planos.get(c.plano) !== c.versao) motivo = "Fora do plano vigente";
+    else if (op.pausa !== false) motivo = "Conferir pausa e ordens atuais";
+    else if (sessao) ({ motivo, operacao } = proximaOperacao(t, atual, sessao));
+    const assumir = operacao === "assumir";
+    if (motivo) {
+      tarefas.push({ ...atual, etapa, motivo, decisoes: t.decisoes });
+      continue;
+    }
+    if (atual.espera) motivo = atual.espera;
+    else if (atual.dependencias.length) motivo = atual.dependencias.some(id =>
+      fila.itens.get(id)?.atual.estado === "concluida") ? "Conferir baixa de dependência" : "Aguardar dependências";
+    else if (atual.aguardar && (!assumir || atual.estado === "aguardando" || atual.bloqueios.length)) motivo = "Conferir impedimentos";
+    else if (["escopo", "aceite-tela", "drenagem"].includes(etapa)) motivo = "Aguardar aceite de Operador";
+    else if (["candidato", "fecho"].includes(etapa)) motivo = "Conferir " + etapa;
+    else {
+      const auditoriaProduto = c.auditoriaProduto;
+      const executor = atual.troca?.executor ?? (etapa === "revisao" ? undefined : t.responsavel);
+      motivo = restricaoFila(fila, t, { tipo: "reserva", etapa, executor, auditoriaProduto,
+        autor: assumir ? "" : sessao?.autor ?? op.autor ?? "", ...(assumir && { evento: "assumir" }) });
+      if (!motivo && !capacidade[auditoriaProduto ? "auditoria" : "desenvolvimento"]) motivo = "Aguardar vaga local";
+    }
+    if (motivo && !assumir) operacao = undefined;
+    tarefas.push({ ...atual, etapa, motivo, operacao, decisoes: t.decisoes });
+  }
+  tarefas.sort((a, b) => (a.continuidade?.prioridade ?? Infinity) - (b.continuidade?.prioridade ?? Infinity)
+    || (a.id < b.id ? -1 : 1));
+  const prontas = tarefas.filter(t => !t.motivo);
+  return { recomendacao: prontas[0] ?? null, elegiveis: prontas.map(t => t.id), tarefas };
+}
+
+function iniciarExecucao(e, completa) {
+  const registro = { ...(e.modo && { modo: e.modo }), acao: e.acao, etapa: e.etapa, executor: e.executor, plataforma: e.plataforma,
+    modelo: e.modelo, esforco: e.esforco, natureza: e.natureza, risco: e.risco, motivoRisco: e.motivoRisco,
+    selecaoIncompleta: !completa, modeloEfetivo: "indisponivel", esforcoEfetivo: "indisponivel", divergencias: [] };
+  if (!completa) registro.alerta = "Seleção incompleta. Confira o pedido original sem inferir modelo ou esforço.";
+  return registro;
+}
+
+function comparavel(campo, valor) {
+  if (campo === "esforco") {
+    if (valor === "high") return "alto";
+    if (valor === "medium" || valor === "médio") return "medio";
+  }
+  return valor;
+}
+
+function observar(execucao, e) {
+  for (const [pedido, valor, fonte, autor] of [
+    ["modelo", "modeloEfetivo", "fonteModelo", "autorModelo"],
+    ["esforco", "esforcoEfetivo", "fonteEsforco", "autorEsforco"],
+  ]) {
+    if (e[valor] === undefined && e[fonte] === undefined) continue;
+    // Um relato legado pode declarar o modelo sem identificar a fonte. Preserve apenas no histórico.
+    if (execucao.selecaoIncompleta && e.tipo === "relato" && pedido === "modelo" && e[fonte] === undefined && text(e[valor])) continue;
+    if (!text(e[valor]) || !text(e[fonte]))
+      throw Error("Confira o valor efetivo e sua fonte");
+    const observado = comparavel(pedido, e[valor]);
+    if (execucao[autor]) {
+      if (comparavel(pedido, execucao[valor]) !== observado) throw Error("Observações conflitantes. Reconcilie a entrega");
+      continue;
+    }
+    execucao[valor] = e[valor];
+    execucao[fonte] = e[fonte];
+    execucao[autor] = e.autor;
+    if (text(execucao[pedido]) && comparavel(pedido, execucao[pedido]) !== observado) execucao.divergencias.push(pedido);
+  }
+}
+
+export function check(task) {
+  const { id, estado, responsavel, refs, eventos, bloqueios, decisoes, dependencias } = task;
+  if (!["aberta", "aguardando", "concluida"].includes(estado)) throw Error("estado inválido");
+  if (!["comando", "implementacao"].includes(task.tipo) || typeof task.tela !== "boolean" ||
+      (task.ciclo !== undefined && typeof task.ciclo !== "boolean") || (task.tela && task.tipo === "comando"))
+    throw Error("tipo, tela ou ciclo inválido");
+  if (![id, task.objetivo, task.etapa, responsavel, refs?.branch, refs?.worktree, task.proxima].every(text)
+    || !idPattern.test(id) || !Array.isArray(eventos)
+    || ![bloqueios, decisoes, dependencias].every(values => Array.isArray(values) && values.every(text)))
+    throw Error("registro incompleto");
+
+  if (task.politicaSelecao !== undefined && !["7.2", "8.3"].includes(task.politicaSelecao)) throw Error("Política de seleção inválida");
+  if (task.politicaSelecao === "8.3") {
+    if (task.rito !== 4 || task.tipo !== "implementacao" || !task.continuidade) throw Error("Confira a entrada 8.3");
+    const v8 = exigirV8();
+    if (!task.colaboracao && eventos.some(e => v8.precisaAnalise(task, e)))
+      throw Error("Declare a análise antes de editar");
+  }
+  const execucoes = new Map();
+  const titulares = new Map();
+  const canceladas = new Set();
+  const despachos = new Map();
+  const auditorias = new Map();
+  const relatos = new Map();
+  const autores = new Set([identidade(responsavel)]);
+  const revisores = new Set();
+  const confirmadas = new Set();
+  const provas = new Set();
+  for (const e of eventos) {
+    if (!text(e.autor) || !text(e.at) || !Number.isFinite(Date.parse(e.at))) throw Error("evento inválido");
+    if (e.tipo === "reserva" || (e.tipo === "impedimento" && e.escopo)) {
+      const dados = e.tipo === "reserva" ? e : e.escopo;
+      if (task.rito === 4 || dados.modo !== undefined) conferirModo(dados, e);
+      if (dados.pedido !== undefined && (task.rito !== 4 || !task.colaboracao || e.etapa !== "revisao"))
+        throw Error("Pedido exige reserva de revisão V4 com colaboração");
+      const completa = conferirSelecao(dados, e.etapa, task.politicaSelecao !== undefined);
+      if (e.tipo === "reserva") execucoes.set(e.acao, iniciarExecucao(e, completa));
+      const auditoriaProduto = dados.auditoriaProduto;
+      if (auditoriaProduto !== undefined) conferirAuditoria(task, { ...e, auditoriaProduto });
+      // A ausência da marcação também vincula a ação, inclusive entre dois impedimentos.
+      if (auditorias.has(e.acao) && !isDeepStrictEqual(auditorias.get(e.acao), auditoriaProduto))
+        throw Error("Auditoria de produto divergente na mesma ação");
+      auditorias.set(e.acao, auditoriaProduto);
+    }
+    const despacho = despachos.get(e.acao);
+    if (task.rito === 4 && ["operador", "fechar"].includes(e.tipo)) continue;
+    if (e.tipo === "relato") {
+      if (!text(despacho?.executor) || identidade(e.autor) !== identidade(despacho.executor) ||
+          (despacho.modo !== "direto" && identidade(e.autor) === identidade(titulares.get(e.acao))) || !text(e.etapa) || e.etapa !== despacho.etapa ||
+          !(e.base === null || candidato(e.base)) || e.base !== despacho.base ||
+          !(candidato(e.sha) || (e.base === null && e.sha === null)) ||
+          (e.etapa !== "implementacao" && e.base !== null && e.sha !== e.base) ||
+          !["progresso", "entrega", "impedimento"].includes(e.situacao) || !text(e.prova))
+        throw Error("Relato fora do despacho");
+      if (!relatos.has(e.acao)) relatos.set(e.acao, new Set());
+      const usadas = relatos.get(e.acao);
+      if (despacho.situacao === "entrega" || usadas.has(e.prova.trim())) throw Error("Relato repetido ou entrega em conferência");
+      usadas.add(e.prova.trim());
+      observar(execucoes.get(e.acao), e);
+      Object.assign(despacho, { situacao: e.situacao, sha: e.sha, prova: e.prova.trim(), at: e.at });
+      continue;
+    }
+    if (e.tipo === "impedimento" || e.tipo === "candidato") {
+      if (!text(e.prova) || !text(e.proxima)) throw Error("registro sem evidência ou próxima ação");
+      continue;
+    }
+    if (e.tipo === "pendencia") {
+      if (titulares.get(e.acao) !== e.autor || !text(e.prova) || !text(e.proxima))
+        throw Error("pendência sem titular ou prova");
+      Object.assign(despacho, { situacao: "pendencia", prova: e.prova, at: e.at });
+      delete despacho.sha;
+      const anterior = execucoes.get(e.acao);
+      execucoes.set(e.acao, iniciarExecucao(anterior, !anterior.selecaoIncompleta));
+      continue;
+    }
+    if (e.tipo === "prova") {
+      if (!text(e.etapa) || !text(e.prova)) throw Error("prova incompleta");
+      if (task.rito !== 4 && e.etapa === "tdd" && !/^(vermelho|ponte|sem teste):\s*\S/.test(e.prova)) throw Error("tdd sem evidência ou motivo");
+      if (e.sha !== refs.sha) continue;
+      if (e.etapa === "implementacao") autores.add(identidade(e.autor));
+      if (e.etapa === "revisao") revisores.add(identidade(e.autor));
+      else provas.add(e.etapa);
+      continue;
+    }
+    if (!text(e.acao) || !idPattern.test(e.acao)) throw Error("ação inválida");
+    const titular = titulares.get(e.acao);
+    if (e.tipo === "reserva") {
+      if (titular || confirmadas.has(e.acao) || canceladas.has(e.acao)) throw Error("ação duplicada");
+      titulares.set(e.acao, e.autor);
+      despachos.set(e.acao, { acao: e.acao, etapa: e.etapa, executor: e.executor, base: e.base, ...(e.modo && { modo: e.modo }),
+        situacao: "reserva", at: e.at });
+    } else if (e.tipo === "transferencia") {
+      if (!titular || e.de !== titular || !text(e.para) || e.para !== e.autor ||
+          identidade(e.para) === identidade(titular) || !text(e.motivo) || !text(e.prova) ||
+          (text(despacho.executor) && identidade(e.para) === identidade(despacho.executor)))
+        throw Error("transferência inválida");
+      titulares.set(e.acao, e.para);
+    } else if (e.tipo === "recibo" || e.tipo === "cancelamento") {
+      if (!titular || !text(e.prova)) throw Error("recibo ou cancelamento sem reserva ou prova");
+      if (e.autor !== titular) throw Error("apenas o titular pode resolver a ação");
+      if (e.tipo === "recibo" && (relatos.has(e.acao) || e.provaEntrega !== undefined) && (despacho.situacao !== "entrega" ||
+          e.provaEntrega !== despacho.prova || e.sha !== despacho.sha || e.etapa !== despacho.etapa))
+        throw Error("Confira a entrega atual antes do aceite");
+      if (e.tipo === "recibo") observar(execucoes.get(e.acao), e);
+      titulares.delete(e.acao);
+      despachos.delete(e.acao);
+      (e.tipo === "recibo" ? confirmadas : canceladas).add(e.acao);
+    } else throw Error("tipo de evento inválido");
+  }
+
+  for (const despacho of despachos.values())
+    if (despacho.base !== undefined && despacho.base !== refs.sha) throw Error("Base da reserva mudou");
+  const rito = task.rito === 4 ? conferirRito(task) : {};
+  if (estado === "concluida") {
+    if (titulares.size || bloqueios.length || dependencias.length) throw Error("pendente de resolução");
+    if (!decisoes.length || !/^[0-9a-f]{40}$/.test(refs.sha)) throw Error("decisão ou versão ausente");
+    if ([...revisores].some(revisor => !autores.has(revisor))) provas.add("revisao");
+    const etapas = task.rito === 4 ? [] : task.tipo === "comando" ? ["resultado"] : [
+      "escopo", "requirements", "qualidade", "esclarecimentos", "plano", "acoes", "auditoria", "implementacao", "tdd",
+      "testes", "impacto", "regressao", "adendo", "ci", "revisao",
+    ];
+    if (task.tela && task.rito !== 4) etapas.push("mockup", "aceite-tela");
+    for (const etapa of etapas)
+      if (!provas.has(etapa)) throw Error("falta prova da versão atual: " + etapa);
+  }
+  const colaboracao = task.colaboracao === undefined ? undefined : exigirV8().reconstruir(task);
+  const aguardar = Boolean(colaboracao?.transferencia || colaboracao?.saida) || estado === "aguardando" || Boolean(titulares.size || bloqueios.length || dependencias.length);
+  return { ...rito, ...(colaboracao && { colaboracao }), ...conferirContinuidade(task, canceladas), id, estado, aguardar, bloqueios, dependencias, etapa: task.etapa, responsavel, proxima: task.proxima,
+    ...(bloqueios.includes(impedimento) && { solicitacao: solicitarAcesso(eventos.findLast(e => e.tipo === "impedimento")) }),
+    execucoes: [...execucoes.values()], pendentes: [...titulares.keys()], titulares: Object.fromEntries(titulares), retomada: [...despachos.values()],
+    confirmadas: [...confirmadas], canceladas: [...canceladas] };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const id = process.argv[2];
+  try {
+    if (id === "--fila") {
+      const result = consultarFila(lerJson(readFileSync(0, "utf8")));
+      console.log(JSON.stringify(result, null, 2));
+      if (!result.recomendacao) process.exitCode = 2;
+    } else {
+      if (!id || !idPattern.test(id)) throw Error("uso: node .reversa/central/check.mjs <id>");
+      const bytes = readFileSync(new URL("./" + id + ".json", import.meta.url));
+      const task = lerJson(bytes);
+      if (task?.id !== id) throw Error("identificador divergente");
+      conferirFormato(task);
+      const result = check(task);
+      console.log(JSON.stringify({ ...result, versao: versao(bytes) }, null, 2));
+      if (result.aguardar || result.espera) {
+        console.error("Conferir espera, bloqueios, dependências e recibos antes de prosseguir. Não repetir ações.");
+        process.exitCode = 2;
+      }
+    }
+  } catch (error) {
+    console.error(error.constructor === Error ? error.message : "Registro ausente ou inválido.");
+    process.exitCode = 1;
+  }
+}

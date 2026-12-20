@@ -187,3 +187,24 @@ test('dois processos iniciados juntos não repetem o parecer nem removem a reser
   f.git('push','-q','origin','HEAD')
   await assert.rejects(f.run())
 })
+
+test('recusa local preserva a tarefa recusada sem impedir outra opinião', async t=>{
+  const f=fixture(t)
+  f.add('inicio')
+  f.push()
+  await f.run({modo:'ativar'})
+  const antiga=f.add('recusada')
+  antiga.continuidade={plano:'demo',versao:'1',prova:'demo/plano',prioridade:1,historico:[
+    {evento:'recusa', autor:'titular', motivo:'Preservar como histórico', prova:'demo/rejeitada',
+      proxima:'Não implementar', versao:'1', etapa:'requirements', sha:antiga.refs.sha,
+      at:new Date(now).toISOString(), origem:'Operador'}]}
+  f.add('livre')
+  f.push()
+  assert.equal((await f.run({modo:'status'})).pausa,false)
+  await assert.rejects(f.auth('recusada'))
+  await f.auth('livre')
+  await f.run()
+  assert.equal(f.calls(),1)
+  assert.equal(f.get('livre').colaboracao.at(-1).evento,'responder')
+  assert.deepEqual(f.get('recusada'),antiga)
+})

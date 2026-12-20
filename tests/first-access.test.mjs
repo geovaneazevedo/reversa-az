@@ -6,11 +6,11 @@ import { runInNewContext } from 'node:vm'
 const html = () => readFileSync(new URL('../primeiro-acesso.html', import.meta.url), 'utf8')
 function model() {
   const script = html().match(/<script id="modelo">([\s\S]*?)<\/script>/)[1]
-  return runInNewContext(script + '\n;({ parseReport, checklist, centralPlan, newSession, agentRequest })')
+  return runInNewContext(script + '\n;({ parseReport, checklist, centralPlan, newSession, agentRequest, recommendation })')
 }
 const fields = 'git node gh login projeto pacote instalacao politica remoto privado commit central'.split(' ')
 const sample = {
-  schema: 'reversa-az/1', versao: '8.5.1',
+  schema: 'reversa-az/1', versao: '8.6.0',
   ...Object.fromEntries(fields.map(field => [field, 'ok']))
 }
 
@@ -79,7 +79,7 @@ test('pedidos exigem origem aprovada e distinguem simulação, autorização e r
   const session = newSession(0, 'a', '123')
   const request = (step, states, shared = true) => agentRequest(step, session, shared, states, false, false)
   const local = request(0, {}, false)
-  for (const part of ['geovaneazevedo/reversa-az', 'v8.5.1', 'git rev-parse HEAD', 'manifest.mjs --check', 'independente']) {
+  for (const part of ['geovaneazevedo/reversa-az', 'v8.6.0', 'git rev-parse HEAD', 'manifest.mjs --check', 'independente']) {
     assert.ok(local.includes(part))
   }
   assert.doesNotMatch(local, /--github|gh auth login/)
@@ -123,4 +123,78 @@ test('uma proposta de criação da Central não passa à etapa de sessões', () 
   const request = agentRequest(3, newSession(0, 'a', '12'), true, { ...reviewed, central: 'ausente' }, true, false)
   assert.doesNotMatch(request, /init-central\.mjs|caixa\.mjs|criar a branch/)
   assert.match(request, /etapa Central/)
+})
+
+test('recomendação depende do diagnóstico e nunca infere criação de uma falha', () => {
+  const { recommendation } = model()
+  assert.equal(recommendation({}), null)
+  assert.equal(recommendation({ ...sample, remoto: 'ausente', privado: 'pendente', commit: 'pendente', central: 'pendente' }), 'new')
+  assert.equal(recommendation(sample), 'existing')
+  for (const key of ['remoto', 'login', 'privado', 'projeto', 'central']) {
+    assert.equal(recommendation({ ...sample, [key]: 'conflito' }), null)
+  }
+  assert.equal(recommendation({ ...sample, remoto: 'ausente' }), null)
+})
+
+test('três opções distintas pedem confirmação sem publicar o projeto', () => {
+  const { agentRequest, newSession } = model()
+  const session = newSession(0, 'a', '12')
+  const missing = { ...reviewed, remoto: 'ausente', privado: 'pendente', commit: 'pendente', central: 'pendente' }
+  const request = (route, values = missing) => agentRequest(2, session, route !== 'local', values, true, false, route)
+  const create = request('new')
+  assert.match(create, /gh repo create.*--private/)
+  assert.match(create, /\.gitignore/)
+  assert.match(create, /histórico/)
+  assert.match(create, /separad/)
+  assert.doesNotMatch(create, /--push|--public|--apply|init-central\.mjs/)
+  assert.match(request('existing'), /git remote add origin/)
+  assert.doesNotMatch(request('existing'), /gh repo create|--apply|init-central\.mjs/)
+  assert.doesNotMatch(request('local'), /gh repo|ls-remote|init-central|--github|gh auth/)
+  for (const key of ['git','login','privado','remoto','pacote','central']) {
+    for (const mode of ['new', 'existing']) {
+      assert.doesNotMatch(request(mode, { ...missing, [key]: 'conflito' }), /gh repo create|git remote add|init-central/)
+    }
+  }
+  assert.doesNotMatch(request('new', { ...missing, login: 'pendente' }), /gh repo create/)
+})
+
+test('um origin configurado é preservado em ambos os caminhos, mesmo vazio', () => {
+  const { newSession, agentRequest } = model()
+  for (const mode of ['new','existing']) {
+    const task = (values, first) => agentRequest(2, newSession(1,'a','123'), true, values, first, false, mode)
+    const empty = task({ ...reviewed, commit: 'ausente', central: 'pendente' })
+    assert.match(empty, /\.gitignore/)
+    for (const msg of [task(reviewed, true), empty, task({ ...reviewed, central: 'ausente' }, false)]) {
+      assert.doesNotMatch(msg, /gh repo create|git remote add|init-central|--apply/)
+    }
+    assert.match(task({ ...reviewed, central: 'ausente' }, true), /init-central\.mjs/)
+  }
+})
+
+test('ausência confirmada não marca a presença do origin ou da Central', () => {
+  const { checklist } = model()
+  const report = { ...sample, remoto: 'pendente', central: 'pendente' }
+  const declared = { remoto: 'ausente', central: 'ausente' }
+  const state = checklist(true, report, declared)
+  const render = runInNewContext(html().match(/function item\(key, state\)[\s\S]*?\n}/)[0] + '\nitem', {
+    report, declared, sessions: [], icon: () => '', descriptions: { remoto: [], central: [] }, labels: {}
+  })
+  for (const key of ['remoto', 'central']) {
+    assert.doesNotMatch(render(key, state), /type="checkbox"/)
+    assert.match(render(key, state), /Ausente/)
+    assert.match(render(key, checklist(true, report, {})), /type="checkbox"/)
+  }
+})
+
+test('conectar em pasta sem raiz primeiro verifica se deve clonar o projeto', () => {
+  const { agentRequest, newSession } = model()
+  const project = (route, projeto) => agentRequest(1, newSession(0, 'a', '12'), true, { ...reviewed, projeto }, false, false, route)
+  for (const status of ['ausente', 'pendente']) {
+    const text = project('existing', status)
+    assert.match(text, /clonar.*pasta separada/)
+    assert.match(text, /novo diagnóstico/)
+    assert.doesNotMatch(text, /git init|reversa-az\.mjs install/)
+    assert.match(project('new', status), /git init/)
+  }
+  assert.match(project('existing', 'ok'), /reversa-az\.mjs install/)
 })

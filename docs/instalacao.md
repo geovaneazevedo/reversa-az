@@ -8,9 +8,31 @@ Use Node.js 22.14 ou superior e Git. Execute os comandos na raiz de uma cópia c
 
 Baixe o arquivo `primeiro-acesso.html` da versão aprovada do Reversa AZ. Se já tiver a distribuição verificada, abra [o arquivo da raiz](../primeiro-acesso.html) diretamente no navegador. A página e `bin/diagnostico.mjs` ficam na distribuição, fora de `payload/`. Nunca copie esses arquivos por cima do produto.
 
-Em **Ambiente**, escolha **Só local** para dispensar conta GitHub, GitHub CLI, remoto e primeiro commit. **Com Central** acrescenta as verificações do projeto privado e de duas conversas. Você pode começar localmente e voltar à Central depois. Em cada etapa, revise o pedido e cole-o no cliente escolhido. Se o navegador bloquear a cópia, use o menu do dispositivo no texto selecionado. A página não inicia agentes, recebe respostas automaticamente nem guarda o progresso ao recarregar.
+Escolha **Criar repositório privado**, **Conectar repositório** ou **Somente local**. Os dois primeiros caminhos incluem a configuração da Central e a conferência em duas conversas. Você pode começar localmente e voltar à Central depois. Em cada etapa, revise o pedido e cole-o no cliente escolhido. Se o navegador bloquear a cópia, use o menu do dispositivo no texto selecionado. A página não inicia agentes, recebe respostas automaticamente nem guarda o progresso ao recarregar.
 
 Confira `git --version` e `node --version`. Se faltarem, aprove a instalação das ferramentas pelos canais oficiais do sistema, reabra o terminal e confira novamente. A distribuição é pública. A Central de cada projeto continua privada. Antes de executar scripts, confira a origem, a tag, o checkout limpo e o SHA completo por canal independente. Só então rode `node tools/manifest.mjs --check`. O manifesto cobre o conteúdo instalado. O HTML e os comandos dependem da procedência da distribuição. Veja [como obter a versão](../README.md#baixar-uma-versão-aprovada).
+
+## Escolher como conectar o projeto
+
+A página prepara os pedidos. O agente local executa somente as etapas que você autorizar. Use o relatório da **pasta escolhida** e confira novamente o destino antes de cada operação. Se só houver um remoto com outro nome, o diagnóstico aponta conflito. Não apague nem renomeie conexões para contornar o aviso.
+
+### Criar repositório privado
+
+1. Confira Git, conta do GitHub, permissão de criação e pasta. Em pasta nova, confira se ela pertence a algum repositório pai antes de propor `git init`. Instale o pacote conforme o plano revisado e defina a política de edição do projeto.
+2. Sem `origin`, a ausência de vínculo local não prova que o projeto não existe no GitHub. Confirme o proprietário, o nome disponível e a intenção de iniciar um repositório novo. Após autorização para esse destino, use `gh repo create "dono/projeto" --private` sem enviar arquivos. Nunca use a distribuição como destino. Se o resultado ficar incerto, confira o GitHub antes de repetir.
+3. Verifique nome, privacidade e acesso de escrita no GitHub. Siga a etapa de conexão abaixo. Peça autorização para adicionar a origem separadamente da autorização de criação.
+
+### Conectar repositório
+
+Confirme o repositório e a conta com o operador. Se a pasta ainda não tiver um remoto, compare os históricos local e remoto e apresente a proposta `git remote add origin "https://github.com/dono/projeto.git"`. Só execute com a URL revisada e aprovada. Se houver projeto remoto com conteúdo e a pasta local estiver vazia, prefira cloná-lo em pasta separada antes da instalação. Com histórico divergente, pare para conciliar. Com `origin` existente, confira as URLs de busca e envio e preserve o vínculo. Nunca force o envio.
+
+Para um repositório privado vazio, confirme a branch padrão, examine o `.gitignore`, os arquivos preparados e todos os commits que seriam enviados. Evite inclusão em massa. Não envie segredos, arquivos de ambiente com chaves, credenciais, caches ou builds. Se houver segredo no histórico, interrompa a publicação e trate a exposição antes de prosseguir. Mostre a lista sanitizada de arquivos. Peça autorização separada para o commit se necessário e para o envio do histórico revisado. Confira o commit na branch padrão remota antes de inicializar a Central.
+
+Nos dois modos com GitHub, [confira a Central](#conferir-uma-central-privada) e obtenha um relatório atualizado. Se a referência já existe, preserve-a e confira duas sessões. Só na primeira criação, com ausência esperada e confirmada, simule, confirme o destino e solicite autorização para [iniciar a Central](#iniciar-uma-central-privada-opcional). Verifique a referência após a criação, reimporte o diagnóstico e confira as duas sessões.
+
+### Somente local
+
+Use o Git e o Node.js com a distribuição já conferida. Dispensa GitHub, login e primeiro commit. Para ativar a coordenação entre conversas depois, volte ao assistente, escolha um dos dois caminhos com GitHub e faça novo diagnóstico. A troca de modo limpa as marcações manuais.
 
 ## Diagnóstico
 
@@ -20,7 +42,7 @@ Na distribuição verificada, substitua o caminho pela raiz Git real do projeto.
 node bin/diagnostico.mjs --target "../meu-projeto"
 ```
 
-O comando escreve um objeto JSON na saída padrão. Para importá-lo, salve somente o JSON como um arquivo novo `.json` em UTF-8 fora do projeto e da distribuição. Use **Importar relatório**. Não inclua a linha de comando, caminhos, nomes, URLs, logs, códigos ou credenciais. A página aceita até 4 KiB com `schema` igual a `reversa-az/1`, `versao` igual a `8.5.1` e os doze campos abaixo, sem extras ou duplicatas.
+O comando escreve um objeto JSON na saída padrão. Para importá-lo, salve somente o JSON como um arquivo novo `.json` em UTF-8 fora do projeto e da distribuição. Use **Importar relatório**. Não inclua a linha de comando, caminhos, nomes, URLs, logs, códigos ou credenciais. A página aceita até 4 KiB com `schema` igual a `reversa-az/1`, `versao` igual a `8.6.0` e os doze campos abaixo, sem extras ou duplicatas.
 
 | Campos | O que conferir |
 |---|---|

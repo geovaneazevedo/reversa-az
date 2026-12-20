@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.6.0
+
+O assistente offline oferece criação privada, conexão a projeto existente e instalação local. O diagnóstico identifica remotos com outro nome para evitar duplicação. Cada pedido distingue confirmação do destino, envio revisado, primeira Central e reconexão. A página não grava no GitHub. Use o diagnóstico da mesma versão. Não há migração da fila ou da política de acesso.
+
 ## v8.5.1
 
 Capacidade por conversa. Quatro vagas de desenvolvimento e três de auditoria de produto. As reservas, a detecção de conflito e a extração exclusiva continuam abrangendo a fila inteira. Sem migração dos registros. Sessões anteriores podem esperar por vagas de outras conversas até recarregar o pacote. Atualize os módulos juntos entre etapas e preserve as reservas.

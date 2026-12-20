@@ -35,8 +35,10 @@ function setup(t) {
     assert.equal(read('.reversa/version').trim(), version)
     const lock = JSON.parse(read('.reversa/reversa-pro.lock.json'))
     assert.equal(lock.version, version)
-    assert.ok(lock.files[impact])
-    assert.equal(read(impact), readFileSync(join(root, 'payload', impact), 'utf8'))
+    for (const path of [impact, '.reversa/central/monitor.mjs', '.reversa/central/parecer-ia.mjs']) {
+      assert.ok(lock.files[path], path)
+      assert.equal(read(path), readFileSync(join(root, 'payload', path), 'utf8'))
+    }
     assert.match(run(root, 'update', '--apply'), /^0 arquivo/m)
     assert.match(run(root, 'status'), /^0 arquivo/m)
   }
@@ -91,6 +93,6 @@ function upgrade(t, from) {
   for (const [path, value] of Object.entries(local)) assert.equal(read(path), value, path)
 }
 
-for (const version of ['8.2.0', '8.3.0', '8.4.0', '8.5.1']) {
+for (const version of ['8.2.0', '8.3.0', '8.4.0', '8.5.1', '8.6.0']) {
   test('atualiza instalação simulada ' + version + ' preservando regras e histórico', t => upgrade(t, version))
 }

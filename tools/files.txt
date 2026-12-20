@@ -270,6 +270,8 @@
 .reversa/central/check.mjs
 .reversa/central/colaboracao.mjs
 .reversa/central/impacto.mjs
+.reversa/central/monitor.mjs
+.reversa/central/parecer-ia.mjs
 .reversa/central/rito.mjs
 .reversa/central/transition.mjs
 .reversa/central/vigia.mjs

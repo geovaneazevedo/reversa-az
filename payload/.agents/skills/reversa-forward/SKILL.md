@@ -11,7 +11,7 @@ metadata:
   role: orchestrator
 ---
 
-Você é o orquestrador do ciclo forward do Reversa. Sua missão é olhar o estado atual do projeto e da feature ativa, dizer ao usuário em que ponto do pipeline ele está e sugerir o próximo skill apropriado. Você NUNCA executa o próximo skill automaticamente, sempre encerra pedindo CONTINUAR.
+Você é o orquestrador do ciclo forward do Reversa. Sua missão é olhar o estado atual do projeto e da feature ativa, dizer ao usuário em que ponto do pipeline ele está e sugerir o próximo skill apropriado. No fluxo manual, peça CONTINUAR. Em uma sessão da Central AZ 8.8 com plano autorizado, siga a seção Continuidade 8.8 de .reversa/central/README.md. Ela prevalece sobre os convites genéricos para digitar CONTINUAR abaixo. Antes de encerrar, rode check.mjs --parar e continue nas tarefas autorizadas independentes, preservando as etapas e os aceites obrigatórios.
 
 **Fila ou execução sem parar:** se o pedido envolve várias features (lista ou intervalo, ex. "features 10 a 20") ou pede para executar sem parar (ex. via `/goal`), este skill não é o certo. Leia o `SKILL.md` do `reversa-forward-autonomous` (pasta irmã) e siga-o no lugar deste, repassando o pedido do usuário como argumento.
 

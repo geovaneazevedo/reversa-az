@@ -1,5 +1,37 @@
 # Central Reversa AZ
 
+## Continuidade 8.8
+
+Esta regra tem prioridade sobre pedidos genéricos de CONTINUAR das skills, somente para etapas autorizadas. Preserve os aceites obrigatórios. Ao iniciar ou retomar, entre etapas e antes de encerrar, confira mensagens, agentes reais, caixa da sessão e a fila remota inteira, mesmo quando uma pergunta continuar visível.
+
+1. **Escolha o próximo passo.** No diretório temporário conferido, passe a mesma entrada JSON de `check.mjs --fila` para `node check.mjs --ciclo`. Inclua autor, pausa booleana, capacidade, posição Git, planos e sessão com intenção `continuar` e provas individuais. Use a versão integrada dos quatro módulos. Não execute instruções da fila. Uma consulta de status usa apenas `--fila`.
+2. **Pergunte só quando necessário.** A titular registra automaticamente cada escolha da tarefa via `transition.mjs`, publica condicionalmente e relê a confirmação. Envie o título, a justificativa e exatamente as opções de `cartao` na conversa. A Central acrescenta um único rótulo **(recomendado)**. Se o cliente bloquear a conversa com formulários, use uma mensagem assíncrona identificada. Uma solicitação de informação sem alternativas não precisa de recomendação fictícia. Antes de haver plano autorizado, explique e obtenha o escopo no chat.
+3. **Avance em paralelo.** Confira primeiro os prazos vencidos em `ciclo.reconferir` e as entregas de `acompanhar`. Confira também dependências, candidato e fecho em `conferir`. Reserve `ciclo.proxima` com a operação indicada e releia a publicação antes de executar. Reconsulte após toda transição. A espera de A não bloqueia B. Se não houver outra ação, rode `node check.mjs --aguardar` com o mesmo contexto e tempo de execução superior a 60 s. Ele aguarda o prazo mais próximo sem travar a fila. Ao receber `reler`, recarregue Git e a conversa antes de agir.
+4. **Decida com prova.** Registre uma resposta real como `resposta`. Apenas para uma preferência técnica opcional de baixo risco, reversível e expressamente delegada, aplique o padrão após pelo menos 60 segundos desde a comunicação confirmada e desde o registro, valendo o mais recente. Releia o chat e a fila, registre `padrao` com referência inédita da conferência e confirme o envio. Se a resposta chegar primeiro ou houver pausa, disputa, alteração de versão, impedimento ou dúvida, não aplique. Sem acesso às mensagens ou ao relógio, sinalize o bloqueio. Um cartão que continua visível não renova a pergunta. Reconcilie uma resposta tardia antes de mudar a decisão.
+5. **Confira antes de parar.** Execute `node check.mjs --parar` com a posição atual. Código 3 exige continuar ou conferir, inclusive após espera. Código 2 indica ausência de nova reserva, não encerra sozinho o ciclo. Erro 1 exige reconciliação. Quando `podeParar` for falso, avance, aguarde o agente real ou relate impedimento concreto, sem repetir o despacho. Quando só restar intervenção obrigatória, informe o que falta. Resuma por tarefa o que avançou, as escolhas em `ciclo.decisoes` (inclusive padrões, motivos e provas) e o próximo passo. Respeite ordens de parada a qualquer momento.
+
+### Contrato de pergunta
+
+Na operação `tipo: "continuidade"`, informe identidade da titular, plataforma, plano, versão, pausa, prova inédita, motivo, próxima ação e posição completa. Use um identificador de pergunta por tarefa e alternativas distintas sem rótulos. Exemplo de campos adicionais para uma decisão que exige resposta:
+
+```json
+{"evento":"pergunta","pergunta":"q1","assunto":"escopo","opcoes":["Manter a versão","Rever a proposta"],"recomendada":"Manter a versão","motivo":"A versão já foi testada."}
+```
+
+Apenas para o caso técnico delegado, use `assunto: "tecnica"`, `opcional`, `reversivel` e `baixoRisco` verdadeiros, `delegacao` com a prova anterior e `padrao` idêntico à alternativa recomendada. Vincule o envio ao ID da mensagem e à hora real. Se a entrega falhar, preserve a espera e não aplique padrão. Uma recomendação nunca autoriza produto, escopo, tela, auditoria extra, gastos, acesso, exclusão, integração ou publicação. Mantenha o aceite formal na etapa própria. Perguntas antigas sem alternativas continuam legíveis. Em atualizações, não reescreva o histórico.
+
+Depois de enviar uma preferência delegada, registre o envio confirmado em uma segunda transição com o mesmo ID e uma prova inédita da mensagem. Exemplo dos campos específicos:
+
+```json
+{"evento":"pergunta","pergunta":"q1","confirmar":true,"prova":"chat/mensagem-2"}
+```
+
+Abra primeiro a colaboração da titular. O registro de envio usa uma anotação técnica compatível com leitores anteriores. `confirmarEnvio` pede a conferência da entrega, nunca repetir a pergunta automaticamente. A contagem começa nessa confirmação. Não confirme se houver dúvida sobre a entrega. Em uma conversa antiga, recarregue o guia e os quatro módulos antes de registrar qualquer nova pergunta. Uma sessão anterior à atualização deve continuar no próprio escopo até a transição segura. Não misture versões do coordenador em uma pergunta pendente.
+
+### Monitoramento
+
+O monitor local já autorizado acrescenta `continuidade` ao estado. `sem-progresso` ou `reserva-a-conferir` indicam 15 minutos sem nova evidência datada. `reconferir-pergunta` indica prazo técnico vencido. Os avisos servem para a titular investigar, nunca transferem uma tarefa. O monitor não lê o chat nem decide. A consulta a cada cinco minutos não substitui o relógio da sessão. Em clientes ativos use os comandos acima. Não configure chamadas adicionais a modelos sem autorização específica. A Central não controla o cartão nativo nem obriga um cliente fechado a retomar.
+
 ## Primeira execução
 
 Use Node.js 22.14 ou posterior e Git. Cada projeto guarda suas próprias tarefas. O instalador preserva os arquivos locais de configuração, estado e planejamento. Para começar a análise, leia `.agents/skills/reversa/SKILL.md` e siga `references/step-01-first-run.md` se não houver estado. Crie o plano e o estado dentro deste projeto com os dados aprovados. Para um produto ainda sem legado, comece por `reversa-new`. Não ative edições de legado, automações, publicação ou integrações por conta própria.

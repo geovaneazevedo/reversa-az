@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { candidato, check, conferirPlano, identidade, idPattern, impedimento, solicitarAcesso, text, versao } from "./check.mjs";
+import { candidato, cartao, check, conferirPlano, identidade, idPattern, impedimento, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
 import { conferirModo, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
@@ -35,9 +35,13 @@ function registrar(tarefa, op, atual) {
   conferirPlano(c, evento === "pausa" || evento === "recusa" ? { ...op, pausa: false } : op);
   const fila = lerFila(op.fila, check, true);
   const etapa = atual.seguinte ?? tarefa.etapa;
+  if (["pergunta", "padrao", "resposta"].includes(evento) && atual.colaboracao &&
+      op.plataforma !== atual.colaboracao.titular.plataforma)
+    throw Error("Confira a plataforma da titular");
   const e = { evento, autor, motivo, prova, proxima, versao, etapa, sha: tarefa.refs.sha, at: new Date().toISOString() };
-  if ((evento === "padrao" || (evento === "pergunta" && padrao !== undefined)) &&
-      (atual.aguardar || (fila.exclusiva && fila.exclusiva !== tarefa.id)))
+  const confirmar = evento === "pergunta" && op.confirmar === true;
+  if ((evento === "padrao" || (evento === "pergunta" && (confirmar || padrao !== undefined))) &&
+      (!atual.colaboracao || atual.aguardar || (fila.exclusiva && fila.exclusiva !== tarefa.id)))
     throw Error("Confira impedimentos, reservas e dependências");
   if (evento === "baixa") {
     if (!tarefa.dependencias.includes(dependencia) || fila.itens.get(dependencia)?.atual.estado !== "concluida")
@@ -58,16 +62,26 @@ function registrar(tarefa, op, atual) {
     conferirExecutor(tarefa, { autor, executor, etapa }, tarefa.refs.sha);
     conferirAuditoria(tarefa, { autor, executor, etapa, auditoriaProduto: c.auditoriaProduto });
     Object.assign(e, { anterior, acao, executor });
+  } else if (confirmar) {
+    // Uma anotação técnica é legível também pelos clientes anteriores.
+    Object.assign(e, { evento: "tecnica", envioDe: pergunta });
+    if (!text(pergunta)) throw Error("Identifique a pergunta enviada");
   } else if (evento === "pergunta") {
-    Object.assign(e, { pergunta, assunto, padrao, delegacao, opcional, baixoRisco, reversivel });
+    if (padrao !== undefined && ["escopo", "aceite-tela", "drenagem"].includes(etapa))
+      throw Error("Aceite explícito obrigatório");
+    Object.assign(e, { pergunta, assunto, opcoes: op.opcoes, recomendada: op.recomendada,
+      padrao, delegacao, opcional, baixoRisco, reversivel });
   } else if (evento === "padrao") {
-    Object.assign(e, { pergunta, conferencia, resposta: atual.pergunta?.padrao });
+    if (!atual.pergunta?.envio || atual.pergunta.autor !== autor || atual.pergunta?.sha !== tarefa.refs.sha ||
+        atual.pergunta?.etapa !== etapa || ["escopo", "aceite-tela", "drenagem"].includes(etapa))
+      throw Error("Reconfira titular, versão e decisão obrigatória");
+    Object.assign(e, { pergunta, conferencia, resposta: atual.pergunta.padrao });
   } else {
     Object.assign(e, { pergunta, origem, resposta });
   }
   c.historico.push(e);
   tarefa.proxima = proxima;
-  return {};
+  return e.evento === "pergunta" ? { cartao: cartao(e) } : {};
 }
 
 function entrada(id, op, arquivo) {

@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.8.0
+
+Perguntas com justificativa e recomendação, continuação entre tarefas, reconferência técnica aos 60 segundos e alertas de inatividade. Preserve os dados anteriores. Atualize os quatro módulos e os guias em conjunto. Uma cópia externa do monitor exige atualização verificada separada. Não há agendamento ou consumo adicional de modelos na instalação.
+
 ## v8.7.1
 
 O monitor mantém recusas e pausas na tarefa correspondente e continua atendendo as demais opiniões autorizadas. A pausa global e a extração exclusiva continuam bloqueando a fila.

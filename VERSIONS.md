@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.7.1
+
+O monitor mantém recusas e pausas na tarefa correspondente e continua atendendo as demais opiniões autorizadas. A pausa global e a extração exclusiva continuam bloqueando a fila.
+
 ## v8.7.0
 
 O monitor local é opcional por projeto e atende Codex e Claude Code. Com autorização explícita, gera pareceres apenas para pedidos de opinião sobre um artefato verificado. A instalação e a atualização entregam os módulos sem iniciar o monitor nem configurar um serviço. A fila existente e as permissões locais permanecem intactas. Use o diagnóstico e o assistente da mesma versão.

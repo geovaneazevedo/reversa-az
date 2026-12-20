@@ -81,6 +81,8 @@ node .reversa/central/monitor.mjs --repo dono/projeto --modo pausar
 node .reversa/central/monitor.mjs --repo dono/projeto --modo retomar
 ```
 
+A recusa ou pausa de uma tarefa vale apenas para ela. Uma extração exclusiva ou o comando local `--modo pausar` suspende o monitor inteiro.
+
 Ative uma vez. Pedidos anteriores ficam de fora. Após consentimento separado para execução em segundo plano, programe somente `consultar` a cada cinco minutos pelo agendador local, com caminhos absolutos confiáveis, usuário sem elevação e sem execuções sobrepostas. Cada passagem trata no máximo um pedido. Sem computador ligado, login e rede, a fila aguarda. Guarde a saída de estado fora do repositório. Mostre bloqueios e devoluções ao operador no início da conversa e entre etapas. Para interromper, pause e desabilite o agendamento. Pausar não desfaz uma chamada já iniciada.
 
 ### Solicitar uma opinião

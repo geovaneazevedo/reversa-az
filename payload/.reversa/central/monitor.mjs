@@ -99,7 +99,7 @@ function ler(g, anterior) {
     demandar(typeof t.id==="string" && idPattern.test(t.id) && path===base+t.id+".json");
     conferirFormato(t);
     const atual=check(t);
-    if (atual.exclusiva || atual.espera==="Pausa do operador") pausa=true;
+    if (atual.exclusiva) pausa=true;
     itens.set(t.id,{tarefa:t,atual});
   }
   for (const fim of finais) {

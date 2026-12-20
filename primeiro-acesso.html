@@ -164,6 +164,19 @@ label.row:hover .badge {box-shadow:0 0 0 1px #879886}
   .badge {gap:4px}
   .badge input[type=checkbox] {width:14px;height:14px}
 }
+
+#mode{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 22px}
+#mode button{border:1px solid #d5dcd4;border-radius:15px;background:white;padding:17px;text-align:left;align-items:start;justify-content:start;gap:12px;position:relative}
+#mode button:hover{border-color:#739683;text-decoration:none;filter:none}
+#mode button[aria-pressed=true]{border-color:var(--pine);box-shadow:inset 0 0 0 1px var(--pine);background:#f1f8ee}
+#mode button[aria-pressed=true] .icon{background:#1c342b;color:var(--lime);border-color:#1c342b}
+#mode .choice{flex:1;display:grid;gap:4px}
+#mode strong{font-weight:650;font-size:16px;letter-spacing:-.025em}
+#mode small{font-size:13px;font-weight:400;color:#535e59}
+#mode em{justify-self:start;font:600 11px/1.7 'Segoe UI',sans-serif;color:#16432f;background:#d3f6a1;border-radius:6px;padding:0 6px}
+#mode i{width:16px;height:16px;border-radius:50%;border:1px solid #acb9b2;flex-shrink:0;margin-top:3px}
+#mode [aria-pressed=true] i{border:5px solid var(--pine);background:white}
+@media(max-width:860px){#mode{grid-template-columns:1fr;gap:7px}#mode button{padding:11px 13px;align-items:center}#mode strong{font-size:15px}#mode i{margin:0}#mode .choice{gap:2px}}
 </style>
 
 <header class="bar"><div class="wrap between">
@@ -179,10 +192,10 @@ label.row:hover .badge {box-shadow:0 0 0 1px #879886}
 <section class="intro between">
   <div>
     <h1>Primeiro acesso</h1>
-    <p>Marque o que já conferiu ou importe o JSON do agente. Esta página não executa comandos.</p>
+    <p>Escolha como usar o Reversa AZ. Importe o diagnóstico para ver a recomendação. Esta página não executa comandos.</p>
   </div>
-  <div class="toggle" id="mode" role="group" aria-label="Modo de instalação"></div>
 </section>
+<div id="mode" role="group" aria-label="Modo de instalação"></div>
 <nav class="steps" aria-label="Etapas"></nav>
 <div class="grid">
   <section class="card" aria-label="Checklist de instalação"></section>
@@ -205,12 +218,12 @@ label.row:hover .badge {box-shadow:0 0 0 1px #879886}
 <div id="toast" role="status"></div>
 
 <script id="modelo">
-const version = '8.5.1'
+const version = '8.6.0'
 const fields = 'git node gh login projeto pacote instalacao politica remoto privado commit central'.split(' ')
 const sessions = ['a', 'b', 'comparacao']
 const labels = {
   git: 'Git', node: 'Node.js', gh: 'GitHub CLI', login: 'Login no GitHub',
-  projeto: 'Raiz Git', origem: 'Origem e SHA', pacote: 'Manifesto 8.5.1', instalacao: 'Instalação', politica: 'Política local',
+  projeto: 'Raiz Git', origem: 'Origem e SHA', pacote: 'Manifesto 8.6.0', instalacao: 'Instalação', politica: 'Política local',
   remoto: 'Origem do projeto', privado: 'Projeto privado', commit: 'Primeiro commit', central: 'Central própria',
   a: 'Sessão A', b: 'Sessão B', comparacao: 'Mesmo projeto e SHA'
 }
@@ -247,6 +260,45 @@ function checklist(shared, report, declared) {
   return { groups, values, missing, manual }
 }
 
+function recommendation(values) {
+  if (fields.some(k => values[k] === 'conflito') || values.projeto !== 'ok') return null
+  if (values.remoto === 'ok') return 'existing'
+  if (values.remoto === 'ausente' && ['privado', 'commit', 'central'].every(k => values[k] === 'pendente')) return 'new'
+  return null
+}
+
+const choices = { new: 'Criar repositório privado', existing: 'Conectar repositório', local: 'Somente local' }
+
+function projectPlan(route, values) {
+  if (route === 'local') return 'local'
+  if (fields.some(k => values[k] === 'conflito')) return 'stop'
+  if (values.origem !== 'ok' || fields.slice(0, 8).some(k => values[k] !== 'ok')) return 'verify'
+  if (values.remoto === 'ausente') return recommendation(values) === 'new' ? route : 'stop'
+  if (values.remoto !== 'ok' || values.privado !== 'ok') return 'verify'
+  if (values.commit === 'ausente') return values.central === 'pendente' ? 'empty' : 'stop'
+  return values.commit === 'ok' ? 'connected' : 'verify'
+}
+
+const repositoryHelp = {
+  new: ['Planeje seu repositório privado', 'Confirme a conta e escolha um nome disponível com a IA. Confira quais arquivos podem ser enviados antes do primeiro envio.'],
+  existing: ['Conecte o projeto existente', 'Confirme o proprietário e o nome com a IA. Compare as versões local e remota antes de associá-las.'],
+  empty: ['Prepare o primeiro envio', 'O repositório privado está vazio. Revise a lista de arquivos e o histórico com a IA.'],
+  verify: ['Confira o projeto no GitHub', 'Peça à IA para conferir o destino. Se ainda não há conexão, importe o diagnóstico da pasta ou confirme a ausência de remotos.'],
+  stop: ['Confira a divergência', 'Preserve o projeto e peça à IA para investigar antes de alterar qualquer configuração.']
+}
+
+function repositoryRequest(route, values) {
+  const action = projectPlan(route, values)
+  const guard = 'Confirme minha intenção e o dono/projeto exato. Não envie arquivos ou commits agora. Não substitua remotos. Falha de rede, login ou acesso não prova ausência.'
+  const publish = 'Revise .gitignore, arquivos preparados e todo o histórico a enviar. Exclua segredos, .env com chaves, caches e builds. Mostre a lista segura. Peça autorizações separadas para commit e envio à branch padrão. Não use força. Após cada operação autorizada, confira o resultado e gere outro diagnóstico.'
+  if (action === 'stop') return guard + ' Investigue o conflito. Não altere o projeto.'
+  if (action === 'new') return guard + ' Confirme que não há remotos nem projeto já criado, inclusive em outra conta. Verifique a conta autenticada, a disponibilidade do nome e meu acesso. Se já existir, escolha conectar. Apresente apenas o plano gh repo create "<dono/projeto>" --private, sem vincular ou enviar código. Peça aprovação específica antes de criar. Reconfirme nome, privacidade e escrita antes de propor o vínculo local. ' + publish
+  if (action === 'existing') return guard + ' Confirme que não há remotos. Confirme a identidade e a privacidade do projeto existente, a permissão de escrita e a compatibilidade dos históricos. Proponha git remote add origin "<URL sem credenciais>" somente após conferir tudo. Peça autorização para conectar, sem alterar histórico. Se houver divergência, pare. Não crie outro repositório.'
+  if (action === 'empty') return guard + ' Reconfirme a privacidade e que o repositório está vazio. ' + publish
+  if (action === 'verify') return guard + ' Confira os pré-requisitos, git remote e a conta. Proponha apenas diagnóstico. Se já existir origin, verifique o destino privado, as permissões e a branch padrão.'
+  return guard + ' Confirme origin único no GitHub.com, URLs de busca e envio iguais, nome, privacidade, escrita e commit da branch padrão. Com permissão, verifique git ls-remote --exit-code --refs origin refs/heads/codex/reversa-central. Se existir, leia a Central sem reinicializá-la. Código 2 indica ausência. Se a Central era esperada, investigue antes de prosseguir.'
+}
+
 function centralPlan(values, firstTime) {
   if (values.origem !== 'ok' || fields.some(k => k !== 'central' && values[k] !== 'ok')) return 'consultar'
   if (values.central === 'ok') return 'ler'
@@ -258,12 +310,12 @@ function newSession(client, slot, suffix) {
   return { client, id: platforms[client] + '-' + slot + '-' + suffix }
 }
 
-function agentRequest(step, session, shared, values, firstTime, limited) {
+function agentRequest(step, session, shared, values, firstTime, limited, route = shared ? 'existing' : 'local') {
   const { client, id } = session
   const plan = centralPlan(values, firstTime)
   const pending = Object.keys(values).filter(k => values[k] !== 'ok')
   const parts = [
-    clients[client] + ' · Reversa AZ v' + version + (shared ? ' com Central' : ' somente local'),
+    clients[client] + ' · Reversa AZ v' + version + ' · ' + choices[route],
     'Quero um diagnóstico. Confirme a pasta real comigo. Antes de qualquer alteração, download, escrita de arquivo ou consulta externa, explique o efeito e solicite autorização específica. Não publique, não autentique por mim e não peça nem exponha códigos, senhas, tokens ou URLs com credenciais.'
   ]
   if (pending.length) parts.push('A conferir neste roteiro: ' + pending.map(k => labels[k]).join(', ') + '.')
@@ -276,16 +328,18 @@ function agentRequest(step, session, shared, values, firstTime, limited) {
   }
   parts.push('Use uma distribuição limpa em pasta separada. Se faltar, após autorização obtenha a versão pública com git clone --branch v' + version +
     ' --single-branch https://github.com/geovaneazevedo/reversa-az.git "<pasta-nova>". Antes de executar qualquer script, confirme a origem e a tag, compare git rev-parse HEAD ao SHA completo aprovado por canal independente e verifique o checkout limpo. Só então execute node tools/manifest.mjs --check na distribuição. Pare se faltar aprovação ou houver divergência.')
-  if (step === 1) {
-    parts.push('Confirme a raiz Git do projeto. Se faltar, proponha git init na pasta exata. Na distribuição validada, use node bin/reversa-az.mjs status --target "<raiz>" para conferir uma instalação. Simule com node bin/reversa-az.mjs install --target "<raiz>" sem lock ou node bin/reversa-az.mjs update --target "<raiz>" com lock válido. Preserve personalizações, configuração, estado e fila. Pare em conflito. Revise o plano comigo e aguarde autorização para aplicar. Após a aplicação autorizada, confira status, diff e lock. Não faça commit.')
+  if (step === 1 && route === 'existing' && values.projeto !== 'ok') {
+    parts.push('Antes de instalar, confirme a pasta, a conta, o nome do repositório privado e o acesso. Se a pasta estiver vazia e o remoto tiver histórico, proponha clonar o projeto em pasta separada após autorização. Se houver arquivos locais, preserve-os e compare os históricos antes de propor um vínculo. Se ambos estiverem vazios, proponha inicializar a raiz local somente após confirmação. Não sobrescreva nada. Gere novo diagnóstico da raiz escolhida antes de instalar.')
+  } else if (step === 1) {
+    parts.push('Confirme a raiz Git do projeto.' + (route === 'existing' ? ' Confira a conta e compare os históricos antes da instalação. Se a raiz local estiver vazia e o remoto tiver histórico, proponha clonar em outra pasta e pare até receber novo diagnóstico.' : ' Se faltar, proponha git init na pasta exata.') + ' Na distribuição validada, use node bin/reversa-az.mjs status --target "<raiz>" para conferir uma instalação. Simule com node bin/reversa-az.mjs install --target "<raiz>" sem lock ou node bin/reversa-az.mjs update --target "<raiz>" com lock válido. Preserve personalizações, configuração, estado e fila. Pare em conflito. Revise o plano comigo e aguarde autorização para aplicar. Após a aplicação autorizada, confira status, diff e lock. Não faça commit.')
     parts.push('Leia .reversa/reversa-config.json se existir. Não altere permissões. ' + (limited
       ? 'Proponha apenas caminhos relativos aprovados em allowedPaths não vazio. Ausência ou lista vazia com allowLegacyEdits true libera todo o projeto.'
       : 'Se faltar política, proponha allowLegacyEdits false.'))
   }
-  if (step === 2) {
-    parts.push('Confirme o dono e o projeto comigo, nunca a distribuição. Verifique origin único no GitHub.com com URLs de busca e envio iguais, repositório privado, conta gh com escrita e commit na branch padrão. Falta de login, acesso ou origin não prova que o projeto é novo. Se houver dúvida, pare e investigue. Antes de qualquer proposta de criação, confirme separadamente a ausência e minha intenção explícita para cada recurso (repositório privado e primeiro commit). Não envie arquivos ou commits agora. Com permissão de consulta, confira git ls-remote --exit-code --refs origin refs/heads/codex/reversa-central. Se existir, leia a Central sem reinicializar. Código 2 indica ausência. Se ela era esperada, houver erro de acesso ou rede, pare e investigue.')
+  if (step === 2 && shared) {
+    parts.push(repositoryRequest(route, values))
     if (plan === 'propor') {
-      parts.push('Somente se confirmar novamente todos os requisitos e a ausência esperada na primeira configuração, simule node bin/init-central.mjs --target "<raiz>" --repo "<dono/projeto>". Essa simulação é local. Apresente o destino exato e peça autorização separada para criar a branch remota. Não crie agora.')
+      parts.push('Somente se confirmar novamente todos os requisitos e a ausência esperada na primeira configuração, simule node bin/init-central.mjs --target "<raiz>" --repo "<dono/projeto>". Essa simulação é local. Apresente o destino exato e peça autorização separada para criar a branch remota. Não crie agora. Após o aceite, siga docs/instalacao.md na seção Iniciar uma Central privada opcional. Confira o SHA remoto e gere novo diagnóstico para as duas sessões.')
     }
   }
   if (step === 3 && plan !== 'ler') {
@@ -339,8 +393,18 @@ const descriptions = {
   comparacao: ['commit', 'Compare o projeto e o SHA estável nas duas leituras.']
 }
 
+function routes(route, recommend) {
+  return [
+    ['new', 'shield', 'Criar repositório privado', 'Comece no GitHub com uma Central só deste projeto.'],
+    ['existing', 'git', 'Conectar repositório', 'Use um projeto privado existente e preserve o histórico.'],
+    ['local', 'pc', 'Somente local', 'Instale neste computador sem login ou Central compartilhada.']
+  ].map(([key, symbol, title, body]) => tab(key, '<span class="icon">' + icon(symbol, 21) +
+    '</span><span class="choice"><strong>' + title + '</strong><small>' + body + '</small>' +
+    (recommend === key ? '<em>Recomendado</em>' : '') + '</span><i aria-hidden="true"></i>', route === key)).join('')
+}
+
+let route = 'new'
 let step = 0
-let shared = true
 let report = {}
 let declared = {}
 let slot = 0
@@ -360,7 +424,7 @@ function item(key, state) {
   const blocked = (sessions.includes(key) && centralPlan(state.values, false) !== 'ler') ||
     (key === 'comparacao' && !(declared.a && declared.b))
   const canMark = !blocked && (!report[key] || report[key] === 'pendente') &&
-    !(key === 'central' && value === 'ausente')
+    value !== 'ausente'
   const kind = { ok: 'ok', conflito: 'conflict', ausente: 'pending', pendente: '' }
   const badge = { ok: 'Relatório', conflito: 'Conflito', ausente: 'Ausente', pendente: report[key] ? 'Pendente' : 'Conferi' }
   const tag = canMark ? 'label' : 'div'
@@ -377,6 +441,7 @@ function item(key, state) {
 }
 
 function render() {
+  const shared = route !== 'local'
   const state = checklist(shared, report, declared)
   const { groups, values, missing, manual } = state
   const order = shared ? [0, 1, 2, 3, 4] : [0, 1, 4]
@@ -384,7 +449,7 @@ function render() {
   const pending = groups.map(group => group.filter(k => missing.includes(k)))
   const plan = centralPlan(values, firstTime)
   const waiting = pending.findIndex(group => group.length)
-  $('#mode').innerHTML = tab('local', icon('pc') + 'Só local', !shared) + tab('shared', icon('cloud') + 'Com Central', shared)
+  $('#mode').innerHTML = routes(route, recommendation(report))
   $('.steps').innerHTML = order.map((i, index) => {
     const done = pending[index]?.length === 0
     return `<button data-step="${i}" ${step === i ? 'aria-current="step"' : ''} class="${done ? 'done' : ''}">
@@ -402,9 +467,9 @@ function render() {
     title = 'Confira o ambiente'
     description = report.schema ? 'Marque as pendências somente depois de verificar cada item.' :
       shared ? 'A Central conecta as conversas do seu projeto.' : 'Use o Reversa neste computador, sem a Central.'
-    hint = shared ? 'Sem GitHub? Escolha <b>Só local</b>. Com uma cópia confiável do Reversa AZ, você pode começar sem login.' :
+    hint = shared ? 'O agente verifica a pasta e o GitHub. Cada alteração precisa da sua autorização. Sem conta, escolha <b>Somente local</b>.' :
       'A instalação local dispensa login e primeiro commit. Baixe a distribuição pública do GitHub e confira a versão antes de instalar.'
-    summary = 'Confira Git e Node.js 22.14 ou superior.' +
+    summary = choices[route] + '. Confira Git e Node.js 22.14 ou superior.' +
       (shared ? ' Verifique também o GitHub CLI e a conta conectada.' : '') +
       ' Oriente a instalação do que faltar e prepare o relatório JSON.'
   } else if (step === 1) {
@@ -415,9 +480,10 @@ function render() {
     hint = 'Sua escolha só altera o pedido. Preserve permissões existentes. Sem política válida, mantenha a edição bloqueada.'
     summary = 'Confira a pasta e a integridade do pacote. Mostre o plano de instalação ou atualização e preserve as configurações.'
   } else if (step === 2) {
+    const action = projectPlan(route, values)
     title = 'Central do projeto'
     description = 'Consulte o destino antes de propor qualquer mudança.'
-    if (!report.central || report.central === 'pendente') {
+    if (action === 'connected' && (!report.central || report.central === 'pendente')) {
       if (values.central !== 'ok') rows += check('absent', 'Confirmei a ausência da referência no remoto correto (código 2).', values.central === 'ausente')
     }
     if (values.central === 'ausente' && waiting === 2 && pending[2].length === 1) {
@@ -427,6 +493,18 @@ function render() {
     summary = plan === 'ler' ? 'Confira o projeto e leia a Central existente sem reinicializá-la.' : plan === 'propor'
       ? 'Reconfirme a ausência e apresente o plano de criação para o meu aceite. Não crie agora.'
       : 'Verifique o destino privado, o primeiro commit e a referência da Central. Pare se houver divergência.'
+    if (action !== 'connected') {
+      const [heading, help] = repositoryHelp[action]
+      title = heading
+      description = help
+      summary = help
+      if (values.remoto === 'pendente' || declared.remoto === 'ausente') {
+        rows += check('noRemote', 'Conferi com a IA que esta pasta não tem remotos Git.', values.remoto === 'ausente')
+      }
+      hint = 'Revise o pedido com a IA e importe um novo diagnóstico após cada mudança. Nunca cole credenciais.'
+    } else if (route === 'new') {
+      description = 'O repositório já está conectado. Vamos preservar o destino e conferir a Central.'
+    }
   } else if (step === 3) {
     title = 'Confira as duas sessões'
     description = 'Abra duas conversas e copie um pedido em cada uma.'
@@ -435,7 +513,7 @@ function render() {
       : 'Confira primeiro as pendências e a referência da Central. A leitura das caixas ainda depende dessa confirmação.'
   } else {
     title = missing.length ? 'Revise as pendências' : 'Checklist preenchido'
-    description = shared ? 'Instalação com Central.' : 'Instalação somente local.'
+    description = choices[route] + '.'
     rows = groups.map((keys, i) => {
       const left = pending[i]
       const manualCount = keys.filter(k => manual.includes(k) && values[k] === 'ok').length
@@ -464,7 +542,7 @@ function render() {
   $('.preview').textContent = summary
   $('.copy').innerHTML = icon('copy') + 'Copiar pedido' + (step === 3 ? (slot ? ' B' : ' A') : '')
   $('#paste').textContent = 'Cole no ' + clients[agent.client] + '. Cada alteração exige sua autorização. Importe apenas o JSON deste projeto, sem segredos.'
-  message = agentRequest(step, agent, shared, values, firstTime, limited)
+  message = agentRequest(step, agent, shared, values, firstTime, limited, route)
 }
 function invalidateSessions() {
   for (const key of sessions) delete declared[key]
@@ -491,6 +569,11 @@ document.addEventListener('change', event => {
   } else if (input.id === 'agent') {
     agents[slot] = newSession(input.selectedIndex, sessions[slot], suffix)
     invalidateSessions()
+  } else if (input.id === 'noRemote') {
+    for (const k of fields.slice(8)) delete declared[k]
+    if (input.checked) declared.remoto = 'ausente'
+    invalidateSessions()
+    firstTime = false
   } else if (input.id === 'absent') {
     if (input.checked) declared.central = 'ausente'
     else delete declared.central
@@ -511,12 +594,14 @@ document.addEventListener('click', event => {
       if (confirm('Limpar o relatório e todas as marcações desta página?')) location.reload()
       return
     case 'local':
-    case 'shared':
-      if (shared === (button.id === 'shared')) return
-      shared = !shared
+    case 'new':
+    case 'existing':
+      if (route === button.id) return
+      route = button.id
       firstTime = false
-      invalidateSessions()
+      declared = {}
       go(0)
+      document.getElementById(route).focus({ preventScroll: true })
       return
     case 'limit':
     case 'restrict':
@@ -543,16 +628,20 @@ $('#file').addEventListener('change', async event => {
     if (file.size > maxBytes) throw Error()
     const parsed = parseReport(await file.text())
     report = parsed
+    if (route !== 'local' && parsed.remoto === 'ok') route = 'existing'
     declared = {}
     firstTime = false
     limited = false
-    $('#source').textContent = 'Relatório 8.5.1'
+    $('#source').textContent = 'Relatório 8.6.0'
     notice.className = ''
-    notice.textContent = 'Relatório importado. As marcações foram reiniciadas. Confirme que o arquivo é atual e corresponde ao projeto escolhido.'
+    notice.textContent = 'Relatório importado. Confirme que corresponde a esta pasta. ' +
+      (parsed.remoto === 'ok' ? 'O projeto já tem um destino configurado.' :
+        parsed.remoto === 'ausente' ? 'Nenhum remoto encontrado. Se já usa o GitHub neste projeto, escolha conectar.' :
+          parsed.remoto === 'conflito' ? 'Confira os remotos com a IA antes de continuar.' : 'Conclua o diagnóstico da pasta.')
     go(0)
   } catch {
     notice.className = 'error'
-    notice.textContent = 'Arquivo recusado. Use o JSON do diagnóstico 8.5.1 de até 4 KiB, sem campos extras ou segredos. Os resultados anteriores foram mantidos.'
+    notice.textContent = 'Arquivo recusado. Use o JSON do diagnóstico 8.6.0 de até 4 KiB, sem campos extras ou segredos. Os resultados anteriores foram mantidos.'
   } finally {
     $('#import').disabled = false
   }

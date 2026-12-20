@@ -91,6 +91,6 @@ function upgrade(t, from) {
   for (const [path, value] of Object.entries(local)) assert.equal(read(path), value, path)
 }
 
-for (const version of ['8.2.0', '8.3.0', '8.4.0']) {
+for (const version of ['8.2.0', '8.3.0', '8.4.0', '8.5.1']) {
   test('atualiza instalação simulada ' + version + ' preservando regras e histórico', t => upgrade(t, version))
 }

@@ -8,6 +8,8 @@ Este repositório mantém a distribuição pública. Codex, OpenCode, Claude Cod
 2. Siga [o guia de diagnóstico](docs/instalacao.md#diagnóstico) em uma distribuição verificada. Execute `node bin/diagnostico.mjs --target "<raiz>"` localmente. Use `--github` só após conferir o destino e a permissão de consulta. Devolva apenas o JSON sem dados adicionais para importação. Sem ferramentas, use o checklist manual e deixe pendente o que não comprovou.
 3. Reconfira as evidências no destino. O relatório e as marcações não provam identidade, leitura da caixa nem autorização. Preserve a política local. Nunca amplie permissões automaticamente. Em conflito ou ausência inesperada da Central, investigue antes de prosseguir. Na reconexão, apenas leia a Central existente. Mantenha o HTML e o comando na distribuição, fora do produto.
 
+4. Siga o [caminho escolhido](docs/instalacao.md#escolher-como-conectar-o-projeto). Sem remotos na pasta, confirme se o projeto já existe em outra conta. Não trate um erro de acesso como ausência. Para novo repositório, proponha somente um destino privado. Para projeto existente, preserve conexões e histórico. Confirme separadamente criação, conexão, commit, envio e primeira Central. Revise o conteúdo e o histórico antes do envio. No modo local, dispense operações remotas do projeto.
+
 ## Delimitar o pedido
 
 - **Instalar ou atualizar um projeto.** Confira a tag aprovada e o SHA por fonte independente. Use uma distribuição íntegra em pasta separada. Siga `docs/instalacao.md`. Simule, confira o destino e aplique somente no escopo autorizado. Preserve personalizações e não contorne conflitos no lock.

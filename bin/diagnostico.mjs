@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 const root = realpathSync.native(new URL('..', import.meta.url))
 const [major, minor] = process.versions.node.split('.').map(Number)
 const report = {
-  schema: 'reversa-az/1', versao: '8.5.1',
+  schema: 'reversa-az/1', versao: '8.6.0',
   git: 'pendente', node: major > 22 || (major === 22 && minor >= 14) ? 'ok' : 'conflito',
   gh: 'pendente', login: 'pendente', projeto: 'pendente', pacote: 'pendente',
   instalacao: 'pendente', politica: 'pendente', remoto: 'pendente', privado: 'pendente',
@@ -72,8 +72,9 @@ function project(input) {
 // Match init-central's single origin and push URL, without returning the URL in the report.
 function origin(target) {
   const git = (...args) => run('git', '-C', target, 'remote', ...args)
-  if (!git().split(/\r?\n/).includes('origin')) {
-    report.remoto = 'ausente'
+  const remotes = git()
+  if (!remotes.split(/\r?\n/).includes('origin')) {
+    report.remoto = remotes ? 'conflito' : 'ausente'
     return
   }
   report.remoto = 'conflito'

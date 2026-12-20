@@ -282,7 +282,7 @@ export function conferirTitularLegada(t, op) {
 }
 
 // A consulta e a reserva aplicam os mesmos limites e conflitos.
-export function restricaoFila(fila, alvo, op) {
+export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   const { abertas, exclusiva } = fila;
   const colaboracao = fila.itens?.get(alvo.id)?.atual.colaboracao;
   if (alvo.politicaSelecao === "8.3" && exigirV8().precisaAnalise(alvo, op) &&
@@ -296,7 +296,9 @@ export function restricaoFila(fila, alvo, op) {
   if (exclusiva && (exclusiva !== alvo.id || op.tipo !== "reserva")) return "Extração em curso";
   if (op.tipo !== "reserva") return;
   const auditoria = conferirAuditoria(alvo, op);
-  const ocupadas = abertas.filter(r => (r.auditoriaProduto !== undefined) === auditoria).length;
+  // A titular reserva para vários executores. Sem identidade, preserve a contagem conservadora.
+  const ocupadas = abertas.filter(r => (r.auditoriaProduto !== undefined) === auditoria &&
+    (!text(conversa) || !text(r.autor) || identidade(r.autor) === identidade(conversa))).length;
   if ((exclusiva && abertas.length) || ocupadas >= (auditoria ? 3 : 4)) return "Aguarde os executores ativos";
   for (const r of abertas) {
     if (text(r.executor) && text(op.executor) && identidade(r.executor) === identidade(op.executor))

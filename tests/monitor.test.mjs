@@ -280,3 +280,32 @@ test('somente pergunta opcional delegada pede reconferência aos 60 s, sem decid
   assert.deepEqual(f.get('opcional'),tarefa)
   assert.equal(f.calls(),0)
 })
+
+test('vinte tentativas somadas, a última vaga é reservada e a próxima espera Perth', async t=>{
+  const f=fixture(t)
+  f.add('inicio')
+  f.push()
+  await f.run({modo:'ativar'})
+  await assert.rejects(f.run({modo:'configurar',limite:21}))
+  await assert.rejects(f.run({modo:'configurar',limite:0}))
+  await f.run({modo:'configurar',limite:20})
+  f.add('ultima','claude')
+  f.add('vigesimaprimeira','codex')
+  const dir=join(f.cwd,'.reversa/monitor')
+  mkdirSync(dir)
+  for(let i=1;i<=19;i++){
+    const codigo=hash('fixture-'+i)
+    const r={codigo,nonce:'00000000-0000-4000-8000-'+String(i).padStart(12,'0'),estado:'iniciada',
+      inicio:now-1000,pedido:hash('teste'+i),plataforma:i%2?'codex':'claude'}
+    writeFileSync(join(dir,codigo+'.json'),JSON.stringify(r))
+  }
+  f.push()
+  await f.auth('ultima')
+  await f.auth('vigesimaprimeira')
+  assert.equal((await f.run()).usadas,20)
+  const s=await f.run()
+  assert.equal(s.avisos[0].estado,'limite')
+  assert.equal(f.calls(),1)
+  assert.equal((await f.run({agora:now+1800000})).usadas,1)
+  assert.equal(f.calls(),2)
+})

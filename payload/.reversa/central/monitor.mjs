@@ -420,10 +420,17 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   } else {
     demandar(vigente() && dia(hora())===dia(inicio) && (lerLocal().limite??3)>usadas);
     const chamar=modelo??(x.p.tecnico?revisao:parecer);
+    let bruto;
     try {
-      resposta=validar(await chamar({plataforma,conteudo,timeoutMs:120000}));
+      bruto=await chamar({plataforma,conteudo,timeoutMs:120000});
+      resposta=validar(bruto);
       demandar(x.p.tecnico || resposta.length<=540);
-    } catch { resposta=undefined; }
+    } catch (erro) {
+      // Conserve a tentativa aberta para conciliação. Nunca publique o texto filtrado.
+      if(x.p.tecnico && (bruto?.veredito==="reprovado" || erro?.code==="AZ_REPROVACAO_FILTRADA"))
+        return {id:alvo,chave:x.p.chave,estado:"reconciliar",limite,usadas:usadas+1,continuidade:alertas(fila,hora())};
+      resposta=undefined;
+    }
     if (resposta) {
       try {
         writeFileSync(destino,JSON.stringify({codigo:rota,pedido:reserva.pedido,nonce:reserva.nonce,resposta}),{flag:"wx",mode:0o600,flush:true});

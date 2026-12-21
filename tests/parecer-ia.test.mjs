@@ -256,3 +256,10 @@ test('parecer recuperado precisa continuar ligado ao diff',()=>{
   const rec={veredito:'aprovado',assunto:'A nova condição de preço valida o valor negativo.'}
   assert.throws(()=>validarRevisao(rec,"diff --git a/foo.ts b/foo.ts\n--- a/foo.ts\n+++ b/foo.ts\n@@ -1 +1 @@\n-foo()\n+bar()\n"))
 })
+
+test("reprovação filtrada exige conferência sem vazar a justificativa", async t => {
+  const cli = simular(t, "claude", pacote);
+  cli.saida = claude(JSON.stringify({ ...achado, assunto: "Em frete.js, a chave duplicada substitui uma tarifa." }));
+  await assert.rejects(revisao({ plataforma: "claude", conteudo: pacote }),
+    { code: "AZ_REPROVACAO_FILTRADA", message: "Revisão indisponível." });
+});

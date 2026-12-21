@@ -225,9 +225,15 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
     conferirDiff(diff);
     const resposta = await consultar(plataforma, dados, timeoutMs, tecnica);
     if (typeof resposta !== "string") throw Error();
-    const resultado = validarRevisao(lerJson(resposta),diff);
-    return resultado;
-  } catch {
+    const objeto = lerJson(resposta);
+    try { return validarRevisao(objeto, diff); }
+    catch {
+      if (objeto?.veredito === "reprovado")
+        throw Object.assign(Error("Revisão indisponível."), { code: "AZ_REPROVACAO_FILTRADA" });
+      throw Error();
+    }
+  } catch (erro) {
+    if (erro?.code === "AZ_REPROVACAO_FILTRADA") throw erro;
     throw Error("Revisão indisponível.");
   }
 }

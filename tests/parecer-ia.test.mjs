@@ -252,6 +252,7 @@ test("a releitura aceita apenas os dois campos validados e assunto seguro de 25 
 });
 
 test('parecer recuperado precisa continuar ligado ao diff',()=>{
+  assert.throws(()=>validarRevisao({...evidencia, assunto:"Em outro.js, o cálculo dos valores considera os descontos."},material.diff))
   const rec={veredito:'aprovado',assunto:'A nova condição de preço valida o valor negativo.'}
   assert.throws(()=>validarRevisao(rec,"diff --git a/foo.ts b/foo.ts\n--- a/foo.ts\n+++ b/foo.ts\n@@ -1 +1 @@\n-foo()\n+bar()\n"))
 })

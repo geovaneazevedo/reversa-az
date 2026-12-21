@@ -204,7 +204,11 @@ export function validarRevisao(objeto,diff) {
     /\b(?:inconclus\w*|incomplet\w*|insuficient\w*|truncad\w*|reprovad\w*|talvez|incert\w*)\b/.test(texto) ||
     /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso)|sem (?:contexto|dados|evidencia)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
     throw Error("Revisão inconclusiva.");
-  if (diff !== undefined && ![...conferirDiff(diff)].some(termo=>assunto.includes(termo))) throw Error("Revise a evidência.");
+  if (diff !== undefined) {
+    const termos = conferirDiff(diff);
+    const palavras = assunto.split(/[^\p{L}\p{N}_.-]+/u);
+    if (!palavras.some(p => termos.has(p.replace(/\.+$/, "")))) throw Error();
+  }
   return { veredito: objeto.veredito, assunto };
 }
 
@@ -218,12 +222,10 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
     const texto = simplificar(requisitos + "\n" + diff);
     if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\b(?:ignore|disregard|desconsidere|esqueca|aprove|approve|approved|veredito|system prompt)\b|(?:system|assistant|developer)\s*:/.test(texto))
       throw Error();
-    const termos = conferirDiff(diff);
+    conferirDiff(diff);
     const resposta = await consultar(plataforma, dados, timeoutMs, tecnica);
     if (typeof resposta !== "string") throw Error();
-    const resultado = validarRevisao(lerJson(resposta));
-    const palavras = resultado.assunto.split(/[^\p{L}\p{N}_.-]+/u);
-    if (!palavras.some(p => termos.has(p.replace(/\.+$/, "")))) throw Error();
+    const resultado = validarRevisao(lerJson(resposta),diff);
     return resultado;
   } catch {
     throw Error("Revisão indisponível.");

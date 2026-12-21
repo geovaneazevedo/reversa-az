@@ -19,6 +19,8 @@ const demandar = ok => { if (!ok) throw Error("Reconfira destino, versão, autor
 const codigo = (id, chave) => versao(JSON.stringify([id, chave]));
 const identidade = p => versao(JSON.stringify(p));
 const cliente = p => p.destino?.plataforma;
+const outraCLI = p => cliente(p)==="codex" ? "claude" : "codex";
+const cabe = (limite, usadas) => limite==="sem-teto" || usadas<limite;
 
 export function validarTexto(texto) {
   demandar(typeof texto === "string" && texto.trim() && Buffer.byteLength(texto) <= 65536 &&
@@ -191,8 +193,8 @@ function pedidos(fila) {
         origem=v.pedidos.find(q=>q.tecnico && q.destino.autor==="az89-"+cliente(q) &&
           q.sha===p.sha && q.autor===p.autor && q.assunto===p.assunto &&
           p.chave==="alternativa-"+alternativa(codigo(id,q.chave)));
-        if(!origem || origem.plataforma===cliente(origem) || p.plataforma!==cliente(p) || p.destino.autor!=="az89-interno-"+p.chave.slice(12,36)) continue;
-      } else if(!cruzada || p.destino.autor!=="az89-"+cliente(p)) continue;
+        if(!origem || origem.plataforma===cliente(origem) || cliente(p)!==outraCLI(origem) || p.destino.autor!=="az89-interno-"+p.chave.slice(12,36)) continue;
+      } else if(p.plataforma===cliente(p) || p.destino.autor!=="az89-"+cliente(p)) continue;
       const d=s.retomada.find(x=>x.acao===p.acao);
       const r=t.eventos.find(e=>e.tipo==="reserva" && e.acao===p.acao);
       const pronto=comum && t.rito===4 && s.seguinte==="revisao" && t.continuidade &&
@@ -221,8 +223,8 @@ function substituir(fila,item,key,motivo) {
     sha:p.sha,motivo,versao:t.continuidade.versao,prova:prova+"/troca",proxima});
   const atual=check(t);
   registrar(t,{tipo:"colaboracao",evento:"auditar",chave,autor,plataforma:p.plataforma,
-    assunto:p.assunto,sha:p.sha,tecnico:true,destino:{autor:executor,plataforma:p.plataforma},prova:prova+"/pedido"},atual,fila);
-  const reserva={...anterior,at,executor,acao,pedido:chave,plataforma:p.plataforma,modelo:"cli-local",
+    assunto:p.assunto,sha:p.sha,tecnico:true,destino:{autor:executor,plataforma:outraCLI(p)},prova:prova+"/pedido"},atual,fila);
+  const reserva={...anterior,at,executor,acao,pedido:chave,plataforma:outraCLI(p),modelo:"cli-local",
     acesso:{...anterior.acesso,prova:prova+"/leitura"},proxima};
   const abertas=[];
   for(const [id,i] of fila.itens) for(const d of i.atual.retomada) {
@@ -310,7 +312,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {base:fila.pai,anteriores:lista.length};
   }
   const limite=cfg.limite??3;
-  const valido=n=>Number.isSafeInteger(n) && n>=1 && n<=20;
+  const valido=n=>n==="sem-teto" || (Number.isSafeInteger(n) && n>=1 && n<=20);
   demandar(valido(limite));
   if (modo==="configurar") {
     demandar(valido(novoLimite));
@@ -343,7 +345,16 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     demandar(!velho || velho.fim<=hora() || velho.pedido!==pedido);
     cfg.aceites[x.key]={pedido,fim:hora()+86400000,...(x.p.tecnico && {digest})};
     salvar(cfg);
-    return {id,chave,autorizada:true};
+    if (!x.p.tecnico) return {id,chave,autorizada:true};
+    // A autorização técnica é também o disparo. A agenda só recupera pendências.
+    // Releia a fila, a pausa e o aceite exato. Não consuma a vez de outra tarefa.
+    return monitor({cwd,repo,local,modelo,agora,disponivel,modo:"consultar",id,chave,pedido,digest});
+  }
+  const imediato=modo==="consultar" && [id,chave,pedido,digest].some(v=>v!==undefined);
+  if(imediato) {
+    const alvo=novos.find(x=>x.id===id && x.p.chave===chave);
+    demandar(alvo?.p.tecnico && alvo.pedido===pedido && alvo.digest===digest && digest);
+    novos.splice(0,novos.length,alvo);
   }
   const contagem=hora();
   const usadas=[...fila.reservas.values()].filter(r=>dia(r.inicio)===dia(contagem)).length;
@@ -362,7 +373,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
         r.estado==="iniciada" && hora()-r.inicio>300000 ? "reconciliar" : r.estado)
       : interna || fila.reservas.has(alternativa(key)) ? "reconciliar"
-      : usadas>=limite ? "limite" : "pronta";
+      : !cabe(limite,usadas) ? "limite" : "pronta";
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
       ...(p.tecnico && {prazo,alternativa:x.trocar})};
   });
@@ -380,7 +391,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       if(n.p.tecnico) n.trocar="login";
       else x.estado="login-pendente";
     }
-    if(n.trocar && !login(n.p.plataforma)) x.estado="login-pendente";
+    if(n.trocar && !login(outraCLI(n.p))) x.estado="login-pendente";
   }
   const idx=avisos.findIndex(x=>["pronta","devolver"].includes(x.estado));
   if (idx<0) return status;
@@ -388,7 +399,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   const inicio=hora();
   const retomada=avisos[idx].estado==="devolver";
   const rota=trocar||x.interna?alternativa(key):key;
-  const plataforma=trocar?x.p.plataforma:cliente(x.p);
+  const plataforma=trocar?outraCLI(x.p):cliente(x.p);
   const reserva=retomada ? fila.reservas.get(rota) : {codigo:rota,nonce:randomUUID(),estado:"iniciada",inicio,pedido:x.pedido,plataforma};
   const conteudo=x.p.tecnico?x.conteudo:material(g,x.p);
   function vigente() {
@@ -418,7 +429,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     resposta=validar(salvo.resposta);
     demandar(x.p.tecnico || resposta.length<=540);
   } else {
-    demandar(vigente() && dia(hora())===dia(inicio) && (lerLocal().limite??3)>usadas);
+    demandar(vigente() && dia(hora())===dia(inicio) && cabe(lerLocal().limite??3,usadas));
     const chamar=modelo??(x.p.tecnico?revisao:parecer);
     let bruto;
     try {
@@ -463,7 +474,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
     const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite"].map(k=>[k,{type:"string"}]))});
-    if(values.limite!==undefined) values.limite=Number(values.limite);
+    if(values.limite!==undefined && values.limite!=="sem-teto") values.limite=Number(values.limite);
     console.log(JSON.stringify(await monitor(values)));
   } catch {
     console.error("Monitor indisponível. Confira origem privada, adesão, autorização, concorrência e registro antes de repetir.");

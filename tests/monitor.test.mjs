@@ -281,7 +281,7 @@ test('somente pergunta opcional delegada pede reconferência aos 60 s, sem decid
   assert.equal(f.calls(),0)
 })
 
-test('vinte tentativas somadas, a última vaga é reservada e a próxima espera Perth', async t=>{
+test('vinte tentativas somadas e a próxima só roda com adesão sem teto ou no dia seguinte', async t=>{
   const f=fixture(t)
   f.add('inicio')
   f.push()
@@ -306,6 +306,10 @@ test('vinte tentativas somadas, a última vaga é reservada e a próxima espera 
   const s=await f.run()
   assert.equal(s.avisos[0].estado,'limite')
   assert.equal(f.calls(),1)
-  assert.equal((await f.run({agora:now+1800000})).usadas,1)
+  await f.run({modo:'configurar',limite:'sem-teto'})
+  const sem=await f.run()
+  assert.equal(sem.limite,'sem-teto')
+  assert.equal(sem.usadas,21)
+  assert.equal((await f.run({modo:'status',agora:now+1800000})).usadas,0)
   assert.equal(f.calls(),2)
 })

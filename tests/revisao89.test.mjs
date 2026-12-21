@@ -93,7 +93,7 @@ async function fixture(t, plataforma = 'codex') {
     }, ...op })
   const ler = () => JSON.parse(git('--git-dir=' + local, 'show', ref + ':' + arquivo))
   await run({ modo: 'ativar' })
-  async function publicar() {
+  async function publicar(imediato = false) {
     await run({ modo: 'configurar', limite: 20 })
     writeFileSync(join(cwd, arquivo), JSON.stringify(original))
     commit('revisao')
@@ -105,7 +105,7 @@ async function fixture(t, plataforma = 'codex') {
     assert.match(digest, /^[a-f0-9]{64}$/)
     await run()
     assert.deepEqual(chamadas, [])
-    await run({ modo: 'autorizar', id, chave, pedido, digest })
+    return run({ modo: 'autorizar', id, chave, pedido, digest, ...(!imediato && { disponivel: () => false }) })
   }
   function conferir(veredito = 'aprovado') {
     const registro = ler()
@@ -318,4 +318,23 @@ for (const via of ['cliente','monitor']) test('uma reprovação filtrada impede 
   const s = await f.run({ modo:'status', agora:f.agora+1000000 })
   assert.equal(r.usadas,1)
   assert.equal(s.avisos[0].estado,'reconciliar')
+})
+
+for (const [origem, destino] of [['codex','claude'],['claude','codex'],['gemini','codex'],['opencode','codex'],['antigravity','codex']]) {
+  test('disparo imediato exclusivo pela CLI após aceite de '+origem,async t=>{
+    const f=await fixture(t,origem)
+    const resultado=await f.publicar(true)
+    assert.equal(resultado.estado,'entregue')
+    assert.equal(resultado.plataforma,destino)
+    await f.run()
+    assert.deepEqual(f.chamadas.map(x=>x.plataforma),[destino])
+    f.conferir()
+  })
+}
+test('outro cliente usa a segunda CLI disponível para a alternativa',async t=>{
+  const f=await fixture(t,'gemini')
+  await f.publicar()
+  await f.run({disponivel: p=>p==='claude'})
+  assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude'])
+  f.conferir()
 })

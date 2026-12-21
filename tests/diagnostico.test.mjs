@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 const fields = 'git node gh login projeto pacote instalacao politica remoto privado commit central'.split(' ')
-const expected = { schema: 'reversa-az/1', versao: '8.9.1',
+const expected = { schema: 'reversa-az/1', versao: '8.9.2',
   git: 'ok', node: 'ok', gh: 'ok', login: 'pendente', projeto: 'ok', pacote: 'ok',
   instalacao: 'ausente', politica: 'ausente', remoto: 'ok', privado: 'pendente', commit: 'pendente', central: 'pendente' }
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_|^GH_|^GITHUB_/i.test(key)))
@@ -39,7 +39,7 @@ function fixture(t) {
     for (const path of ['VERSION', 'payload/.reversa/version']) writeFileSync(join(dist, path), version + '\n')
     execFileSync(process.execPath, ['tools/manifest.mjs'], { cwd: dist, env })
   }
-  release('8.9.1')
+  release('8.9.2')
   const install = () => execFileSync(process.execPath, ['bin/reversa-az.mjs', 'install', '--target', target, '--apply'], { cwd: dist, env })
   const mock = join(root, 'mock.mjs')
   const log = join(root, 'calls.jsonl')
@@ -111,7 +111,7 @@ test('instalação existente, atualização, conflito local e pacote inválido',
   release('8.3.0')
   assert.equal(run().pacote, 'pendente')
   install()
-  release('8.9.1')
+  release('8.9.2')
   assert.equal(run().instalacao, 'pendente')
   writeFileSync(join(target, 'AGENTS.md'), 'private changes')
   assert.equal(run().instalacao, 'conflito')

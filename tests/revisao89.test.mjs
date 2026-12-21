@@ -302,3 +302,19 @@ test('reserva já consumida sem o arquivo local aguarda conciliação mesmo com 
   await f.run()
   f.conferir('reprovado')
 })
+
+test('uma reprovação filtrada impede nova avaliação mesmo após quinze minutos', async t => {
+  const f = await fixture(t)
+  await f.publicar()
+  const r = await f.run({ modelo: async ({ plataforma }) => {
+    f.chamadas.push({ plataforma })
+    return { veredito:'reprovado', assunto:'A condição em catalog.ts permite uma chave duplicada no catálogo.' }
+  } })
+  await f.run({ agora:f.agora+1000000 })
+  assert.equal(r.estado,'reconciliar')
+  assert.equal(f.chamadas.length,1)
+  assert.deepEqual(f.ler(),f.original)
+  const s = await f.run({ modo:'status', agora:f.agora+1000000 })
+  assert.equal(s.usadas,1)
+  assert.equal(s.avisos[0].estado,'reconciliar')
+})

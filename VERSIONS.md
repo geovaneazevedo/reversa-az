@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.9.1
+
+Atualização recomendada para todos os monitores 8.9.0. Uma reprovação explícita com justificativa filtrada exige conciliação e nunca dispara a alternativa. A justificativa permanece privada. Atualize também a cópia externa do monitor.
+
 ## v8.9.0
 
 Revisão técnica com reserva, SHA, requisitos e diff. Alternativa independente em caso de indisponibilidade ou espera sem início. As adesões 8.7 e 8.8 conservam três tentativas diárias e somente opiniões até configuração local explícita. Atualize também a cópia externa do monitor. Nenhuma migração de fila ou aprovação automática.

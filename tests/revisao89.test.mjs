@@ -1,0 +1,304 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { check } from '../payload/.reversa/central/check.mjs'
+import { monitor } from '../payload/.reversa/central/monitor.mjs'
+
+const ref = 'codex/reversa-central'
+const arquivo = '.reversa/central/catalogo.json'
+const requisito = 'O catálogo deve incluir apenas produtos com estoque positivo.'
+const assunto = 'A verificação de catalog.ts mostra a alteração esperada e cobre o fluxo.'
+
+function tarefa(base, sha, agora, plataforma) {
+  const at = new Date(agora).toISOString()
+  const autor = 'titular'
+  const plano = { plano: 'catalogo', versao: '1' }
+  const destino = { plataforma: plataforma === 'codex' ? 'claude' : 'codex' }
+  destino.autor = 'az89-' + destino.plataforma
+  const eventos = []
+  function completar(etapa, skill, versao = base) {
+    const acao = { autor, at, etapa, acao: etapa }
+    const prova = etapa === 'tdd' ? 'vermelho: estoque vazio' : 'demo/' + etapa
+    eventos.push(
+      { ...acao, tipo: 'reserva', base: versao, skill, modo: 'direto', executor: autor, plataforma,
+        modelo: 'demo', esforco: 'medio', natureza: 'rotina',
+        ...(etapa === 'auditoria' && { natureza: 'auditoria', risco: 'rotina', motivoRisco: 'Exemplo' }) },
+      { ...acao, tipo: 'relato', skill, base: versao, sha: versao, prova, situacao: 'entrega',
+        ...(etapa === 'testes' && { comando: 'node --test', total: 1 }) },
+      { ...acao, tipo: 'recibo', sha: versao, provaEntrega: prova, prova: 'conferido/' + etapa })
+  }
+  completar('requirements', 'reversa-requirements')
+  completar('qualidade', 'reversa-quality')
+  completar('esclarecimentos', 'reversa-clarify')
+  eventos.push({ autor, at, tipo: 'operador', etapa: 'escopo', origem: 'Operador', prova: 'demo/escopo' })
+  completar('plano', 'reversa-plan')
+  completar('acoes', 'reversa-to-do')
+  completar('auditoria', 'reversa-audit')
+  completar('tdd', 'reversa-tdd')
+  completar('implementacao', 'reversa-coding')
+  completar('impacto', 'controle-impacto')
+  completar('regressao', 'controle-regressao')
+  completar('adendo', 'reversa-sync')
+  eventos.push({ autor, at, tipo: 'candidato', etapa: 'candidato', sha, prova: 'demo/sha', proxima: 'Testar' })
+  completar('testes', 'controle-testes', sha)
+  const colaboracao = [
+    { autor, plataforma, at, posicao: 0, evento: 'abrir', arquivos: ['catalog.ts'], modulos: [], prova: 'demo/abrir',
+      analise: { ...plano, base, lerArquivos: [], lerModulos: [], pendencias: [] } },
+    { autor, plataforma, at, posicao: eventos.length, evento: 'auditar', chave: 'revisar', tecnico: true,
+      destino, sha, assunto: requisito, prova: 'demo/pedido' },
+  ]
+  eventos.push({ autor, at, tipo: 'reserva', etapa: 'revisao', acao: 'revisao', pedido: 'revisar',
+    skill: 'controle-revisao', base: sha, modo: 'subagentes', plataforma: destino.plataforma,
+    executor: destino.autor, modelo: 'demo', esforco: 'medio', natureza: 'rotina',
+    acesso: { turno: 'demo', area: 'demo', leitura: true, escrita: false, git: 'dispensado', testes: 'dispensado', prova: 'demo/acesso' } })
+  return { id: 'catalogo', estado: 'aberta', tipo: 'implementacao', rito: 4, politicaSelecao: '8.3', mudanca: 'regra',
+    tela: false, responsavel: autor, objetivo: requisito, etapa: 'revisao', proxima: 'Conferir parecer',
+    refs: { branch: 'demo', worktree: 'demo', sha }, eventos, colaboracao, bloqueios: [], dependencias: [], decisoes: [],
+    continuidade: { ...plano, prioridade: 1, prova: 'demo/plano-inicial', historico: [] } }
+}
+
+async function fixture(t, plataforma = 'codex') {
+  const root = mkdtempSync(join(tmpdir(), 'az89-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const cwd = join(root, 'client'), local = join(root, 'bare')
+  mkdirSync(join(cwd, '.reversa/central'), { recursive: true })
+  const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.hooksPath=.git/no-hooks',
+    '-c', 'commit.gpgsign=false', '-c', 'user.name=Fixture', '-c', 'user.email=demo@example.invalid', ...args],
+  { cwd, encoding: 'utf8', windowsHide: true }).trim()
+  git('init', '-q', '--bare', local)
+  git('init', '-q', '-b', ref)
+  git('remote', 'add', 'origin', local)
+  function commit(mensagem) {
+    git('add', '.')
+    git('commit', '-qm', mensagem)
+    return git('rev-parse', 'HEAD')
+  }
+  writeFileSync(join(cwd, '.reversa/central/README.md'), '# Central Reversa AZ\n\nCoordenação exclusiva deste projeto.\n')
+  writeFileSync(join(cwd, 'catalog.ts'), 'export const available = (stock: number) => stock >= 0\n')
+  const base = commit('base')
+  writeFileSync(join(cwd, 'catalog.ts'), 'export const available = (stock: number) => stock > 0\n')
+  const sha = commit('candidato')
+  git('push', '-q', 'origin', 'HEAD')
+  const agora = Date.now()
+  const original = tarefa(base, sha, agora, plataforma)
+  assert.equal(check(original).seguinte, 'revisao')
+  const chamadas = []
+  const run = (op = {}) => monitor({ cwd, local, agora, repo: 'demo/project', disponivel: () => true,
+    modelo: async ({ plataforma, conteudo }) => {
+      chamadas.push({ plataforma, conteudo })
+      return { veredito: 'aprovado', assunto }
+    }, ...op })
+  const ler = () => JSON.parse(git('--git-dir=' + local, 'show', ref + ':' + arquivo))
+  await run({ modo: 'ativar' })
+  async function publicar() {
+    await run({ modo: 'configurar', limite: 20 })
+    writeFileSync(join(cwd, arquivo), JSON.stringify(original))
+    commit('revisao')
+    git('push', '-q', 'origin', 'HEAD')
+    const { avisos } = await run({ modo: 'status' })
+    assert.equal(avisos.length, 1)
+    const { id, chave, pedido, digest } = avisos[0]
+    assert.match(pedido, /^[a-f0-9]{64}$/)
+    assert.match(digest, /^[a-f0-9]{64}$/)
+    await run()
+    assert.deepEqual(chamadas, [])
+    await run({ modo: 'autorizar', id, chave, pedido, digest })
+  }
+  function conferir(veredito = 'aprovado') {
+    const registro = ler()
+    assert.equal(check(registro).seguinte, 'revisao')
+    const respostas = registro.colaboracao.filter(e => e.evento === 'responder')
+    const relatos = registro.eventos.filter(e => e.etapa === 'revisao' && e.tipo === 'relato' && e.situacao === 'entrega')
+    assert.equal(respostas.length, 1)
+    assert.equal(relatos.length, 1)
+    const [resposta] = respostas, [relato] = relatos
+    assert.notEqual(resposta.autor, original.responsavel)
+    assert.equal(resposta.sha, sha)
+    assert.equal(resposta.veredito, veredito)
+    assert.equal(relato.autor, resposta.autor)
+    assert.equal(relato.prova, resposta.prova)
+    assert.equal(relato.veredito, veredito)
+    assert.equal(relato.situacao, 'entrega')
+    assert.equal(relato.sha, sha)
+    assert.ok(!registro.eventos.some(e => e.etapa === 'revisao' && e.tipo === 'recibo'))
+  }
+  return { cwd,git,remote:local,run, publicar, ler, conferir, agora, chamadas, original }
+}
+
+test('limite diário começa em três e só passa a vinte após configuração explícita', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.run({ modo: 'status' })).limite, 3)
+  await f.run({ modo: 'configurar', limite: 20 })
+  const status = await f.run({ modo: 'status', agora: f.agora + 86400000 })
+  assert.equal(status.limite, 20)
+  assert.equal(status.usadas, 0)
+  assert.deepEqual(f.chamadas, [])
+})
+
+test('revisão autorizada envia requisitos e diff, responde e relata sem confirmar pela titular', async t => {
+  const f = await fixture(t)
+  await f.publicar()
+  await f.run()
+  await f.run()
+  assert.equal(f.chamadas.length, 1)
+  const [{ plataforma, conteudo }] = f.chamadas
+  assert.equal(plataforma, 'claude')
+  assert.ok(conteudo.includes(requisito))
+  assert.match(conteudo, /catalog\.ts/)
+  assert.match(conteudo, /stock > 0/)
+  assert.ok(Buffer.byteLength(conteudo) <= 65536)
+  assert.equal((await f.run({ modo: 'status' })).usadas, 1)
+  f.conferir()
+})
+
+test('sem login do destino usa apenas a origem em revisão independente', async t => {
+  const f = await fixture(t, 'claude')
+  await f.publicar()
+  await f.run({ disponivel: p => p === 'claude' })
+  await f.run()
+  assert.deepEqual(f.chamadas.map(c => c.plataforma), ['claude'])
+  f.conferir()
+})
+
+test('quinze minutos sem progresso acionam a origem mesmo com ambos os logins', async t => {
+  const f = await fixture(t)
+  await f.publicar()
+  await f.run({ agora: f.agora + 900000 })
+  await f.run({ agora: f.agora + 900001 })
+  assert.deepEqual(f.chamadas.map(c => c.plataforma), ['codex'])
+  f.conferir()
+})
+
+test('falha da CLI bloqueia a primeira tentativa e a próxima consulta usa a alternativa uma única vez', async t => {
+  const f = await fixture(t)
+  await f.publicar()
+  const r = await f.run({ modelo: async ({ plataforma }) => {
+    f.chamadas.push({ plataforma })
+    throw Error('CLI indisponível')
+  } })
+  assert.equal(r.estado, 'bloqueada')
+  assert.deepEqual(f.chamadas.map(c => c.plataforma), ['claude'])
+  assert.deepEqual(f.ler(), f.original)
+  await f.run()
+  await f.run()
+  assert.deepEqual(f.chamadas.map(c => c.plataforma), ['claude', 'codex'])
+  assert.equal((await f.run({ modo: 'status' })).usadas, 2)
+  f.conferir()
+})
+
+test('reprovação é um parecer final e não aciona a alternativa', async t => {
+  const f = await fixture(t)
+  await f.publicar()
+  await f.run({ modelo: async ({ plataforma }) => {
+    f.chamadas.push({ plataforma })
+    return { veredito: 'reprovado', assunto: 'Falta um teste para a condição de estoque vazio em catalog.ts.' }
+  } })
+  await f.run()
+  assert.deepEqual(f.chamadas.map(c => c.plataforma), ['claude'])
+  f.conferir('reprovado')
+})
+
+test('cinco e dez minutos consultam o andamento, progresso real renova a espera',async t=>{
+  const f=await fixture(t)
+  const r=f.original.eventos.at(-1)
+  f.original.eventos.push({tipo:'relato',acao:r.acao,autor:r.executor,etapa:r.etapa,skill:r.skill,
+    base:r.base,sha:r.base,at:new Date(f.agora).toISOString(),prova:'andamento/1',situacao:'progresso'})
+  for (const e of f.original.eventos.slice(0,-1)) e.at=new Date(f.agora-600000).toISOString()
+  await f.publicar()
+  for (const [ms,prazo] of [[299999,0],[300000,5],[600000,10],[899999,10],[900000,15]]) {
+    const s=await f.run({modo:'status',agora:f.agora+ms})
+    assert.equal(s.avisos[0].prazo,prazo)
+  }
+  await f.run({agora:f.agora+899999})
+  assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude'])
+  assert.equal(f.ler().eventos.filter(e=>e.situacao==='progresso').length,1)
+  f.conferir()
+})
+
+test('uma resposta já salva no disco prevalece sobre o prazo de troca',async t=>{
+  const f=await fixture(t)
+  await f.publicar()
+  let n=0
+  const resultado=await f.run({modelo:async()=>{
+    n++
+    await f.run({modo:'pausar'})
+    return {veredito:'reprovado',assunto:'Falta cobrir a alteração de estoque em catalog.ts com um teste.'}
+  }})
+  assert.equal(resultado.estado,'reconciliar')
+  await f.run({modo:'retomar'})
+  await f.run({agora:f.agora+930000})
+  assert.equal(n,1)
+  assert.equal(f.chamadas.length,0)
+  f.conferir('reprovado')
+})
+
+test('a segunda indisponibilidade não abre uma terceira revisão',async t=>{
+  const f=await fixture(t)
+  await f.publicar()
+  let n=0
+  const erro=async()=>{ n++;throw Error('falha') }
+  await f.run({modelo:erro})
+  await f.run({modelo:erro})
+  const s=await f.run({agora:f.agora+1800000,modelo:erro})
+  assert.equal(n,2)
+  assert.equal(s.avisos[0].estado,'bloqueada')
+  assert.equal(f.ler().colaboracao.filter(e=>e.evento==='responder').length,0)
+})
+
+test('pausa durante o login não reserva gasto nem cancela o revisor',async t=>{
+  const f=await fixture(t)
+  await f.publicar()
+  const pai=f.git('--git-dir='+f.remote,'rev-parse',ref)
+  await f.run({disponivel:plat=>{
+    writeFileSync(join(f.cwd,'.git/az-monitor/pausa'),'pausa')
+    return plat==='codex'
+  }})
+  assert.equal(f.git('--git-dir='+f.remote,'rev-parse',ref),pai)
+  assert.equal(f.chamadas.length,0)
+})
+
+test('falha ao gravar retorno em disco não descarta reprovação nem permite nova tentativa',async t=>{
+  const f=await fixture(t)
+  await f.publicar()
+  const {default:fs}=await import('node:fs')
+  const {syncBuiltinESMExports}=await import('node:module')
+  const gravar=fs.writeFileSync
+  try {
+    fs.writeFileSync=(nome,...args)=>{
+      if(String(nome).endsWith('.retorno'))throw Error('disco')
+      return gravar(nome,...args)
+    }
+    syncBuiltinESMExports()
+    await f.run({modelo:async()=>({veredito:'reprovado',assunto:'O limite de estoque em catalog.ts deixou de considerar a reserva.'})})
+  } finally {
+    fs.writeFileSync=gravar
+    syncBuiltinESMExports()
+  }
+  await f.run({agora:f.agora+1200000})
+  assert.equal(f.chamadas.length,0)
+  f.conferir('reprovado')
+})
+
+test('reserva já consumida sem o arquivo local aguarda conciliação mesmo com 15 minutos',async t=>{
+  const f=await fixture(t)
+  await f.publicar()
+  const r=await f.run({modelo:async()=>{
+    await f.run({modo:'pausar'})
+    return {veredito:'reprovado',assunto:'O limite de estoque em catalog.ts deixou de considerar a reserva.'}
+  }})
+  assert.equal(r.estado,'reconciliar')
+  await f.run({modo:'retomar'})
+  const {readdirSync,renameSync}=await import('node:fs')
+  const d=join(f.cwd,'.git/az-monitor')
+  const file=join(d,readdirSync(d).find(n=>n.endsWith('.retorno')))
+  renameSync(file,file+'.backup')
+  const s=await f.run({agora:f.agora+1000000})
+  assert.equal(f.chamadas.length,0)
+  assert.equal(s.avisos[0].estado,'reconciliar')
+  renameSync(file+'.backup',file)
+  await f.run()
+  f.conferir('reprovado')
+})

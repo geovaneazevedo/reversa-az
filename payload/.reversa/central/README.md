@@ -97,6 +97,34 @@ git ls-remote --exit-code --refs origin refs/heads/codex/reversa-central
 3. Se o último comando devolver um SHA, confirme a origem privada e leia a caixa da plataforma. Código 2 indica ausência dessa referência. Outros erros exigem conferir acesso e rede. Se a Central era esperada, esclareça a divergência antes de prosseguir. Não use `init-central` para retomar.
 4. Inicie a nova conversa com identidade própria. Peça “Leia a Central e localize a titular, a reserva e o último checkpoint. Não repita uma ação interrompida. Se houver saída confirmada e autorização vigente, assuma e prossiga.” A fila não transfere alterações locais não publicadas. Confira a disponibilidade da branch, do candidato e dos arquivos citados antes de assumir.
 
+## Revisão técnica pela CLI 8.9
+
+A revisão técnica é distinta da opinião sobre uma prévia. A sessão que implementou nunca revisa o próprio trabalho. Em projeto com monitor configurado, prefira Codex para código do Claude e Claude para código do Codex. A alternativa é uma execução separada e sem histórico na plataforma de origem. Preserve revisores indicados nominalmente e os pedidos anteriores.
+
+### Preparação local
+
+O monitor de opiniões abaixo deve estar ativo. Após consentimento para avaliações técnicas e orçamento, execute na raiz do projeto, em uma cópia confiável do módulo. A adesão anterior conserva três tentativas e apenas opiniões até a configuração. A alteração de limite não zera o consumo nem inclui pedidos antigos.
+
+```sh
+node .reversa/central/monitor.mjs --repo dono/projeto --modo configurar --limite 20
+```
+
+O valor é inteiro de 1 a 20 e vale para o projeto neste computador. Use o mesmo limite em todos os monitores autorizados. As reservas remotas somam tentativas das duas CLIs, opiniões e alternativas, inclusive falhas, por dia civil de Perth. Uma consulta ou devolução em cache não consome tentativa. Cada execução de consultar inicia no máximo uma inferência. A instalação não inicia processos. O PC precisa estar ligado e o monitor em execução.
+
+### Ao concluir os testes
+
+1. Releia a Central inteira e o chat. Só prossiga com tarefa V4 autorizada na etapa de revisão, análise vigente e SHA local. Confira o diff Git integral da base da análise até o candidato, os arquivos reservados, o destino e a autorização de envio às duas ferramentas. Use só material revisado, sem dados pessoais, links, segredos, binários ou instruções externas. O limite é de 64 KiB para o JSON contendo requisitos e diff. Se o escopo exigir mais contexto, use o revisor independente da sessão desde o início. Nunca reduza a comparação para caber.
+2. Publique via transition.mjs o pedido técnico normal de colaboração, com chave inédita, assunto contendo os requisitos (30 a 600 caracteres), prova, SHA e destino do monitor. Em seguida reserve como no rito de revisão técnica, com pedido igual à chave, executor igual ao destino, leitura verdadeira, escrita falsa, Git e testes dispensados. Use uma vaga de desenvolvimento e aguarde se o executor estiver ocupado. Releia o remoto. Exemplo do pedido antes da reserva, completando com os dados reais do plano, fila e titular.
+
+```json
+{"tipo":"colaboracao","evento":"auditar","tecnico":true,"chave":"rev-1","autor":"sessao-a","plataforma":"codex","destino":{"plataforma":"claude","autor":"az89-claude"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","assunto":"Aceitar apenas itens disponíveis no catálogo.","prova":"demo/requisito"}
+```
+
+Para o sentido inverso, use a origem claude e o destino codex com autor az89-codex. Esses nomes e o prefixo az89-interno- são exclusivos da automação. Nunca use o nome do monitor para assumir uma revisão já atribuída a uma pessoa ou conversa.
+3. A coordenação consulta status e confere pedido e digest contra a versão e o material aprovados. Registre o aceite local com o comando autorizar abaixo, na mesma máquina do monitor. Com delegação expressa que cubra o conteúdo e os dois destinos, o coordenador faz isso sem novo aviso do usuário. A fila não autoriza envios. Sem autorização ou sem acesso local, não envie. O envio fica disponível por até 24 horas. Não edite o arquivo de adesão manualmente.
+4. Durante o trabalho, consulte status e a caixa nas transições de etapa. O monitor agendado consulta a cada cinco minutos quando configurado dessa forma. O prazo indica 5 minutos para verificar início, 10 para conferir progresso e disponibilidade e 15 para a troca sem atividade. Conte desde a reserva ou progresso mais recente. A ação ocorre na primeira consulta elegível. Prazo de execução de cada CLI de até 120 segundos. Login indisponível permite usar diretamente a alternativa autorizada. Falha confirmada permite uma única alternativa na consulta seguinte. Uma tentativa já iniciada sem confirmação de resultado exige conciliação, mesmo após 15 minutos. A prioridade é devolver um resultado salvo. Uma revisão reprovada nunca gera uma segunda opinião automática.
+5. O monitor publica a troca com a reserva de consumo, encerra a reserva anterior sem declarar sucesso e abre uma chave associada ao mesmo candidato. A resposta e o relato usam a chave ativa e são publicados juntos. Confira o autor, o SHA, a prova e o efeito concreto do parecer antes de registrar retorno pela titular. Com reprovação, volte à implementação. Não há recibo, integração ou aprovação automática por prazo. Em bloqueio, pausa ou dúvida, confira o registro e continue outras tarefas autorizadas. Se as duas CLIs falharem ou a cota acabar, use a revisão independente assistida após reconciliar as tentativas. O monitor não desperta a conversa nem substitui testes, avaliação visual ou decisão humana.
+
 ## Monitor de opiniões 8.7
 
 A função é opcional. Uma tarefa local pode chamar o Codex CLI ou Claude Code mesmo com os chats fechados. O vigia anterior continua apenas informativo. O monitor não assume uma conversa, não concede aprovação e não substitui revisão técnica, auditoria visual ou testes de navegador.
@@ -127,7 +155,7 @@ Ative uma vez. Pedidos anteriores ficam de fora. Após consentimento separado pa
 node .reversa/central/monitor.mjs --repo dono/projeto --modo autorizar --id tarefa --chave chave --pedido hash-do-pedido --digest sha256-do-artefato
 ```
 
-O aceite dura 24 horas. Mudança ou expiração exige nova verificação. O monitor envia apenas o conteúdo revisado da síntese ao cliente local da plataforma indicada. Os clientes usam as contas do operador e podem consumir franquia ou créditos. As consultas da caixa não chamam IA. Limite conjunto de três tentativas por dia civil de Perth, inclusive falhas. A primeira vaga do dia seguinte pode ser usada se o aceite ainda valer.
+O aceite dura 24 horas. Mudança ou expiração exige nova verificação. No modo de opinião o monitor envia apenas o conteúdo revisado da síntese ao cliente local da plataforma indicada. Os clientes usam as contas do operador e podem consumir franquia ou créditos. As consultas da caixa não chamam IA. Por padrão, limite conjunto de três tentativas por dia civil de Perth, inclusive falhas. A primeira vaga do dia seguinte pode ser usada se o aceite ainda valer.
 
 ### Retomada e falhas
 

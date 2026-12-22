@@ -327,3 +327,14 @@ for (const plataforma of ["claude","codex"]) {
     await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA"});
   });
 }
+
+for(const plataforma of ["codex","claude"]) {
+  test(plataforma+" não aceita objeto como texto nem reenvia negativa estruturada",async t=>{
+    const cli=simular(t,plataforma,pacote);
+    for(const valor of [achado,[achado],evidencia,null]){
+      cli.saida=plataforma==="codex"?codex(mensagem(valor)):claude(valor);
+      const code=valor===achado||Array.isArray(valor)?"AZ_REPROVACAO_FILTRADA":"AZ_ENVELOPE";
+      await assert.rejects(revisao({plataforma,conteudo:pacote}),{code});
+    }
+  });
+}

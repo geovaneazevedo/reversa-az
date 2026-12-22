@@ -42,7 +42,7 @@ Na distribuição verificada, substitua o caminho pela raiz Git real do projeto.
 node bin/diagnostico.mjs --target "../meu-projeto"
 ```
 
-O comando escreve um objeto JSON na saída padrão. Para importá-lo, salve somente o JSON como um arquivo novo `.json` em UTF-8 fora do projeto e da distribuição. Use **Importar relatório**. Não inclua a linha de comando, caminhos, nomes, URLs, logs, códigos ou credenciais. A página aceita até 4 KiB com `schema` igual a `reversa-az/1`, `versao` igual a `8.9.4` e os doze campos abaixo, sem extras ou duplicatas.
+O comando escreve um objeto JSON na saída padrão. Para importá-lo, salve somente o JSON como um arquivo novo `.json` em UTF-8 fora do projeto e da distribuição. Use **Importar relatório**. Não inclua a linha de comando, caminhos, nomes, URLs, logs, códigos ou credenciais. A página aceita até 4 KiB com `schema` igual a `reversa-az/1`, `versao` igual a `8.9.5` e os doze campos abaixo, sem extras ou duplicatas.
 
 | Campos | O que conferir |
 |---|---|

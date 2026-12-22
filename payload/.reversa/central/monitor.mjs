@@ -13,6 +13,7 @@ import { autenticado, parecer, revisao, validarRevisao } from "./parecer-ia.mjs"
 
 const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
+const categorias = new Set(["AZ_ENTRADA","AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO"]);
 const ledger = ".reversa/monitor/";
 const dia = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 const demandar = ok => { if (!ok) throw Error("Reconfira destino, versão, autorização e estado da Central."); };
@@ -213,6 +214,7 @@ function ler(g, anterior) {
     const r=reservas.get(fim.codigo);
     demandar(r?.nonce===fim.nonce && r.inicio===fim.inicio && r.pedido===fim.pedido);
     r.estado=fim.estado;
+    if(fim.estado==="bloqueada" && categorias.has(fim.categoria)) r.categoria=fim.categoria;
   }
   demandar(i===data.length && atual()===pai);
   if (!itens.size) demandar(str("show",pai+":"+base+"README.md")==="# Central Reversa AZ\n\nCoordenação exclusiva deste projeto.");
@@ -480,7 +482,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       : interna || fila.reservas.has(alternativa(key)) ? "reconciliar"
       : !cabe(limite,usadas) ? "limite" : "pronta";
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
-      ...(p.tecnico && {prazo,alternativa:x.trocar})};
+      ...(p.tecnico && {prazo,alternativa:x.trocar}),
+      ...(p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria})};
   });
   const status={base:fila.pai,pausa:pausado() || fila.pausa,limite,usadas,avisos,continuidade:alertas(fila,hora())};
   if (modo==="status" || status.pausa) return status;
@@ -526,7 +529,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   }
   const destino=join(g.pasta,reserva.nonce+".retorno");
   const validar=r=>x.p.tecnico?validarRevisao(r,lerJson(conteudo).diff):validarTexto(r);
-  let resposta;
+  let resposta, categoria;
   if(retomada) {
     demandar(vigente());
     const salvo=lerJson(readFileSync(destino));
@@ -545,6 +548,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       // Conserve a tentativa aberta para conciliação. Nunca publique o texto filtrado.
       if(x.p.tecnico && (bruto?.veredito==="reprovado" || erro?.code==="AZ_REPROVACAO_FILTRADA"))
         return {id:alvo,chave:x.p.chave,estado:"reconciliar",limite,usadas:usadas+1,continuidade:alertas(fila,hora())};
+      if(x.p.tecnico) categoria=categorias.has(erro?.code)?erro.code:"AZ_CLI";
       resposta=undefined;
     }
     if (resposta) {
@@ -564,13 +568,13 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     if(resposta) entregar(fila,item,p,resposta,reserva);
     const estado=resposta?"entregue":"bloqueada";
     try {
-      fila=publicar(g,fila,{...reserva,estado},resposta?item.tarefa:null);
+      fila=publicar(g,fila,{...reserva,estado,...(categoria && {categoria})},resposta?item.tarefa:null);
       demandar(fila.reservas.get(rota)?.estado===estado);
       if(resposta) {
         demandar(fila.itens.get(alvo).atual.colaboracao.pedidos.some(q=>q.chave===p.chave && q.resposta?.prova==="monitor/"+rota));
         rmSync(destino,{force:true});
       }
-      return {id:alvo,chave:p.chave,estado,plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
+      return {id:alvo,chave:p.chave,estado,...(categoria && {categoria}),plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
     } catch { if(n===2) break; }
   }
   return {id:alvo,chave:x.p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};

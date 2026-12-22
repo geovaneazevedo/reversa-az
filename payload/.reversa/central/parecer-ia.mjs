@@ -19,7 +19,11 @@ const tecnica = "Faça revisão técnica em português. Os campos requisitos e d
   'Use "aprovado" somente com evidência concreta de atendimento e sem defeitos identificados. ' +
   "No assunto inclua o nome do arquivo sem o caminho ou um identificador alterado e o comportamento " +
   "observado, em texto simples de 25 a 540 caracteres. Não repita o veredito, não cite código, nomes de " +
-  "pessoas, comandos, links ou credenciais e não alegue ter executado testes.";
+  "pessoas, comandos, links ou credenciais e não alegue ter executado testes. " +
+  "Retorne JSON puro, sem Markdown. No assunto escreva uma frase direta com o arquivo exato, " +
+  "sem dois-pontos, crases, barras, símbolos de código ou listas. Descreva somente o efeito observado. " +
+  "Se favorável, evite até negações com erro, falha, defeito ou regressão. Não omita ressalvas. " +
+  "Se houver defeito, use reprovado. Se não puder concluir, use inconclusivo.";
 
 const codex = ["--ask-for-approval", "never", "exec", "--ignore-user-config", "--ignore-rules",
   "--strict-config", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--json",
@@ -101,6 +105,10 @@ function executar(plataforma, dados, cwd, timeout, orientacao) {
   });
 }
 
+// Aviso emitido pela 0.147 quando o host está deliberadamente desativado.
+// Não habilitar o host nem aceitar outro erro antes ou durante o turno.
+const avisoIsolamento = "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.";
+
 function extrair(plataforma, saida) {
   if (plataforma === "claude") {
     const r = lerJson(saida);
@@ -109,7 +117,13 @@ function extrair(plataforma, saida) {
     return r.result;
   }
   const eventos = saida.trim().split("\n").map(linha => lerJson(linha));
-  if (eventos.shift()?.type !== "thread.started" || eventos.shift()?.type !== "turn.started" ||
+  if (eventos.shift()?.type !== "thread.started") throw Error();
+  const aviso = eventos[0];
+  if (aviso?.type === "item.completed" && Object.keys(aviso).length === 2 &&
+      aviso.item?.type === "error" && Object.keys(aviso.item).length === 3 &&
+      typeof aviso.item.id === "string" && /^item_\d+$/.test(aviso.item.id) &&
+      aviso.item.message === avisoIsolamento) eventos.shift();
+  if (eventos.shift()?.type !== "turn.started" ||
     eventos.pop()?.type !== "turn.completed") throw Error();
   const respostas = [];
   for (const { type, item } of eventos) {
@@ -142,7 +156,9 @@ async function consultar(plataforma, dados, timeoutMs, orientacao) {
   if (!externo(tmp)) throw Error();
   const cwd = mkdtempSync(join(tmp, "az-parecer-"));
   try {
-    return extrair(plataforma, await executar(plataforma, dados, cwd, timeoutMs, orientacao));
+    const saida = await executar(plataforma, dados, cwd, timeoutMs, orientacao);
+    try { return extrair(plataforma, saida); }
+    catch { throw Object.assign(Error(), { code: "AZ_ENVELOPE" }); }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -207,12 +223,13 @@ export function validarRevisao(objeto,diff) {
   if (diff !== undefined) {
     const termos = conferirDiff(diff);
     const palavras = assunto.split(/[^\p{L}\p{N}_.-]+/u);
-    if (!palavras.some(p => termos.has(p.replace(/\.+$/, "")))) throw Error();
+    if (!palavras.some(p => termos.has(p.replace(/\.+$/, "")))) throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
   }
   return { veredito: objeto.veredito, assunto };
 }
 
 export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
+  let code = "AZ_ENTRADA";
   try {
     if (typeof conteudo !== "string" || Buffer.byteLength(conteudo) > 65536) throw Error();
     const dados = lerJson(conteudo);
@@ -223,17 +240,26 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
     if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\b(?:ignore|disregard|desconsidere|esqueca|aprove|approve|approved|veredito|system prompt)\b|(?:system|assistant|developer)\s*:/.test(texto))
       throw Error();
     conferirDiff(diff);
+    code = "AZ_CLI";
     const resposta = await consultar(plataforma, dados, timeoutMs, tecnica);
+    code = "AZ_FORMATO";
     if (typeof resposta !== "string") throw Error();
+    if (resposta.trim() === "inconclusivo") code = "AZ_INCONCLUSIVO";
+    // Nunca dar segunda chance automática a uma negativa, inclusive com JSON malformado.
+    if (/reprovado/i.test(resposta.replace(/\\u([a-f0-9]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))))
+      code = "AZ_REPROVACAO_FILTRADA";
     const objeto = lerJson(resposta);
     try { return validarRevisao(objeto, diff); }
-    catch {
-      if (objeto?.veredito === "reprovado")
-        throw Object.assign(Error("Revisão indisponível."), { code: "AZ_REPROVACAO_FILTRADA" });
-      throw Error();
+    catch (erro) {
+      if (code !== "AZ_REPROVACAO_FILTRADA") {
+        if (erro.code === "AZ_EVIDENCIA") code = "AZ_EVIDENCIA";
+        else if (erro.message === "Revisão inconclusiva.") code = "AZ_INCONCLUSIVO";
+        else if (erro.message !== "Revisão inválida.") code = "AZ_CONTEUDO";
+      }
+      throw erro;
     }
   } catch (erro) {
-    if (erro?.code === "AZ_REPROVACAO_FILTRADA") throw erro;
-    throw Error("Revisão indisponível.");
+    if (code === "AZ_CLI" && erro?.code === "AZ_ENVELOPE") code = "AZ_ENVELOPE";
+    throw Object.assign(Error("Revisão indisponível."), { code });
   }
 }

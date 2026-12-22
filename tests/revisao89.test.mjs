@@ -338,3 +338,21 @@ test('outro cliente usa a segunda CLI disponível para a alternativa',async t=>{
   assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude'])
   f.conferir()
 })
+
+test('guarda somente a categoria fechada por tentativa sem emitir o erro ou repetir a rota',async t=>{
+  const f=await fixture(t)
+  await f.publicar()
+  for(const [code,categoria] of [['AZ_ENVELOPE','AZ_ENVELOPE'],['mensagem privada','AZ_CLI']]){
+    const r=await f.run({modelo:async ({plataforma})=>{
+      f.chamadas.push({plataforma})
+      throw Object.assign(Error('mensagem privada'),{code})
+    }})
+    assert.equal(r.estado,'bloqueada')
+    assert.equal(r.categoria,categoria)
+    const s=await f.run({modo:'status'})
+    assert.equal(s.avisos[0].categoria,categoria)
+    assert.ok(!JSON.stringify([s,r]).includes('privada'))
+  }
+  await f.run()
+  assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude','codex'])
+})

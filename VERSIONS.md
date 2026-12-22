@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.9.4
+
+Leitura de pareceres técnicos com aviso estrito de isolamento, formato alinhado ao validador e diagnóstico sanitizado por tentativa. Atualize o monitor externo junto com o perfil.
+
 ## v8.9.3
 
 O filtro para revisão técnica compara índices com os objetos do Git e distingue estruturas de código de contatos. O envio conserva a comparação integral. O limite e a autorização exata continuam obrigatórios. Atualize o monitor externo junto com o perfil.

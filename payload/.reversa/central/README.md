@@ -97,13 +97,43 @@ git ls-remote --exit-code --refs origin refs/heads/codex/reversa-central
 3. Se o último comando devolver um SHA, confirme a origem privada e leia a caixa da plataforma. Código 2 indica ausência dessa referência. Outros erros exigem conferir acesso e rede. Se a Central era esperada, esclareça a divergência antes de prosseguir. Não use `init-central` para retomar.
 4. Inicie a nova conversa com identidade própria. Peça “Leia a Central e localize a titular, a reserva e o último checkpoint. Não repita uma ação interrompida. Se houver saída confirmada e autorização vigente, assuma e prossiga.” A fila não transfere alterações locais não publicadas. Confira a disponibilidade da branch, do candidato e dos arquivos citados antes de assumir.
 
+## Modelos de revisão técnica 8.10
+
+Cada monitor guarda as preferências do projeto nesta máquina, na mesma adesão local das autorizações. Para ler, use o primeiro comando. Para escolher as duas rotas, use o segundo. Para voltar ao padrão de uma CLI, use o terceiro. Os identificadores são exemplos. Confira a disponibilidade na sua conta antes de escolher.
+
+```sh
+node .reversa/central/monitor.mjs --repo dono/projeto --modo modelos
+node .reversa/central/monitor.mjs --repo dono/projeto --modo modelos --codex gpt-6.3-astra --claude claude-opus-5-6
+node .reversa/central/monitor.mjs --repo dono/projeto --modo modelos --claude padrao
+```
+
+O modo `modelos` requer adesão local. Não chama IA, não liga a revisão técnica e não altera orçamento, pausa ou aceites existentes. Projetos novos conservam a escolha padrão da CLI até configurar um ID. Aceite apenas IDs versionados reconhecidos pela ferramenta correspondente. A validação de formato não consulta o provedor.
+
+### Escolha para um único pedido
+
+Antes de autorizar, confira em `--modo status` o destino, o par de modelos, o pedido e o hash do material. Para mudar apenas esta revisão, acrescente uma ou ambas as opções de modelo ao comando de autorização. O comando abaixo dispara uma revisão e exige autorização prévia para o material e ambas as rotas. Substitua os campos de exemplo antes de executar.
+
+```sh
+node .reversa/central/monitor.mjs --repo dono/projeto --modo autorizar --id tarefa --chave chave --pedido hash-do-pedido --digest hash-do-pacote --claude claude-sonnet-4-6
+```
+
+A escolha específica prevalece sobre o padrão do projeto. O aceite fixa as duas escolhas, inclusive para retomada e alternativa independente. Um aceite antigo sem escolhas conserva os padrões das CLIs. A plataforma de origem continua separada do revisor e a via alternativa continua sujeita às regras de indisponibilidade. Opiniões sobre prévias não mudam.
+
+### Conferir a execução
+
+O registro de tentativa da Central em `.reversa/monitor/` indica a plataforma e o `modeloSolicitado`. No arquivo final `.fim.json`, `modeloConfirmado` indica apenas o ID que a CLI informou nos metadados da execução. Um pedido com valor nulo usa o padrão da CLI. Uma confirmação nula significa **não confirmado**. Nunca deduza o modelo pelo texto do parecer, pela janela aberta ou pelas preferências pessoais. Um único ID válido em `modelUsage` no Claude ou o campo `model` do evento final `turn.completed` no Codex pode fornecer essa prova. A presença desses campos depende da versão da CLI.
+
+Quando a CLI confirma outro modelo, a aprovação fica bloqueada para conferência com a categoria `AZ_MODELO`. Uma reprovação permanece negativa. Não redispare por divergência. Sem metadados conclusivos, o parecer segue as verificações normais e o ID fica sem confirmação. Não há mudança na regra de aceite final pela coordenação.
+
+Atualize as cópias externas do monitor antes de usar a seleção. Monitores antigos não conhecem essas preferências. Reconfira a configuração em cada máquina. Nunca publique a adesão local, a saída bruta ou as credenciais.
+
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.9.7 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI agora. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.10.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI agora. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
-O monitor 8.9.7 aceita apenas o aviso exato de host de código desativado antes do turno. Para bloqueios técnicos novos, consulte categoria no status ou no registro final da tentativa. AZ_ENTRADA indica o pacote, AZ_CLI a execução, AZ_ENVELOPE os eventos, AZ_FORMATO o JSON, AZ_CONTEUDO o filtro, AZ_EVIDENCIA a relação com a mudança e AZ_INCONCLUSIVO a falta de conclusão. Nunca registre a saída bruta. Uma negativa filtrada exige conciliação mesmo se a resposta chegar como objeto em vez de texto. AZ_LIMPEZA exige conferência local do diretório temporário, sem nova chamada automática. Não reabra tentativas antigas. Após duas falhas confirmadas sem resposta, somente a titular pode encerrar a reserva pendente com prova e solicitar nova revisão por outra chave com consentimento exato.
+O monitor 8.10.0 aceita apenas o aviso exato de host de código desativado antes do turno. Para bloqueios técnicos novos, consulte categoria no status ou no registro final da tentativa. AZ_ENTRADA indica o pacote, AZ_CLI a execução, AZ_ENVELOPE os eventos, AZ_FORMATO o JSON, AZ_CONTEUDO o filtro, AZ_EVIDENCIA a relação com a mudança e AZ_INCONCLUSIVO a falta de conclusão. Nunca registre a saída bruta. Uma negativa filtrada exige conciliação mesmo se a resposta chegar como objeto em vez de texto. AZ_LIMPEZA exige conferência local do diretório temporário, sem nova chamada automática. Não reabra tentativas antigas. Após duas falhas confirmadas sem resposta, somente a titular pode encerrar a reserva pendente com prova e solicitar nova revisão por outra chave com consentimento exato.
 
 Para novas tentativas, consulte o status na mesma máquina. O monitor grava somente AZ_REPROVACAO_FILTRADA ou AZ_LIMPEZA em az-monitor/<nonce>.conciliacao no diretório Git comum. O resultado imediato informa registrado=false se a gravação falhar. Um marcador inválido mantém a conciliação sem exibir o conteúdo. A categoria é diagnóstico local, nunca parecer ou autorização. Código de saída zero e uma reserva sem resposta não provam o veredito. Preserve a reserva e encaminhe a ausência de prova à titular. Não reenvie automaticamente.
 

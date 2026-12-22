@@ -9,11 +9,11 @@ import { parseArgs } from "node:util";
 import { check, versao } from "./check.mjs";
 import { restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
 import { conflito, registrar, validarArtefato } from "./colaboracao.mjs";
-import { autenticado, parecer, revisao, validarRevisao } from "./parecer-ia.mjs";
+import { autenticado, parecer, revisao, validarRevisao, modeloValido } from "./parecer-ia.mjs";
 
 const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
-const categorias = new Set(["AZ_ENTRADA","AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO"]);
+const categorias = new Set(["AZ_ENTRADA","AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO","AZ_MODELO"]);
 const motivosLocais = new Set(["AZ_REPROVACAO_FILTRADA","AZ_LIMPEZA"]);
 // A reserva aberta continua sendo a trava. O marcador local só informa a causa.
 function conciliacao(pasta, nonce) {
@@ -396,11 +396,24 @@ function alertas(fila,agora) {
   return lista;
 }
 
-export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite}) {
+function selecionarModelos(padrao, escolhas = {}) {
+  const modelos = {};
+  for (const cli of ["codex", "claude"]) {
+    const valor = escolhas[cli] === undefined ? padrao?.[cli] : escolhas[cli];
+    if (valor === undefined || valor === "padrao") continue;
+    demandar(modeloValido(cli, valor));
+    modelos[cli] = valor;
+  }
+  return modelos;
+}
+
+export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite,codex,claude}) {
+  const escolheu = codex !== undefined || claude !== undefined;
+  demandar(!escolheu || modo==="modelos" || modo==="autorizar");
   demandar(/^[\w-]+\/[\w.-]+$/.test(repo) && !/^geovaneazevedo\/reversa-(az|pro)$/i.test(repo) &&
-    ["ativar","configurar","autorizar","consultar","status","pausar","retomar"].includes(modo));
+    ["ativar","configurar","modelos","autorizar","consultar","status","pausar","retomar"].includes(modo));
   demandar(local ? typeof modelo==="function" : !modelo && agora===undefined && disponivel===undefined);
-  const g=origem(cwd,repo,local,["pausar","retomar"].includes(modo));
+  const g=origem(cwd,repo,local,["pausar","retomar","modelos"].includes(modo));
   const pausa=join(g.pasta,"pausa");
   const pausado=()=>existsSync(pausa);
   const arquivo=join(g.pasta,"adesao.json");
@@ -422,6 +435,12 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {pausa:pausado()};
   }
   if (modo!=="ativar") demandar(cfg?.repo===repo && candidato(cfg.base));
+  const modelos=selecionarModelos(cfg?.modelos,{codex,claude});
+  if (modo==="modelos") {
+    demandar(novoLimite===undefined && ![id,chave,pedido,digest].some(v=>v!==undefined));
+    if (escolheu) salvar({...cfg,modelos});
+    return {modelos};
+  }
   if (pausado() && modo==="consultar") return {pausa:true,continuidade:[]};
   let fila=ler(g,cfg?.base);
   const lista=pedidos(fila);
@@ -461,10 +480,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const x=novos.find(x=>x.id===id && x.p.chave===chave);
     demandar(!pausado() && x?.pronto && !x.interna && x.pedido===pedido &&
       !fila.reservas.has(x.key) && !fila.reservas.has(alternativa(x.key)) && x.digest===digest && digest);
+    demandar(!escolheu || x.p.tecnico);
     if(!x.p.tecnico) material(g,x.p);
     const velho=cfg.aceites[x.key];
     demandar(!velho || velho.fim<=hora() || velho.pedido!==pedido);
-    cfg.aceites[x.key]={pedido,fim:hora()+86400000,...(x.p.tecnico && {digest})};
+    cfg.aceites[x.key]={pedido,fim:hora()+86400000,...(x.p.tecnico && {digest,modelos})};
     salvar(cfg);
     if (!x.p.tecnico) return {id,chave,autorizada:true};
     // A autorização técnica é também o disparo. A agenda só recupera pendências.
@@ -487,21 +507,21 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const idle=hora()-Math.max(x.atividade,r?.inicio??0);
     const prazo=p.tecnico ? (idle>=900000?15:idle>=600000?10:idle>=300000?5:0) : undefined;
     if (p.tecnico && !interna && !salvo && !pendente && (!r || r.pedido===x.pedido)) {
-      if(r?.estado==="bloqueada") x.trocar="falha";
+      if(r?.estado==="bloqueada" && r.categoria!=="AZ_MODELO") x.trocar="falha";
       else if(prazo===15 && !r) x.trocar="sem-progresso";
     }
     const estado=!pronto ? "manual" : !a ? "aguarda-aceite"
       : a.fim<=hora() || a.pedido!==x.pedido || (p.tecnico && a.digest!==x.digest) ? "rever"
-      : pendente ? "reconciliar" : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
+      : pendente || r?.categoria==="AZ_MODELO" ? "reconciliar" : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
         r.estado==="iniciada" && hora()-r.inicio>300000 ? "reconciliar" : r.estado)
       : interna || fila.reservas.has(alternativa(key)) ? "reconciliar"
       : !cabe(limite,usadas) ? "limite" : "pronta";
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
-      ...(p.tecnico && {prazo,alternativa:x.trocar}),
+      ...(p.tecnico && {prazo,alternativa:x.trocar,modelos:a?selecionarModelos(a.modelos):modelos}),
       ...pendente,
       ...(!pendente && p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria})};
   });
-  const status={base:fila.pai,pausa:pausado() || fila.pausa,limite,usadas,avisos,continuidade:alertas(fila,hora())};
+  const status={base:fila.pai,pausa:pausado() || fila.pausa,limite,usadas,avisos,modelos,continuidade:alertas(fila,hora())};
   if (modo==="status" || status.pausa) return status;
   const logins=new Map();
   function login(plat) {
@@ -524,7 +544,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   const retomada=avisos[idx].estado==="devolver";
   const rota=trocar||x.interna?alternativa(key):key;
   const plataforma=trocar?outraCLI(x.p):cliente(x.p);
-  const reserva=retomada ? fila.reservas.get(rota) : {codigo:rota,nonce:randomUUID(),estado:"iniciada",inicio,pedido:x.pedido,plataforma};
+  // Um aceite antigo sem escolha continua usando os padrões das CLIs.
+  const autorizados=selecionarModelos(cfg.aceites[key].modelos);
+  const modeloSolicitado=x.p.tecnico ? autorizados[plataforma] : undefined;
+  const reserva=retomada ? fila.reservas.get(rota) : {codigo:rota,nonce:randomUUID(),estado:"iniciada",inicio,pedido:x.pedido,plataforma,
+    ...(x.p.tecnico && {modeloSolicitado:modeloSolicitado??null})};
   const conteudo=x.p.tecnico?x.conteudo:material(g,x.p);
   function vigente() {
     const c=lerLocal(), a=c.aceites[key];
@@ -532,7 +556,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     if(c.repo!==repo || pausado() || a?.pedido!==reserva.pedido || a.fim<=hora() ||
       !atual || identidade(atual.origem??atual.p)!==a.pedido ||
       JSON.stringify(fila.reservas.get(rota))!==JSON.stringify(reserva)) return;
-    if(x.p.tecnico && (a.digest!==x.digest || versao(pacote(g,atual.s,atual.p))!==a.digest)) return;
+    if(x.p.tecnico && ((reserva.modeloSolicitado??undefined)!==modeloSolicitado ||
+      JSON.stringify(selecionarModelos(a.modelos))!==JSON.stringify(autorizados) || a.digest!==x.digest || versao(pacote(g,atual.s,atual.p))!==a.digest)) return;
     return atual.p;
   }
   if(!retomada) {
@@ -545,11 +570,13 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   }
   const destino=join(g.pasta,reserva.nonce+".retorno");
   const validar=r=>x.p.tecnico?validarRevisao(r,lerJson(conteudo).diff):validarTexto(r);
-  let resposta, categoria;
+  let resposta, categoria, modeloConfirmado=null;
+  const informarModelo=valor=>{ demandar(modeloValido(plataforma,valor)); modeloConfirmado=valor; };
   if(retomada) {
     demandar(vigente());
     const salvo=lerJson(readFileSync(destino));
     demandar(salvo.codigo===rota && salvo.pedido===reserva.pedido && salvo.nonce===reserva.nonce);
+    if(x.p.tecnico && salvo.modeloConfirmado!=null) informarModelo(salvo.modeloConfirmado);
     resposta=validar(salvo.resposta);
     demandar(x.p.tecnico || resposta.length<=540);
   } else {
@@ -557,7 +584,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const chamar=modelo??(x.p.tecnico?revisao:parecer);
     let bruto;
     try {
-      bruto=await chamar({plataforma,conteudo,timeoutMs:120000});
+      bruto=await chamar({plataforma,conteudo,timeoutMs:120000,...(x.p.tecnico && {modeloSolicitado,informarModelo})});
       resposta=validar(bruto);
       demandar(x.p.tecnico || resposta.length<=540);
     } catch (erro) {
@@ -574,12 +601,17 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       if(x.p.tecnico) categoria=categorias.has(erro?.code)?erro.code:"AZ_CLI";
       resposta=undefined;
     }
-    if (resposta) {
-      try {
-        writeFileSync(destino,JSON.stringify({codigo:rota,pedido:reserva.pedido,nonce:reserva.nonce,resposta}),{flag:"wx",mode:0o600,flush:true});
-      } catch {
-        // Entregue a resposta em memória. Sem prova de publicação, concilie sem redisparar.
-      }
+  }
+  const dadosModelo=x.p.tecnico ? {modeloSolicitado:modeloSolicitado??null,modeloConfirmado} : {};
+  if (modeloSolicitado && modeloConfirmado && modeloConfirmado!==modeloSolicitado && resposta?.veredito!=="reprovado") {
+    categoria="AZ_MODELO";
+    resposta=undefined;
+  }
+  if (!retomada && resposta) {
+    try {
+      writeFileSync(destino,JSON.stringify({codigo:rota,pedido:reserva.pedido,nonce:reserva.nonce,resposta,...dadosModelo}),{flag:"wx",mode:0o600,flush:true});
+    } catch {
+      // Entregue a resposta em memória. Sem prova de publicação, concilie sem redisparar.
     }
   }
   // Uma disputa de escrita só repete a entrega, nunca a inferência.
@@ -591,13 +623,13 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     if(resposta) entregar(fila,item,p,resposta,reserva);
     const estado=resposta?"entregue":"bloqueada";
     try {
-      fila=publicar(g,fila,{...reserva,estado,...(categoria && {categoria})},resposta?item.tarefa:null);
+      fila=publicar(g,fila,{...reserva,...dadosModelo,estado,...(categoria && {categoria})},resposta?item.tarefa:null);
       demandar(fila.reservas.get(rota)?.estado===estado);
       if(resposta) {
         demandar(fila.itens.get(alvo).atual.colaboracao.pedidos.some(q=>q.chave===p.chave && q.resposta?.prova==="monitor/"+rota));
         rmSync(destino,{force:true});
       }
-      return {id:alvo,chave:p.chave,estado,...(categoria && {categoria}),plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
+      return {id:alvo,chave:p.chave,estado:categoria==="AZ_MODELO"?"reconciliar":estado,...dadosModelo,...(categoria && {categoria}),plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
     } catch { if(n===2) break; }
   }
   return {id:alvo,chave:x.p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};
@@ -605,7 +637,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
-    const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite"].map(k=>[k,{type:"string"}]))});
+    const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude"].map(k=>[k,{type:"string"}]))});
     if(values.limite!==undefined && values.limite!=="sem-teto") values.limite=Number(values.limite);
     console.log(JSON.stringify(await monitor(values)));
   } catch {

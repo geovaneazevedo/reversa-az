@@ -103,14 +103,23 @@ function falhaCLI(saida, origem) {
   return Object.assign(Error("Revisão indisponível."), { code });
 }
 
-function executar(plataforma, dados, cwd, timeout, orientacao) {
+export function modeloValido(plataforma, valor) {
+  if (typeof valor !== "string" || valor.length > 64) return false;
+  if (plataforma === "codex")
+    return /^gpt-(?:[1-9]\d?(?:\.\d{1,2})?|4o)(?:-(?:astra|sol|luna|terra|mini|nano|pro|codex(?:-mini|-max)?))?(?:-\d{4}-\d{2}-\d{2})?$/.test(valor);
+  return plataforma === "claude" && /^claude-(?:opus|sonnet|haiku)-[1-9]\d?(?:-\d{1,2})?(?:-\d{8})?$/.test(valor);
+}
+
+function executar(plataforma, dados, cwd, timeout, orientacao, modeloSolicitado) {
   const usaCodex = plataforma === "codex";
   const entrada = (usaCodex ? orientacao + "\n" : "") + JSON.stringify(dados);
   const env=ambiente();
   const op = { cwd, env, timeout, maxBuffer: 128 * 1024, killSignal: "SIGKILL", windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     let parcial = false;
-    const cli = childProcess.execFile(executavel(plataforma), usaCodex ? codex : [...claude, orientacao], op,
+    const args = usaCodex ? [...codex] : [...claude, orientacao];
+    if (modeloSolicitado !== undefined) args.splice(usaCodex ? -1 : 0, 0, "--model", modeloSolicitado);
+    const cli = childProcess.execFile(executavel(plataforma), args, op,
       (erro, saida) => erro || parcial ? reject(falhaCLI(saida,"AZ_CLI")) : resolve(saida));
     cli.stdin.on("error", () => {
       // Aguarde o callback para preservar indícios de negativa na saída parcial.
@@ -125,11 +134,15 @@ function executar(plataforma, dados, cwd, timeout, orientacao) {
 // Não habilitar o host nem aceitar outro erro antes ou durante o turno.
 const avisoIsolamento = "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.";
 
-function extrair(plataforma, saida) {
+function extrair(plataforma, saida, informarModelo) {
   if (plataforma === "claude") {
     const r = lerJson(saida);
     if (r.type !== "result" || r.subtype !== "success" || r.is_error !== false ||
       r.num_turns !== 1 || !Array.isArray(r.permission_denials) || r.permission_denials.length) throw Error();
+    if (informarModelo && typeof r.result === "string" && r.modelUsage && typeof r.modelUsage === "object") {
+      const ids = Object.keys(r.modelUsage);
+      if (ids.length === 1 && modeloValido(plataforma, ids[0])) informarModelo(ids[0]);
+    }
     return r.result;
   }
   const eventos = saida.trim().split("\n").map(linha => lerJson(linha));
@@ -139,8 +152,8 @@ function extrair(plataforma, saida) {
       aviso.item?.type === "error" && Object.keys(aviso.item).length === 3 &&
       typeof aviso.item.id === "string" && /^item_\d+$/.test(aviso.item.id) &&
       aviso.item.message === avisoIsolamento) eventos.shift();
-  if (eventos.shift()?.type !== "turn.started" ||
-    eventos.pop()?.type !== "turn.completed") throw Error();
+  const fim = eventos.pop();
+  if (eventos.shift()?.type !== "turn.started" || fim?.type !== "turn.completed") throw Error();
   const respostas = [];
   for (const { type, item } of eventos) {
     if (!["item.started", "item.completed"].includes(type) || !["reasoning", "agent_message"].includes(item.type))
@@ -148,6 +161,7 @@ function extrair(plataforma, saida) {
     if (type === "item.completed" && item.type === "agent_message") respostas.push(item.text);
   }
   if (respostas.length !== 1) throw Error();
+  if (informarModelo && typeof respostas[0] === "string" && modeloValido(plataforma, fim.model)) informarModelo(fim.model);
   return respostas[0];
 }
 
@@ -165,16 +179,16 @@ function validar(texto) {
   return s;
 }
 
-async function consultar(plataforma, dados, timeoutMs, orientacao) {
+async function consultar(plataforma, dados, timeoutMs, orientacao, modeloSolicitado, informarModelo) {
   if (!["codex", "claude"].includes(plataforma) ||
     !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) throw Error();
   const tmp = realpathSync(tmpdir());
   if (!externo(tmp)) throw Error();
   const cwd = mkdtempSync(join(tmp, "az-parecer-"));
   try {
-    const saida = await executar(plataforma, dados, cwd, timeoutMs, orientacao);
+    const saida = await executar(plataforma, dados, cwd, timeoutMs, orientacao, modeloSolicitado);
     try {
-      const texto = extrair(plataforma, saida);
+      const texto = extrair(plataforma, saida, informarModelo);
       if (typeof texto !== "string") throw Error();
       return texto;
     } catch { throw falhaCLI(saida, "AZ_ENVELOPE"); }
@@ -248,10 +262,12 @@ export function validarRevisao(objeto,diff) {
   return { veredito: objeto.veredito, assunto };
 }
 
-export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
+export async function revisao({ plataforma, conteudo, timeoutMs = 120000, modeloSolicitado, informarModelo }) {
   let code = "AZ_ENTRADA";
   try {
     if (typeof conteudo !== "string" || Buffer.byteLength(conteudo) > 65536) throw Error();
+    if (modeloSolicitado !== undefined && !modeloValido(plataforma, modeloSolicitado)) throw Error();
+    if (informarModelo !== undefined && typeof informarModelo !== "function") throw Error();
     const dados = lerJson(conteudo);
     const { requisitos, diff } = dados;
     if (Object.keys(dados).length !== 2 || typeof requisitos !== "string" || !requisitos.trim() ||
@@ -261,7 +277,7 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
       throw Error();
     conferirDiff(diff);
     code = "AZ_CLI";
-    const resposta = await consultar(plataforma, dados, timeoutMs, tecnica);
+    const resposta = await consultar(plataforma, dados, timeoutMs, tecnica, modeloSolicitado, informarModelo);
     code = "AZ_FORMATO";
     if (resposta.trim() === "inconclusivo") code = "AZ_INCONCLUSIVO";
     // Nunca dar segunda chance automática a uma negativa, inclusive com JSON malformado.

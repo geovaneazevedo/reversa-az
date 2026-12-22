@@ -369,6 +369,8 @@ for (const plataforma of ["codex","claude"]) {
   test(plataforma+" não valida envio parcial nem perde negativa depois de EPIPE",async t=>{
     const { EventEmitter }=await import("node:events");
     simular(t,plataforma,pacote);
+    // Substitua o processo simulado sem empilhar dois mocks de execFile no mesmo teste.
+    t.mock.restoreAll();
     let saida;
     t.mock.method(childProcess,"execFile",(_file,_args,_op,fim)=>{
       const stdin=new EventEmitter();
@@ -384,5 +386,69 @@ for (const plataforma of ["codex","claude"]) {
       await assert.rejects(revisao({plataforma,conteudo:pacote}),
         {code:valor===achado?"AZ_REPROVACAO_FILTRADA":"AZ_CLI"});
     }
+  });
+}
+
+test("IDs de revisão exigem versão e provedor correto", async () => {
+  const { modeloValido } = await import("../payload/.reversa/central/parecer-ia.mjs");
+  for (const id of ["gpt-6.3-astra", "gpt-6.1-sol", "gpt-6-luna", "gpt-6-terra", "gpt-5.3-codex", "gpt-5.4", "gpt-5-mini-2025-08-07"]) {
+    assert.equal(modeloValido("codex", id), true);
+    assert.equal(modeloValido("claude", id), false);
+  }
+  for (const id of ["claude-opus-5-6", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"]) {
+    assert.equal(modeloValido("claude", id), true);
+    assert.equal(modeloValido("codex", id), false);
+  }
+  for (const id of [null, undefined, 1, ["gpt-5"], "", "claude-opus", "opus", "gpt-latest", "gpt-5-latest",
+    "claude-sonnet-4-6-latest", "--model", "gpt-5-../../x", "gpt-5\n", "gpt-5 --help",
+    "gpt-5-sk-test", "gpt-5-" + "x".repeat(65), "claude-opus-５-６", "gpt-5.4;echo"]) {
+    for (const p of ["claude", "codex"]) assert.equal(modeloValido(p, id), false, String(id));
+  }
+  assert.equal(modeloValido("outra", "gpt-5"), false);
+});
+
+for (const [plataforma, pedido, usado] of [
+  ["codex", "gpt-6.3-astra", "gpt-5.3-codex"],
+  ["claude", "claude-opus-5-6", "claude-sonnet-4-6"],
+]) {
+  test(plataforma + " envia --model isolado e informa somente o modelo do envelope", async t => {
+    const cli = simular(t, plataforma, pacote);
+    const modelos = [];
+    const op = { plataforma, conteudo: pacote, informarModelo: m => modelos.push(m) };
+    const json = JSON.stringify(achado);
+    const fim = model => JSON.stringify({ type: "turn.completed", model });
+    const codexComModelo = model => codex(mensagem(json)).replace(fim(), fim(model));
+    cli.saida = plataforma === "claude" ? claude(json, { modelUsage: { [usado]: {} } }) : codexComModelo(usado);
+    assert.deepEqual(await revisao({ ...op, modeloSolicitado: pedido }), achado);
+    const { args, op: exec } = cli.chamadas[0];
+    assert.equal(exec.shell, false);
+    assert.equal(args.filter(a => a === "--model").length, 1);
+    assert.equal(args[args.indexOf("--model") + 1], pedido);
+    if (plataforma === "codex") assert.equal(args.at(-1), "-");
+    assert.deepEqual(modelos, [usado]);
+    assert.deepEqual(await revisao(op), achado);
+    assert.ok(!cli.chamadas.at(-1).args.includes("--model"));
+    assert.deepEqual(modelos, [usado, usado]);
+
+    for (const resposta of plataforma === "claude" ? [
+      claude(json, { assistant: { model: usado }, model: usado }),
+      claude(json, { modelUsage: { [pedido]: {}, [usado]: {} } }),
+      claude(json, { modelUsage: { "opus": {} } }),
+    ] : [
+      codex({ ...mensagem(json), model: usado }),
+      codexComModelo("--help"),
+      codexComModelo("claude-opus-5-6"),
+    ]) {
+      cli.saida = resposta;
+      assert.deepEqual(await revisao({ ...op, modeloSolicitado: pedido }), achado);
+    }
+    assert.deepEqual(modelos, [usado, usado]);
+  });
+
+  test(plataforma + " recusa modelo inválido antes de abrir a CLI", async t => {
+    const cli = simular(t, plataforma, pacote);
+    for (const modeloSolicitado of ["default", "--help", null, [], pedido + "\n"])
+      await assert.rejects(revisao({ plataforma, conteudo: pacote, modeloSolicitado }), { code: "AZ_ENTRADA" });
+    assert.equal(cli.chamadas.length, 0);
   });
 }

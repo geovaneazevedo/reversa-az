@@ -483,10 +483,10 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const {id,p,key,pronto,interna}=x;
     const r=fila.reservas.get(interna?alternativa(key):key), a=cfg.aceites[key];
     const salvo=r && existsSync(join(g.pasta,r.nonce+".retorno"));
-    const pendente=p.tecnico && r?.estado==="iniciada" && r.pedido===x.pedido && conciliacao(g.pasta,r.nonce);
+    const pendente=p.tecnico && r && r.pedido===x.pedido && conciliacao(g.pasta,r.nonce);
     const idle=hora()-Math.max(x.atividade,r?.inicio??0);
     const prazo=p.tecnico ? (idle>=900000?15:idle>=600000?10:idle>=300000?5:0) : undefined;
-    if (p.tecnico && !interna && !salvo && (!r || r.pedido===x.pedido)) {
+    if (p.tecnico && !interna && !salvo && !pendente && (!r || r.pedido===x.pedido)) {
       if(r?.estado==="bloqueada") x.trocar="falha";
       else if(prazo===15 && !r) x.trocar="sem-progresso";
     }
@@ -499,7 +499,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
       ...(p.tecnico && {prazo,alternativa:x.trocar}),
       ...pendente,
-      ...(p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria})};
+      ...(!pendente && p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria})};
   });
   const status={base:fila.pai,pausa:pausado() || fila.pausa,limite,usadas,avisos,continuidade:alertas(fila,hora())};
   if (modo==="status" || status.pausa) return status;

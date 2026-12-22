@@ -281,6 +281,19 @@ export function conferirTitularLegada(t, op) {
     throw Error("Confira a titular anterior antes da próxima etapa");
 }
 
+// O nome da CLI identifica uma rota. Cada revisão tem sua própria tarefa, chave e candidato.
+function viaCLI(itens, refs, op) {
+  if (!somenteLeitura(op) || !text(op.pedido) || !candidato(refs.sha) ||
+      !["claude","codex"].includes(op.plataforma) || op.acesso.git !== "dispensado" ||
+      op.acesso.testes !== "dispensado" || op.auditoriaProduto !== undefined) return false;
+  if (op.executor !== "az89-"+op.plataforma && !/^az89-interno-[0-9a-f]{24}$/.test(op.executor)) return false;
+  const item = itens && [...itens.values()].find(i => i.tarefa.refs === refs);
+  const v = item?.atual.colaboracao;
+  const p = v?.pedidos.find(x => x.chave === op.pedido);
+  return !!p?.tecnico && v.pedidoTecnico === op.pedido && p.sha === refs.sha &&
+    p.autor === op.autor && p.destino?.autor === op.executor && p.destino.plataforma === op.plataforma;
+}
+
 // A consulta e a reserva aplicam os mesmos limites e conflitos.
 export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   const { abertas, exclusiva } = fila;
@@ -297,11 +310,14 @@ export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   if (op.tipo !== "reserva") return;
   const auditoria = conferirAuditoria(alvo, op);
   // A titular reserva para vários executores. Sem identidade, preserve a contagem conservadora.
-  const ocupadas = abertas.filter(r => (r.auditoriaProduto !== undefined) === auditoria &&
+  const cli = viaCLI(fila.itens, alvo.refs, op);
+  const tecnicas = new Set(abertas.filter(r => viaCLI(fila.itens, r.refs, r)));
+  const ocupadas = abertas.filter(r => !tecnicas.has(r) && (r.auditoriaProduto !== undefined) === auditoria &&
     (!text(conversa) || !text(r.autor) || identidade(r.autor) === identidade(conversa))).length;
-  if ((exclusiva && abertas.length) || ocupadas >= (auditoria ? 3 : 4)) return "Aguarde os executores ativos";
+  if ((exclusiva && abertas.length) || (!cli && ocupadas >= (auditoria ? 3 : 4))) return "Aguarde os executores ativos";
   for (const r of abertas) {
-    if (text(r.executor) && text(op.executor) && identidade(r.executor) === identidade(op.executor))
+    if (cli && r.etapa === "revisao" && r.refs.sha === alvo.refs.sha) return "Candidato já em revisão";
+    if (!(cli && tecnicas.has(r)) && text(r.executor) && text(op.executor) && identidade(r.executor) === identidade(op.executor))
       return "Aguarde o executor ativo";
     if (copia(r.refs) === copia(alvo.refs) ||
         (ramo(r.refs) === ramo(alvo.refs) && !(somenteLeitura(r) && somenteLeitura(op))))

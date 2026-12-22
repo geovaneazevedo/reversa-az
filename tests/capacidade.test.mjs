@@ -38,3 +38,32 @@ test("fila sem identidade, exclusividade e conflitos continuam protegidos", () =
     assert.match(check([...busy, r], "sexta"), /reservado/);
   }
 });
+
+test('8.11 duas conversas podem reservar a mesma CLI, sem duplicar candidato ou confundir executor humano', () => {
+  function item(id) {
+    const refs = {sha:id.repeat(40),branch:'test-'+id,worktree:'demo/'+id}
+    const titular={autor:'chat-'+id,plataforma:'codex'},destino={autor:'az89-claude',plataforma:'claude'}
+    const p={...titular,chave:'pedido-'+id,tecnico:true,destino,sha:refs.sha}
+    const colaboracao={titular,pedidoTecnico:p.chave,pedidos:[p],arquivos:[id],modulos:[]}
+    const reserva={tipo:'reserva',etapa:'revisao',pedido:p.chave,autor:titular.autor,plataforma:'claude',
+      executor:destino.autor,acesso:{leitura:true,escrita:false,git:'dispensado',testes:'dispensado'}}
+    return {tarefa:{id,refs},atual:{colaboracao},reserva}
+  }
+  const a=item('a'), b=item('b')
+  const fila={itens:new Map([['a',a],['b',b]]),abertas:[{...a.reserva,refs:a.tarefa.refs}]}
+  const tentar=(extra={})=>restricaoFila(fila,b.tarefa,{...b.reserva,...extra})
+  assert.equal(tentar(),undefined)
+  assert.ok(tentar({pedido:'incorreto'}))
+  assert.ok(tentar({acesso:{leitura:true,escrita:true}}))
+  assert.ok(tentar({plataforma:'codex'}))
+  b.tarefa.refs.sha=a.tarefa.refs.sha
+  b.atual.colaboracao.pedidos[0].sha=b.tarefa.refs.sha
+  assert.ok(tentar())
+  b.tarefa.refs.sha='b'.repeat(40)
+  b.atual.colaboracao.pedidos[0].sha=b.tarefa.refs.sha
+  b.tarefa.refs.worktree=a.tarefa.refs.worktree
+  assert.ok(tentar())
+  b.tarefa.refs.worktree='demo/b'
+  fila.abertas[0].executor='humano'
+  assert.ok(tentar({executor:'humano'}))
+})

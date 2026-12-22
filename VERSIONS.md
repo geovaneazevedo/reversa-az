@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.11.0
+
+Revisões técnicas independentes podem compartilhar a mesma CLI. O monitor distribui o lote autorizado, com até dez chamadas por plataforma por projeto. Configure de uma a dez vagas em cada máquina com `--modo paralelismo --vagas 10`. Atualize os monitores externos. Sem migração de fila, novos aceites ou alteração do orçamento diário. Consulte as [regras de concorrência](payload/.reversa/central/README.md#revisões-técnicas-em-paralelo-811).
+
 ## v8.10.1
 
 Compatibilidade com o aviso de isolamento da CLI do Codex 0.179.0. O adaptador aceita o campo adicional `severity` somente com o valor `warning` no aviso conhecido antes do turno. Os demais erros continuam bloqueados. Sem migração de fila. Atualize também os monitores externos.

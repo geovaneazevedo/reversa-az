@@ -497,3 +497,95 @@ test('modelo-810 retomada mantém a escolha e a prova original sem repetir a cha
   assert.deepEqual(f.chamadas,[])
   f.conferir()
 })
+
+test('8.11 configuração por projeto preserva orçamento e modelos',async t=>{
+  const f=await fixture(t)
+  const modo='paralelismo'
+  assert.equal((await f.run({modo})).vagas,10)
+  for(const vagas of [0,-1,1.5,11,'3',null]) await assert.rejects(f.run({modo,vagas}))
+  await assert.rejects(f.run({modo:'consultar',vagas:1}))
+  await f.run({modo:'configurar',limite:'sem-teto'})
+  await f.run({modo:'modelos',claude:'claude-opus-5-6'})
+  assert.equal((await f.run({modo,vagas:1})).vagas,1)
+  const s=await f.run({modo:'status'})
+  assert.equal(s.vagas,1)
+  assert.equal(s.limite,'sem-teto')
+  assert.equal(s.modelos.claude,'claude-opus-5-6')
+  assert.equal(f.chamadas.length,0)
+})
+
+async function varias(t, quantidade) {
+  const f=await fixture(t)
+  await f.run({modo:'configurar',limite:'sem-teto'})
+  for(let i=0;i<quantidade;i++){
+    const id='loja'+i, nome=id+'.ts'
+    const base=f.git('rev-parse','HEAD')
+    writeFileSync(join(f.cwd,nome),'export const preco = '+i+'\n')
+    f.git('add',nome)
+    f.git('commit','-qm',id)
+    const r=tarefa(base,f.git('rev-parse','HEAD'),f.agora,'codex')
+    r.id=id
+    r.refs.worktree=id
+    r.refs.branch=id
+    r.colaboracao[0].arquivos=[nome]
+    writeFileSync(join(f.cwd,'.reversa/central',id+'.json'),JSON.stringify(r))
+  }
+  f.git('add','.reversa')
+  f.git('commit','-qm','pedidos')
+  f.git('push','-q','origin','HEAD')
+  const s=await f.run({modo:'status'})
+  assert.equal(s.avisos.length,quantidade)
+  for(const {id,chave,pedido,digest} of s.avisos){
+    assert.ok(digest)
+    await f.run({modo:'autorizar',id,chave,pedido,digest,disponivel:()=>false})
+  }
+  return f
+}
+
+test('8.11 duas vagas, três solicitações e nenhuma repetição após retomada',async t=>{
+  const f=await varias(t,3)
+  await f.run({modo:'paralelismo',vagas:2})
+  let pico=0, ativas=0
+  const vistos=[]
+  const modelo=async({conteudo})=>{
+    const nome=conteudo.match(/loja\d\.ts/)[0]
+    vistos.push(nome)
+    pico=Math.max(pico,++ativas)
+    await new Promise(resolve=>setImmediate(resolve))
+    ativas--
+    return {veredito:'reprovado',assunto:'Falta conferir mais um caso de estoque em '+nome+' antes de continuar.'}
+  }
+  await f.run({modelo})
+  assert.equal(pico,2)
+  assert.deepEqual(vistos.sort(),['loja0.ts','loja1.ts','loja2.ts'])
+  await f.run({modelo})
+  assert.equal(vistos.length,3)
+  for(let i=0;i<3;i++){
+    const r=JSON.parse(f.git('--git-dir='+f.remote,'show',ref+':.reversa/central/loja'+i+'.json'))
+    assert.equal(check(r).seguinte,'revisao')
+    assert.equal(r.eventos.at(-1).veredito,'reprovado')
+    assert.equal(r.colaboracao.at(-1).sha,r.refs.sha)
+  }
+})
+
+test('8.11 reserva sem desfecho retém só uma vaga e as outras avançam', async t=>{
+  const f=await varias(t,3)
+  await f.run({modo:'paralelismo',vagas:2})
+  const {id,chave,pedido,digest}=(await f.run({modo:'status'})).avisos[0]
+  const alvo={id,chave,pedido,digest}
+  await f.run({...alvo,modelo:async()=>{throw Object.assign(Error(),{code:'AZ_REPROVACAO_FILTRADA'})}})
+  const vistos=[]
+  await f.run({modelo:async({conteudo})=>{
+    const nome=conteudo.match(/loja\d\.ts/)[0]
+    vistos.push(nome)
+    await new Promise(resolve=>setImmediate(resolve))
+    return {veredito:'aprovado',assunto:'A implementação em '+nome+' cumpre os requisitos especificados.'}
+  }})
+  assert.deepEqual(vistos.sort(),['loja1.ts','loja2.ts'])
+  const s=await f.run({modo:'status'})
+  assert.equal(s.ativas.claude,1)
+  assert.equal(s.avisos.length,1)
+  assert.equal(s.avisos[0].estado,'reconciliar')
+  assert.equal(s.avisos[0].categoria,'AZ_REPROVACAO_FILTRADA')
+  assert.equal(s.usadas,3)
+})

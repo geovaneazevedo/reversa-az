@@ -171,8 +171,11 @@ async function consultar(plataforma, dados, timeoutMs, orientacao) {
   const cwd = mkdtempSync(join(tmp, "az-parecer-"));
   try {
     const saida = await executar(plataforma, dados, cwd, timeoutMs, orientacao);
-    try { return extrair(plataforma, saida); }
-    catch { throw falhaCLI(saida,"AZ_ENVELOPE"); }
+    try {
+      const texto = extrair(plataforma, saida);
+      if (typeof texto !== "string") throw Error();
+      return texto;
+    } catch { throw falhaCLI(saida, "AZ_ENVELOPE"); }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -257,7 +260,6 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
     code = "AZ_CLI";
     const resposta = await consultar(plataforma, dados, timeoutMs, tecnica);
     code = "AZ_FORMATO";
-    if (typeof resposta !== "string") throw Error();
     if (resposta.trim() === "inconclusivo") code = "AZ_INCONCLUSIVO";
     // Nunca dar segunda chance automática a uma negativa, inclusive com JSON malformado.
     if (negativa(resposta))

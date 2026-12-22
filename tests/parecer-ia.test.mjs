@@ -263,3 +263,67 @@ test("reprovação filtrada exige conferência sem vazar a justificativa", async
   await assert.rejects(revisao({ plataforma: "claude", conteudo: pacote }),
     { code: "AZ_REPROVACAO_FILTRADA", message: "Revisão indisponível." });
 });
+
+const avisoIsolamento = { type: "item.completed", item: { id: "item_0", type: "error",
+  message: "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`." } };
+
+test("Codex 0.147 aceita só o aviso exato de isolamento antes do turno", async t => {
+  const cli = simular(t, "codex", pacote);
+  for (const resultado of [evidencia, achado]) {
+    const linhas = codex(mensagem(JSON.stringify(resultado))).split("\n");
+    linhas.splice(1, 0, JSON.stringify(avisoIsolamento));
+    cli.saida = linhas.join("\r\n");
+    assert.deepEqual(await revisao({ plataforma: "codex", conteudo: pacote }), resultado);
+  }
+});
+
+test("não ignora outros erros, aviso alterado, repetido, com extras ou dentro do turno", async t => {
+  const cli = simular(t, "codex", pacote);
+  const linha = JSON.stringify(avisoIsolamento);
+  for (const [pos, avisos] of [[1,[linha,linha]], [2,[linha]], [1,[linha.replace("disabled","enabled")]],
+    [1,[linha.replace("item_0","cmd")]], [1,[linha.replace('"id":','"extra":1,"id":')]],
+    [1,[linha.replace('"item":','"tool":1,"item":')]]]) {
+    const linhas = codex(mensagem(JSON.stringify(evidencia))).split("\n");
+    linhas.splice(pos, 0, ...avisos);
+    cli.saida = linhas.join("\n");
+    await assert.rejects(revisao({ plataforma:"codex", conteudo:pacote }), {code:"AZ_ENVELOPE"});
+  }
+});
+
+test("Claude 2.1 envia contrato explícito para o assunto e conserva a validação", async t => {
+  const cli = simular(t, "claude", pacote);
+  cli.saida = claude(JSON.stringify(evidencia), { duration_ms: 42, stop_reason: "end_turn", session_id:"ficticia" });
+  assert.deepEqual(await revisao({ plataforma:"claude", conteudo:pacote }), evidencia);
+  const guia = cli.chamadas[0].args.at(-1);
+  assert.match(guia, /erro, falha, defeito ou regressão/);
+  assert.match(guia, /sem dois-pontos/);
+});
+
+test("classifica sem revelar resposta, aceita só evidência real e preserva negativa", async t => {
+  const cli = simular(t, "claude", pacote);
+  for (const [result,code] of [
+    ["inconclusivo","AZ_INCONCLUSIVO"], ["conteúdo reservado", "AZ_FORMATO"],
+    [JSON.stringify({...evidencia, assunto:"Em frete.js, a guarda evita regressão no total."}), "AZ_INCONCLUSIVO"],
+    [JSON.stringify({...evidencia, assunto:"Em frete.js: o envio contém conteúdo reservado."}), "AZ_CONTEUDO"],
+    [JSON.stringify({...evidencia, assunto:"Em outro.js, o limite contém conteúdo reservado."}), "AZ_EVIDENCIA"],
+    [JSON.stringify({...achado, assunto:"Em frete.js: o conteúdo reservado altera o valor."}), "AZ_REPROVACAO_FILTRADA"],
+    ["\u0060\u0060\u0060json\n"+JSON.stringify(achado)+"\n\u0060\u0060\u0060","AZ_REPROVACAO_FILTRADA"],
+    ['{"veredito":"reprovado",'+JSON.stringify(evidencia).slice(1),"AZ_REPROVACAO_FILTRADA"]]) {
+    cli.saida=claude(result);
+    await assert.rejects(revisao({ plataforma:"claude", conteudo:pacote }), e=>
+      e.code===code && e.message==="Revisão indisponível." && !JSON.stringify(e).includes("reservado"));
+  }
+});
+
+for (const plataforma of ["claude","codex"]) {
+  test(plataforma+" conserva negativa em envelope inválido sem aceitar o resultado", async t => {
+    const cli=simular(t,plataforma,pacote);
+    const negativa=JSON.stringify(achado);
+    for(const s of [negativa,negativa.replace("reprovado","repro\\u0076ado")]){
+      cli.saida=plataforma==="claude"?claude(s,{num_turns:2}):codex(mensagem("progresso"),mensagem(s));
+      await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA"});
+    }
+    cli.script='console.log('+JSON.stringify(cli.saida)+');process.exitCode=1';
+    await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA"});
+  });
+}

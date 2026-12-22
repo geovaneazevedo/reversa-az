@@ -314,3 +314,16 @@ test("classifica sem revelar resposta, aceita só evidência real e preserva neg
       e.code===code && e.message==="Revisão indisponível." && !JSON.stringify(e).includes("reservado"));
   }
 });
+
+for (const plataforma of ["claude","codex"]) {
+  test(plataforma+" conserva negativa em envelope inválido sem aceitar o resultado", async t => {
+    const cli=simular(t,plataforma,pacote);
+    const negativa=JSON.stringify(achado);
+    for(const s of [negativa,negativa.replace("reprovado","repro\\u0076ado")]){
+      cli.saida=plataforma==="claude"?claude(s,{num_turns:2}):codex(mensagem("progresso"),mensagem(s));
+      await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA"});
+    }
+    cli.script='console.log('+JSON.stringify(cli.saida)+');process.exitCode=1';
+    await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA"});
+  });
+}

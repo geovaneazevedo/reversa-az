@@ -89,6 +89,20 @@ export function autenticado(plataforma) {
   } catch { return false; }
 }
 
+// Um indício em material inválido só impede o reenvio. Nunca valida um parecer.
+// A CLI pode escapar o JSON interno uma segunda vez no envelope.
+function negativa(texto) {
+  if (typeof texto !== "string") return false;
+  for (let i=0; i<2; i++)
+    texto = texto.replace(/\\(?:u([a-f0-9]{4})|\\)/gi, (_, h) => h ? String.fromCharCode(parseInt(h, 16)) : "\\");
+  return /reprovado/i.test(texto);
+}
+
+function falhaCLI(saida, origem) {
+  const code = negativa(saida) ? "AZ_REPROVACAO_FILTRADA" : origem;
+  return Object.assign(Error("Revisão indisponível."), { code });
+}
+
 function executar(plataforma, dados, cwd, timeout, orientacao) {
   const usaCodex = plataforma === "codex";
   const entrada = (usaCodex ? orientacao + "\n" : "") + JSON.stringify(dados);
@@ -96,7 +110,7 @@ function executar(plataforma, dados, cwd, timeout, orientacao) {
   const op = { cwd, env, timeout, maxBuffer: 128 * 1024, killSignal: "SIGKILL", windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     const cli = childProcess.execFile(executavel(plataforma), usaCodex ? codex : [...claude, orientacao], op,
-      (erro, saida) => erro ? reject(erro) : resolve(saida));
+      (erro, saida) => erro ? reject(falhaCLI(saida,"AZ_CLI")) : resolve(saida));
     cli.stdin.on("error", erro => {
       cli.kill("SIGKILL");
       reject(erro);
@@ -158,7 +172,7 @@ async function consultar(plataforma, dados, timeoutMs, orientacao) {
   try {
     const saida = await executar(plataforma, dados, cwd, timeoutMs, orientacao);
     try { return extrair(plataforma, saida); }
-    catch { throw Object.assign(Error(), { code: "AZ_ENVELOPE" }); }
+    catch { throw falhaCLI(saida,"AZ_ENVELOPE"); }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -246,7 +260,7 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
     if (typeof resposta !== "string") throw Error();
     if (resposta.trim() === "inconclusivo") code = "AZ_INCONCLUSIVO";
     // Nunca dar segunda chance automática a uma negativa, inclusive com JSON malformado.
-    if (/reprovado/i.test(resposta.replace(/\\u([a-f0-9]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))))
+    if (negativa(resposta))
       code = "AZ_REPROVACAO_FILTRADA";
     const objeto = lerJson(resposta);
     try { return validarRevisao(objeto, diff); }
@@ -259,7 +273,7 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
       throw erro;
     }
   } catch (erro) {
-    if (code === "AZ_CLI" && erro?.code === "AZ_ENVELOPE") code = "AZ_ENVELOPE";
+    if (code === "AZ_CLI" && ["AZ_ENVELOPE", "AZ_REPROVACAO_FILTRADA"].includes(erro?.code)) code = erro.code;
     throw Object.assign(Error("Revisão indisponível."), { code });
   }
 }

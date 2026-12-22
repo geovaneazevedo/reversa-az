@@ -338,3 +338,51 @@ for(const plataforma of ["codex","claude"]) {
     }
   });
 }
+
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+
+for (const plataforma of ["codex","claude"]) {
+  test(plataforma+" falha de limpeza não permite trocar de revisor",async t=>{
+    const cli=simular(t,plataforma,pacote);
+    const remover=fs.rmSync;
+    const mock=t.mock.method(fs,"rmSync",(dir,op)=>{
+      remover(dir,op);
+      throw Object.assign(Error("detalhe privado"),{code:"EBUSY"});
+    });
+    syncBuiltinESMExports();
+    try {
+      for(const valor of [JSON.stringify(achado),achado,JSON.stringify(evidencia)]){
+        cli.saida=plataforma==="claude"?claude(valor):codex(mensagem(valor));
+        await assert.rejects(revisao({plataforma,conteudo:pacote}),{
+          code:"AZ_LIMPEZA",message:"Revisão indisponível."
+        });
+      }
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+}
+
+for (const plataforma of ["codex","claude"]) {
+  test(plataforma+" não valida envio parcial nem perde negativa depois de EPIPE",async t=>{
+    const { EventEmitter }=await import("node:events");
+    simular(t,plataforma,pacote);
+    let saida;
+    t.mock.method(childProcess,"execFile",(_file,_args,_op,fim)=>{
+      const stdin=new EventEmitter();
+      stdin.end=()=>{
+        stdin.emit("error",Object.assign(Error("detalhe privado"),{code:"EPIPE"}));
+        queueMicrotask(()=>fim(null,saida));
+      };
+      return {stdin,kill(){}};
+    });
+    for(const valor of [achado,evidencia]){
+      const txt=JSON.stringify(valor);
+      saida=plataforma==="codex"?codex(mensagem(txt)):claude(txt);
+      await assert.rejects(revisao({plataforma,conteudo:pacote}),
+        {code:valor===achado?"AZ_REPROVACAO_FILTRADA":"AZ_CLI"});
+    }
+  });
+}

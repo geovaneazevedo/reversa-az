@@ -109,11 +109,13 @@ function executar(plataforma, dados, cwd, timeout, orientacao) {
   const env=ambiente();
   const op = { cwd, env, timeout, maxBuffer: 128 * 1024, killSignal: "SIGKILL", windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
+    let parcial = false;
     const cli = childProcess.execFile(executavel(plataforma), usaCodex ? codex : [...claude, orientacao], op,
-      (erro, saida) => erro ? reject(falhaCLI(saida,"AZ_CLI")) : resolve(saida));
-    cli.stdin.on("error", erro => {
+      (erro, saida) => erro || parcial ? reject(falhaCLI(saida,"AZ_CLI")) : resolve(saida));
+    cli.stdin.on("error", () => {
+      // Aguarde o callback para preservar indícios de negativa na saída parcial.
+      parcial = true;
       cli.kill("SIGKILL");
-      reject(erro);
     });
     cli.stdin.end(entrada);
   });
@@ -177,7 +179,8 @@ async function consultar(plataforma, dados, timeoutMs, orientacao) {
       return texto;
     } catch { throw falhaCLI(saida, "AZ_ENVELOPE"); }
   } finally {
-    rmSync(cwd, { recursive: true, force: true });
+    try { rmSync(cwd, { recursive: true, force: true, maxRetries: 2 }); }
+    catch { throw Object.assign(Error(), { code: "AZ_LIMPEZA" }); }
   }
 }
 
@@ -275,7 +278,7 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000 }) {
       throw erro;
     }
   } catch (erro) {
-    if (code === "AZ_CLI" && ["AZ_ENVELOPE", "AZ_REPROVACAO_FILTRADA"].includes(erro?.code)) code = erro.code;
+    if (code === "AZ_CLI" && ["AZ_ENVELOPE", "AZ_REPROVACAO_FILTRADA", "AZ_LIMPEZA"].includes(erro?.code)) code = erro.code;
     throw Object.assign(Error("Revisão indisponível."), { code });
   }
 }

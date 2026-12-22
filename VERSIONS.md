@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.9.6
+
+Preserva indícios de negativa se a entrada for interrompida e exige conciliação em caso de falha de limpeza. Atualize o monitor externo.
+
 ## v8.9.5
 
 Recusa respostas de tipo inválido ainda no envelope e preserva indícios de reprovação para conciliação. Atualize o monitor externo.

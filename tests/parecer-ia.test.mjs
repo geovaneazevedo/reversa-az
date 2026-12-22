@@ -277,6 +277,31 @@ test("Codex 0.147 aceita só o aviso exato de isolamento antes do turno", async 
   }
 });
 
+const aviso179 = { ...avisoIsolamento, item: { ...avisoIsolamento.item, severity: "warning" } };
+
+test("Codex 0.179 aceita só o aviso exato de isolamento antes do turno", async t => {
+  const cli = simular(t, "codex", pacote);
+  for (const resultado of [evidencia, achado]) {
+    const linhas = codex(mensagem(JSON.stringify(resultado))).split("\n");
+    linhas.splice(1, 0, JSON.stringify(aviso179));
+    cli.saida = linhas.join("\r\n");
+    assert.deepEqual(await revisao({ plataforma: "codex", conteudo: pacote }), resultado);
+  }
+});
+
+test("Codex 0.179 mantém o bloqueio para outro nível, campos extras, aviso repetido ou tardio", async t => {
+  const cli = simular(t, "codex", pacote);
+  const aviso = JSON.stringify(aviso179);
+  for (const [pos, itens] of [[1, [aviso, aviso]], [2, [aviso]], [1, [aviso.replace("disabled", "enabled")]],
+    ...[{ severity: "error" }, { severity: "info" }, { severity: null }, { severity: ["warning"] }, { extra: true }]
+      .map(campos => [1, [JSON.stringify({ ...aviso179, item: { ...aviso179.item, ...campos } })]])]) {
+    const linhas = codex(mensagem(JSON.stringify(evidencia))).split("\n");
+    linhas.splice(pos, 0, ...itens);
+    cli.saida = linhas.join("\n");
+    await assert.rejects(revisao({ plataforma: "codex", conteudo: pacote }), { code: "AZ_ENVELOPE" });
+  }
+});
+
 test("não ignora outros erros, aviso alterado, repetido, com extras ou dentro do turno", async t => {
   const cli = simular(t, "codex", pacote);
   const linha = JSON.stringify(avisoIsolamento);

@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.10.1
+
+Compatibilidade com o aviso de isolamento da CLI do Codex 0.179.0. O adaptador aceita o campo adicional `severity` somente com o valor `warning` no aviso conhecido antes do turno. Os demais erros continuam bloqueados. Sem migração de fila. Atualize também os monitores externos.
+
 ## v8.10.0
 
 Modelos de revisão por projeto e por aceite técnico. A Central diferencia o ID solicitado do ID informado pela CLI. Divergências bloqueiam aprovações e preservam reprovações. Sem migração de fila. Atualize o monitor externo de cada máquina antes de selecionar modelos. Aceites anteriores continuam com as escolhas originais.

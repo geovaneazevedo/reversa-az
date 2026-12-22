@@ -130,7 +130,7 @@ function executar(plataforma, dados, cwd, timeout, orientacao, modeloSolicitado)
   });
 }
 
-// Aviso emitido pela 0.147 quando o host está deliberadamente desativado.
+// Aviso emitido pela 0.147 e pela 0.179 (com severity) quando o host está deliberadamente desativado.
 // Não habilitar o host nem aceitar outro erro antes ou durante o turno.
 const avisoIsolamento = "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.";
 
@@ -149,7 +149,9 @@ function extrair(plataforma, saida, informarModelo) {
   if (eventos.shift()?.type !== "thread.started") throw Error();
   const aviso = eventos[0];
   if (aviso?.type === "item.completed" && Object.keys(aviso).length === 2 &&
-      aviso.item?.type === "error" && Object.keys(aviso.item).length === 3 &&
+      aviso.item?.type === "error" &&
+      (Object.keys(aviso.item).length === 3 ||
+        (Object.keys(aviso.item).length === 4 && Object.hasOwn(aviso.item, "severity") && aviso.item.severity === "warning")) &&
       typeof aviso.item.id === "string" && /^item_\d+$/.test(aviso.item.id) &&
       aviso.item.message === avisoIsolamento) eventos.shift();
   const fim = eventos.pop();

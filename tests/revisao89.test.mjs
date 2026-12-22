@@ -349,10 +349,10 @@ test('guarda somente a categoria fechada por tentativa sem emitir o erro ou repe
     }})
     assert.equal(r.estado,'bloqueada')
     assert.equal(r.categoria,categoria)
-    const s=await f.run({modo:'status'})
+    const s=await f.run({modo:'status',agora:Date.now()})
     assert.equal(s.avisos[0].categoria,categoria)
     assert.ok(!JSON.stringify([s,r]).includes('privada'))
   }
-  await f.run()
+  await f.run({agora:Date.now()})
   assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude','codex'])
 })

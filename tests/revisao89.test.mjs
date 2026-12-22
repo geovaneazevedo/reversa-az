@@ -93,7 +93,7 @@ async function fixture(t, plataforma = 'codex') {
     }, ...op })
   const ler = () => JSON.parse(git('--git-dir=' + local, 'show', ref + ':' + arquivo))
   await run({ modo: 'ativar' })
-  async function publicar(imediato = false) {
+  async function publicar(imediato = false, escolhas = {}) {
     await run({ modo: 'configurar', limite: 20 })
     writeFileSync(join(cwd, arquivo), JSON.stringify(original))
     commit('revisao')
@@ -105,7 +105,7 @@ async function fixture(t, plataforma = 'codex') {
     assert.match(digest, /^[a-f0-9]{64}$/)
     await run()
     assert.deepEqual(chamadas, [])
-    return run({ modo: 'autorizar', id, chave, pedido, digest, ...(!imediato && { disponivel: () => false }) })
+    return run({ modo: 'autorizar', id, chave, pedido, digest, ...escolhas, ...(!imediato && { disponivel: () => false }) })
   }
   function conferir(veredito = 'aprovado') {
     const registro = ler()
@@ -389,4 +389,111 @@ test('guarda somente a categoria fechada por tentativa sem emitir o erro ou repe
   }
   await f.run({agora:Date.now()})
   assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude','codex'])
+})
+
+const selecao = { codex: 'gpt-6.3-astra', claude: 'claude-opus-5-6' }
+function registroFinal(f) {
+  const raiz = '.reversa/monitor/'
+  const path = f.git('--git-dir='+f.remote,'ls-tree','-r','--name-only',ref,raiz)
+    .split('\n').find(x => x.endsWith('.fim.json'))
+  return JSON.parse(f.git('--git-dir='+f.remote,'show',ref+':'+path))
+}
+
+test('modelo-810 configuração local não ativa revisão nem altera orçamento', async t => {
+  const f = await fixture(t)
+  const r = await f.run({modo:'modelos',...selecao})
+  assert.deepEqual(r.modelos,selecao)
+  const status = await f.run({modo:'status'})
+  assert.equal(status.limite,3)
+  assert.deepEqual(status.modelos,selecao)
+  assert.deepEqual(f.chamadas,[])
+  for (const codex of ['--help', selecao.claude, '', 'gpt-5\nx', 'https://example.invalid']) {
+    await assert.rejects(f.run({modo:'modelos',codex}))
+  }
+  assert.deepEqual((await f.run({modo:'modelos',codex:'padrao'})).modelos,{claude:selecao.claude})
+  await assert.rejects(f.run({modo:'consultar',...selecao}))
+})
+
+test('modelo-810 exceção vale para um aceite, fica congelada e não troca o padrão', async t => {
+  const f = await fixture(t)
+  await f.run({modo:'modelos',...selecao})
+  await f.publicar(false,{claude:'claude-sonnet-4-6'})
+  await f.run({modo:'modelos',claude:'padrao'})
+  const status=await f.run({modo:'status'})
+  assert.deepEqual(status.modelos,{codex:selecao.codex})
+  assert.equal(status.avisos[0].modelos.claude,'claude-sonnet-4-6')
+  let enviado
+  const result=await f.run({modelo:async ({modeloSolicitado,informarModelo})=>{
+    enviado=modeloSolicitado
+    informarModelo('claude-sonnet-4-6')
+    return {veredito:'aprovado',assunto}
+  }})
+  assert.equal(enviado,'claude-sonnet-4-6')
+  assert.equal(result.modeloConfirmado,enviado)
+  const fim=registroFinal(f)
+  assert.equal(fim.modeloSolicitado,enviado)
+  assert.equal(fim.modeloConfirmado,enviado)
+  f.conferir()
+})
+
+test('modelo-810 alternativa usa o modelo autorizado para a outra CLI sem inventar confirmação', async t => {
+  const f=await fixture(t)
+  await f.run({modo:'modelos',...selecao})
+  await f.publicar()
+  await f.run({modo:'modelos',codex:'gpt-5'})
+  let enviado
+  const r=await f.run({disponivel:x=>x==='codex',modelo:async ({modeloSolicitado})=>{
+    enviado=modeloSolicitado
+    return {veredito:'aprovado',assunto}
+  }})
+  assert.equal(enviado,selecao.codex)
+  assert.equal(r.modeloConfirmado,null)
+  assert.equal(registroFinal(f).modeloConfirmado,null)
+  f.conferir()
+})
+
+test('modelo-810 divergência impede aceite e nova chamada automática',async t=>{
+  const f=await fixture(t)
+  await f.publicar(false,selecao)
+  const r=await f.run({modelo:async ({informarModelo})=>{
+    informarModelo('claude-sonnet-4-6')
+    return {veredito:'aprovado',assunto}
+  }})
+  assert.equal(r.estado,'reconciliar')
+  assert.equal(r.categoria,'AZ_MODELO')
+  assert.equal((await f.run({modo:'status'})).avisos[0].categoria,'AZ_MODELO')
+  await f.run({agora:f.agora+1200000})
+  assert.deepEqual(f.chamadas,[])
+  assert.deepEqual(f.ler(),f.original)
+})
+
+test('modelo-810 divergência nunca descarta reprovação',async t=>{
+  const f=await fixture(t)
+  await f.publicar(false,selecao)
+  const r=await f.run({modelo:async ({informarModelo})=>{
+    informarModelo('claude-sonnet-4-6')
+    return {veredito:'reprovado',assunto:'O limite de estoque em catalog.ts deixou de considerar a reserva.'}
+  }})
+  assert.equal(r.estado,'entregue')
+  assert.equal(registroFinal(f).modeloConfirmado,'claude-sonnet-4-6')
+  f.conferir('reprovado')
+})
+
+test('modelo-810 retomada mantém a escolha e a prova original sem repetir a chamada',async t=>{
+  const f=await fixture(t)
+  await f.publicar(false,selecao)
+  const r=await f.run({modelo:async ({informarModelo})=>{
+    informarModelo(selecao.claude)
+    await f.run({modo:'pausar'})
+    return {veredito:'aprovado',assunto}
+  }})
+  assert.equal(r.estado,'reconciliar')
+  await f.run({modo:'modelos',claude:'padrao'})
+  await f.run({modo:'retomar'})
+  const entrega=await f.run({agora:f.agora+930000})
+  assert.equal(entrega.modeloSolicitado,selecao.claude)
+  assert.equal(entrega.modeloConfirmado,selecao.claude)
+  assert.equal(registroFinal(f).modeloConfirmado,selecao.claude)
+  assert.deepEqual(f.chamadas,[])
+  f.conferir()
 })

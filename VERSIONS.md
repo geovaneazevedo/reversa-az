@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.10.0
+
+Modelos de revisão por projeto e por aceite técnico. A Central diferencia o ID solicitado do ID informado pela CLI. Divergências bloqueiam aprovações e preservam reprovações. Sem migração de fila. Atualize o monitor externo de cada máquina antes de selecionar modelos. Aceites anteriores continuam com as escolhas originais.
+
 ## v8.9.7
 
 Guarda localmente uma categoria por tentativa que exige conciliação. Atualize também o monitor externo. Não reconstrói motivos perdidos nem libera reservas anteriores.

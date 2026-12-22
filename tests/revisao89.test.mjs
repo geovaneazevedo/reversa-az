@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { check } from '../payload/.reversa/central/check.mjs'
@@ -312,6 +312,16 @@ for (const via of ['cliente','monitor','limpeza']) test('uma reprovação filtra
     if (via==='cliente') throw Object.assign(Error('Revisão indisponível.'),{ code:'AZ_REPROVACAO_FILTRADA' })
     return { veredito:'reprovado', assunto:'A condição em catalog.ts permite uma chave duplicada no catálogo.' }
   } })
+  const categoria=via==='limpeza'?'AZ_LIMPEZA':'AZ_REPROVACAO_FILTRADA'
+  const imediato=await f.run({modo:'status'})
+  assert.equal(imediato.avisos[0].estado,'reconciliar')
+  assert.equal(imediato.avisos[0].categoria,categoria)
+  assert.equal(r.categoria,categoria)
+  const pasta=join(f.cwd,'.git','az-monitor')
+  const arquivos=readdirSync(pasta).filter(a=>a.endsWith('.conciliacao'))
+  assert.equal(arquivos.length,1)
+  const alvo=join(pasta,arquivos[0])
+  assert.equal(readFileSync(alvo,'utf8'),categoria)
   await f.run({ agora:f.agora+1000000 })
   assert.equal(r.estado,'reconciliar')
   assert.equal(f.chamadas.length,1)
@@ -319,6 +329,13 @@ for (const via of ['cliente','monitor','limpeza']) test('uma reprovação filtra
   const s = await f.run({ modo:'status', agora:f.agora+1000000 })
   assert.equal(r.usadas,1)
   assert.equal(s.avisos[0].estado,'reconciliar')
+  assert.equal(s.avisos[0].categoria,categoria)
+  writeFileSync(alvo,'detalhe privado')
+  const incerto=await f.run({agora:f.agora+1100000})
+  assert.equal(incerto.avisos[0].estado,'reconciliar')
+  assert.equal(incerto.avisos[0].categoria,undefined)
+  assert.equal(f.chamadas.length,1)
+  assert.ok(!JSON.stringify(incerto).includes('privado'))
 })
 
 for (const [origem, destino] of [['codex','claude'],['claude','codex'],['gemini','codex'],['opencode','codex'],['antigravity','codex']]) {

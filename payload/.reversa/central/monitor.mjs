@@ -1,7 +1,7 @@
 // Monitor opt-in. Apenas aceite local vinculado ao material permite chamadas.
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,6 +14,20 @@ import { autenticado, parecer, revisao, validarRevisao } from "./parecer-ia.mjs"
 const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
 const categorias = new Set(["AZ_ENTRADA","AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO"]);
+const motivosLocais = new Set(["AZ_REPROVACAO_FILTRADA","AZ_LIMPEZA"]);
+// A reserva aberta continua sendo a trava. O marcador local só informa a causa.
+function conciliacao(pasta, nonce) {
+  const path=join(pasta,nonce+".conciliacao");
+  try {
+    const info=lstatSync(path,{throwIfNoEntry:false});
+    if (!info) return;
+    if (info.isFile() && info.size<=32) {
+      const valor=readFileSync(path,"utf8");
+      if(motivosLocais.has(valor)) return {categoria:valor};
+    }
+  } catch {}
+  return {};
+}
 const ledger = ".reversa/monitor/";
 const dia = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 const demandar = ok => { if (!ok) throw Error("Reconfira destino, versão, autorização e estado da Central."); };
@@ -469,6 +483,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const {id,p,key,pronto,interna}=x;
     const r=fila.reservas.get(interna?alternativa(key):key), a=cfg.aceites[key];
     const salvo=r && existsSync(join(g.pasta,r.nonce+".retorno"));
+    const pendente=p.tecnico && r?.estado==="iniciada" && r.pedido===x.pedido && conciliacao(g.pasta,r.nonce);
     const idle=hora()-Math.max(x.atividade,r?.inicio??0);
     const prazo=p.tecnico ? (idle>=900000?15:idle>=600000?10:idle>=300000?5:0) : undefined;
     if (p.tecnico && !interna && !salvo && (!r || r.pedido===x.pedido)) {
@@ -477,12 +492,13 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     }
     const estado=!pronto ? "manual" : !a ? "aguarda-aceite"
       : a.fim<=hora() || a.pedido!==x.pedido || (p.tecnico && a.digest!==x.digest) ? "rever"
-      : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
+      : pendente ? "reconciliar" : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
         r.estado==="iniciada" && hora()-r.inicio>300000 ? "reconciliar" : r.estado)
       : interna || fila.reservas.has(alternativa(key)) ? "reconciliar"
       : !cabe(limite,usadas) ? "limite" : "pronta";
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
       ...(p.tecnico && {prazo,alternativa:x.trocar}),
+      ...pendente,
       ...(p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria})};
   });
   const status={base:fila.pai,pausa:pausado() || fila.pausa,limite,usadas,avisos,continuidade:alertas(fila,hora())};
@@ -546,8 +562,15 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       demandar(x.p.tecnico || resposta.length<=540);
     } catch (erro) {
       // Conserve a tentativa aberta para conciliação. Nunca publique o texto filtrado.
-      if(x.p.tecnico && (bruto?.veredito==="reprovado" || ["AZ_REPROVACAO_FILTRADA","AZ_LIMPEZA"].includes(erro?.code)))
-        return {id:alvo,chave:x.p.chave,estado:"reconciliar",...(erro?.code==="AZ_LIMPEZA" && {categoria:"AZ_LIMPEZA"}),limite,usadas:usadas+1,continuidade:alertas(fila,hora())};
+      if(x.p.tecnico && (bruto?.veredito==="reprovado" || motivosLocais.has(erro?.code))) {
+        categoria=erro?.code==="AZ_LIMPEZA" ? "AZ_LIMPEZA" : "AZ_REPROVACAO_FILTRADA";
+        let registrado=false;
+        try {
+          writeFileSync(join(g.pasta,reserva.nonce+".conciliacao"),categoria,{flag:"wx",mode:0o600,flush:true});
+          registrado=true;
+        } catch {} // Sem escrita, preserve a reserva e sinalize a ausência de prova persistente.
+        return {id:alvo,chave:x.p.chave,estado:"reconciliar",categoria,registrado,limite,usadas:usadas+1,continuidade:alertas(fila,hora())};
+      }
       if(x.p.tecnico) categoria=categorias.has(erro?.code)?erro.code:"AZ_CLI";
       resposta=undefined;
     }

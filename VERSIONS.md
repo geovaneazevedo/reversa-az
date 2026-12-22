@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.9.7
+
+Guarda localmente uma categoria por tentativa que exige conciliação. Atualize também o monitor externo. Não reconstrói motivos perdidos nem libera reservas anteriores.
+
 ## v8.9.6
 
 Preserva indícios de negativa se a entrada for interrompida e exige conciliação em caso de falha de limpeza. Atualize o monitor externo.

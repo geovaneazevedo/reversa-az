@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 export const versao = bytes => createHash("sha256").update(bytes).digest("hex");
-import { conferirModo, plataformaValida, exigirV8, candidato, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, restricaoFila, text, titularLegada } from "./rito.mjs";
+import { conferirModo, plataformaValida, exigirV8, candidato, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, restricaoFila, viaCLI, text, titularLegada } from "./rito.mjs";
 export { candidato, identidade, idPattern, text };
 
 export const impedimento = "Acesso da sessão pendente";
@@ -247,9 +247,18 @@ function consultarFila(op, ciclo) {
     else {
       const auditoriaProduto = c.auditoriaProduto;
       const executor = atual.troca?.executor ?? (etapa === "revisao" ? undefined : t.responsavel);
-      motivo = restricaoFila(fila, t, { tipo: "reserva", etapa, executor, auditoriaProduto,
-        autor: assumir ? "" : sessao?.autor ?? op.autor ?? "", ...(assumir && { evento: "assumir" }) }, sessao?.autor ?? op.autor);
-      if (!motivo && !capacidade[auditoriaProduto ? "auditoria" : "desenvolvimento"]) motivo = "Aguardar vaga local";
+      const reserva = { tipo: "reserva", etapa, executor, auditoriaProduto,
+        autor: assumir ? "" : sessao?.autor ?? op.autor ?? "", ...(assumir && { evento: "assumir" }) };
+      const v = atual.colaboracao;
+      const p = v?.pedidos.find(x => x.chave === v.pedidoTecnico);
+      if (p && !p.acao && !p.resposta && !assumir && etapa === "revisao" && !executor) {
+        const previa = { ...reserva, pedido: p.chave, plataforma: p.destino.plataforma, executor: p.destino.autor,
+          acesso: { leitura: true, escrita: false, git: "dispensado", testes: "dispensado" } };
+        if (viaCLI(v, t.refs, previa)) Object.assign(reserva, previa);
+      }
+      motivo = restricaoFila(fila, t, reserva, sessao?.autor ?? op.autor);
+      if (!motivo && !capacidade[auditoriaProduto ? "auditoria" : "desenvolvimento"] &&
+          !viaCLI(v, t.refs, reserva)) motivo = "Aguardar vaga local";
     }
     if (motivo && !assumir) operacao = undefined;
     tarefas.push({ ...atual, etapa, motivo, operacao, decisoes: t.decisoes });

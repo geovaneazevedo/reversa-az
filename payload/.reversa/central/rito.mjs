@@ -282,13 +282,11 @@ export function conferirTitularLegada(t, op) {
 }
 
 // O nome da CLI identifica uma rota. Cada revisão tem sua própria tarefa, chave e candidato.
-function viaCLI(itens, refs, op) {
+export function viaCLI(v, refs, op) {
   if (!somenteLeitura(op) || !text(op.pedido) || !candidato(refs.sha) ||
       !["claude","codex"].includes(op.plataforma) || op.acesso.git !== "dispensado" ||
       op.acesso.testes !== "dispensado" || op.auditoriaProduto !== undefined) return false;
   if (op.executor !== "az89-"+op.plataforma && !/^az89-interno-[0-9a-f]{24}$/.test(op.executor)) return false;
-  const item = itens && [...itens.values()].find(i => i.tarefa.refs === refs);
-  const v = item?.atual.colaboracao;
   const p = v?.pedidos.find(x => x.chave === op.pedido);
   return !!p?.tecnico && v.pedidoTecnico === op.pedido && p.sha === refs.sha &&
     p.autor === op.autor && p.destino?.autor === op.executor && p.destino.plataforma === op.plataforma;
@@ -310,8 +308,11 @@ export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   if (op.tipo !== "reserva") return;
   const auditoria = conferirAuditoria(alvo, op);
   // A titular reserva para vários executores. Sem identidade, preserve a contagem conservadora.
-  const cli = viaCLI(fila.itens, alvo.refs, op);
-  const tecnicas = new Set(abertas.filter(r => viaCLI(fila.itens, r.refs, r)));
+  const cli = viaCLI(colaboracao, alvo.refs, op);
+  const tecnicas = new Set(abertas.filter(r => {
+    const item = fila.itens && [...fila.itens.values()].find(i => i.tarefa.refs === r.refs);
+    return viaCLI(item?.atual.colaboracao, r.refs, r);
+  }));
   const ocupadas = abertas.filter(r => !tecnicas.has(r) && (r.auditoriaProduto !== undefined) === auditoria &&
     (!text(conversa) || !text(r.autor) || identidade(r.autor) === identidade(conversa))).length;
   if ((exclusiva && abertas.length) || (!cli && ocupadas >= (auditoria ? 3 : 4))) return "Aguarde os executores ativos";

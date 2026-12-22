@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "
 import { candidato, cartao, check, conferirPlano, identidade, idPattern, impedimento, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
-import { conferirModo, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
+import { conferirModo, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
 
 function diagnosticar(acesso, area, leitura) {
   const faltas = [];
@@ -114,7 +114,7 @@ function transicao(tarefa, op) {
     if (tipo === "reserva") {
       const auditoria = atual.continuidade.auditoriaProduto;
       const vagas = auditoria ? op.capacidade?.auditoria : op.capacidade?.desenvolvimento;
-      if (!Number.isSafeInteger(vagas) || vagas < 1 || !isDeepStrictEqual(auditoria, op.auditoriaProduto))
+      if (!Number.isSafeInteger(vagas) || vagas < (viaCLI(atual.colaboracao, tarefa.refs, op) ? 0 : 1) || !isDeepStrictEqual(auditoria, op.auditoriaProduto))
         throw Error("Confira categoria e capacidade local");
       if (atual.troca && (atual.troca.acao !== acao || atual.troca.executor !== executor))
         throw Error("Siga a substituição autorizada");

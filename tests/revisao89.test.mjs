@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { cpSync, readdirSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { check } from '../payload/.reversa/central/check.mjs'
@@ -588,4 +589,38 @@ test('8.11 reserva sem desfecho retém só uma vaga e as outras avançam', async
   assert.equal(s.avisos[0].estado,'reconciliar')
   assert.equal(s.avisos[0].categoria,'AZ_REPROVACAO_FILTRADA')
   assert.equal(s.usadas,3)
+})
+
+test('8.11 prévia e reserva da CLI com quatro desenvolvedores ativos e zero vagas locais', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'slots-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  cpSync(new URL('../payload/.reversa/central/', import.meta.url), dir, { recursive: true })
+  const task = tarefa('a'.repeat(40), 'b'.repeat(40), Date.now(), 'codex')
+  const reserva = task.eventos.pop()
+  const fila = { pai: 'd'.repeat(40), arquivos: {} }
+  function add(item) {
+    const bytes = Buffer.from(JSON.stringify(item))
+    writeFileSync(join(dir, item.id + '.json'), bytes)
+    fila.arquivos[item.id] = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex')
+    return createHash('sha256').update(bytes).digest('hex')
+  }
+  const hash = add(task)
+  for (let i = 0; i < 4; i++) {
+    const dev = structuredClone(task)
+    dev.id = 'dev' + i
+    dev.refs = { branch: dev.id, worktree: dev.id, sha: 'a'.repeat(40) }
+    dev.colaboracao.length = 1
+    dev.colaboracao[0].arquivos = [dev.id + '.ts']
+    dev.eventos.length = 1
+    dev.etapa = 'requirements'
+    add(dev)
+  }
+  const op = { fila, autor: 'titular', plano: 'catalogo', versao: '1', pausa: false,
+    capacidade: { desenvolvimento: 0, auditoria: 0 } }
+  const run = (argv, input) => spawnSync(process.execPath, argv, { cwd: dir, encoding: 'utf8', input: JSON.stringify(input) })
+  const view = run(['check.mjs', '--fila'], op)
+  const apply = run(['transition.mjs', 'catalogo', hash], { ...op, ...reserva, proxima: 'Revisar' })
+  assert.deepEqual([view.status, apply.status], [0, 0], view.stderr + apply.stderr + view.stdout.slice(0, 700))
+  assert.deepEqual(JSON.parse(view.stdout).elegiveis, ['catalogo'])
+  assert.equal(JSON.parse(apply.stdout).retomada.length, 1)
 })

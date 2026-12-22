@@ -352,6 +352,7 @@ function substituir(fila,item,key,motivo) {
     if(id===t.id && d.acao===p.acao) continue;
     abertas.push({...i.tarefa.eventos.find(e=>e.tipo==="reserva" && e.acao===d.acao),refs:i.tarefa.refs});
   }
+  item.atual=check(t);
   demandar(!restricaoFila({...fila,abertas},t,reserva));
   t.eventos.push(reserva);
   t.proxima=proxima;
@@ -407,13 +408,51 @@ function selecionarModelos(padrao, escolhas = {}) {
   return modelos;
 }
 
-export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite,codex,claude}) {
+// A reserva remota decide a disputa entre monitores. A janela local apenas
+// distribui as chamadas já autorizadas e nunca gera um novo pedido.
+function ocupacao(fila, lista) {
+  const ativas={codex:0,claude:0};
+  for(const x of lista) {
+    if(!x.p.tecnico) continue;
+    const r=fila.reservas.get(x.interna?alternativa(x.key):x.key);
+    if(r?.estado==="iniciada") {
+      demandar(r.plataforma===cliente(x.p));
+      ativas[r.plataforma]++;
+    }
+  }
+  return ativas;
+}
+
+async function drenar(grupos, vagas, ativas, executar) {
+  const resultados=[];
+  async function via(fila) {
+    while(fila.length) {
+      const alvo=fila.shift();
+      try {
+        const r=await executar(alvo);
+        resultados.push({id:alvo.id,chave:alvo.chave,estado:r.estado??r.avisos?.[0]?.estado??"conferir"});
+      } catch {
+        resultados.push({id:alvo.id,chave:alvo.chave,estado:"conferir"});
+      }
+    }
+  }
+  await Promise.all(Object.entries(grupos).flatMap(([cli,f])=>{
+    // Devoluções usam o resultado já salvo, sem pedir outra inferência.
+    const livres=Math.max(1,vagas-ativas[cli]);
+    f.sort((a,b)=>Number(b.estado==="devolver")-Number(a.estado==="devolver"));
+    return Array.from({length:Math.min(livres,f.length)},()=>via(f));
+  }));
+  return resultados;
+}
+
+export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite,codex,claude,vagas:novaCapacidade}) {
+  demandar(novaCapacidade===undefined || modo==="paralelismo");
   const escolheu = codex !== undefined || claude !== undefined;
   demandar(!escolheu || modo==="modelos" || modo==="autorizar");
   demandar(/^[\w-]+\/[\w.-]+$/.test(repo) && !/^geovaneazevedo\/reversa-(az|pro)$/i.test(repo) &&
-    ["ativar","configurar","modelos","autorizar","consultar","status","pausar","retomar"].includes(modo));
+    ["ativar","configurar","paralelismo","modelos","autorizar","consultar","status","pausar","retomar"].includes(modo));
   demandar(local ? typeof modelo==="function" : !modelo && agora===undefined && disponivel===undefined);
-  const g=origem(cwd,repo,local,["pausar","retomar","modelos"].includes(modo));
+  const g=origem(cwd,repo,local,["pausar","retomar","modelos","paralelismo"].includes(modo));
   const pausa=join(g.pasta,"pausa");
   const pausado=()=>existsSync(pausa);
   const arquivo=join(g.pasta,"adesao.json");
@@ -435,6 +474,16 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {pausa:pausado()};
   }
   if (modo!=="ativar") demandar(cfg?.repo===repo && candidato(cfg.base));
+  const vagas=cfg?.vagas===undefined ? 10 : cfg.vagas;
+  const validoVagas=n=>Number.isSafeInteger(n) && n>=1 && n<=10;
+  demandar(validoVagas(vagas));
+  if(modo==="paralelismo") {
+    demandar(novoLimite===undefined && ![id,chave,pedido,digest].some(v=>v!==undefined));
+    if(novaCapacidade===undefined) return {vagas};
+    demandar(validoVagas(novaCapacidade));
+    salvar({...cfg,vagas:novaCapacidade});
+    return {vagas:novaCapacidade};
+  }
   const modelos=selecionarModelos(cfg?.modelos,{codex,claude});
   if (modo==="modelos") {
     demandar(novoLimite===undefined && ![id,chave,pedido,digest].some(v=>v!==undefined));
@@ -464,7 +513,9 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     salvar(cfg);
     return {limite:cfg.limite,desde89:cfg.desde89};
   }
-  const novos=lista.filter(({key,p,origem})=>!cfg.anteriores.includes(key) &&
+  const imediato=modo==="consultar" && [id,chave,pedido,digest].some(v=>v!==undefined);
+  const novos=lista.filter(x=>(!imediato && modo!=="autorizar") || (x.id===id && x.p.chave===chave))
+    .filter(({key,p,origem})=>!cfg.anteriores.includes(key) &&
     Date.parse((origem??p).at)>=(p.tecnico?cfg.desde89:cfg.inicio) && Date.parse(p.at)<=hora());
   for(const x of novos) {
     x.pedido=identidade(x.origem??x.p);
@@ -491,11 +542,10 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     // Releia a fila, a pausa e o aceite exato. Não consuma a vez de outra tarefa.
     return monitor({cwd,repo,local,modelo,agora,disponivel,modo:"consultar",id,chave,pedido,digest});
   }
-  const imediato=modo==="consultar" && [id,chave,pedido,digest].some(v=>v!==undefined);
   if(imediato) {
     const alvo=novos.find(x=>x.id===id && x.p.chave===chave);
     demandar(alvo?.p.tecnico && alvo.pedido===pedido && alvo.digest===digest && digest);
-    novos.splice(0,novos.length,alvo);
+    demandar(novos.length===1);
   }
   const contagem=hora();
   const usadas=[...fila.reservas.values()].filter(r=>dia(r.inicio)===dia(contagem)).length;
@@ -521,8 +571,16 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       ...pendente,
       ...(!pendente && p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria})};
   });
-  const status={base:fila.pai,pausa:pausado() || fila.pausa,limite,usadas,avisos,modelos,continuidade:alertas(fila,hora())};
-  if (modo==="status" || status.pausa) return status;
+  const ativas=ocupacao(fila,lista);
+  const status={base:fila.pai,vagas,ativas,pausa:pausado() || fila.pausa,limite,usadas,avisos,modelos,continuidade:alertas(fila,hora())};
+  if(modo==="status" || status.pausa) {
+    for(const [i,a] of avisos.entries()) {
+      const x=novos[i];
+      if(a.estado==="pronta" && x.p.tecnico && ativas[x.trocar?outraCLI(x.p):a.destino]>=vagas)
+        a.estado="aguardar-vaga";
+    }
+    return status;
+  }
   const logins=new Map();
   function login(plat) {
     if(!logins.has(plat)) logins.set(plat,local ? (disponivel?.(plat)??true) : autenticado(plat));
@@ -536,6 +594,24 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       else x.estado="login-pendente";
     }
     if(n.trocar && !login(outraCLI(n.p))) x.estado="login-pendente";
+  }
+  const grupos={codex:[],claude:[]};
+  for(const [i,a] of avisos.entries()) {
+    const x=novos[i];
+    if(!x.p.tecnico || !["pronta","devolver"].includes(a.estado)) continue;
+    const cli=x.trocar?outraCLI(x.p):a.destino;
+    if(a.estado==="pronta" && ativas[cli]>=vagas) a.estado="aguardar-vaga";
+    grupos[cli].push(a);
+  }
+  for(const [cli,grupo] of Object.entries(grupos)) {
+    if(ativas[cli]>=vagas && !grupo.some(a=>a.estado==="devolver")) grupo.length=0;
+  }
+  // O aceite imediato continua restrito ao pedido selecionado. A consulta
+  // geral redespacha apenas chaves distintas numa fotografia finita da fila.
+  if(!imediato && grupos.codex.length+grupos.claude.length>1) {
+    const lote=await drenar(grupos,vagas,ativas,({id,chave,pedido,digest})=>
+      monitor({cwd,repo,local,modelo,agora,disponivel,modo:"consultar",id,chave,pedido,digest}));
+    return {...await monitor({cwd,repo,local,modelo,agora,disponivel,modo:"status"}),lote};
   }
   const idx=avisos.findIndex(x=>["pronta","devolver"].includes(x.estado));
   if (idx<0) return status;
@@ -562,9 +638,12 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   }
   if(!retomada) {
     if(pausado()) return {...status,pausa:true};
-    demandar(versao(readFileSync(arquivo))===original && cfg.aceites[key].fim>hora() &&
+    const atual=lerLocal();
+    demandar(atual.repo===repo && (atual.vagas??10)===vagas && (atual.limite??3)===limite &&
+      JSON.stringify(atual.aceites[key])===JSON.stringify(cfg.aceites[key]) && cfg.aceites[key].fim>hora() &&
       !fila.reservas.has(rota) && dia(hora())===dia(inicio) && dia(inicio)===dia(contagem));
 
+    if(x.p.tecnico) demandar(ativas[plataforma]<vagas);
     if(trocar) substituir(fila,fila.itens.get(alvo),rota,trocar);
     fila=publicar(g,fila,reserva,trocar?x.t:undefined);
   }
@@ -616,7 +695,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   }
   // Uma disputa de escrita só repete a entrega, nunca a inferência.
   for(let n=0;n<3;n++) {
-    fila=ler(g,fila.pai);
+    try { fila=ler(g,fila.pai); }
+    catch { continue; }
     const p=vigente();
     if (!p) break;
     const item=fila.itens.get(alvo);
@@ -637,7 +717,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
-    const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude"].map(k=>[k,{type:"string"}]))});
+    const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas"].map(k=>[k,{type:"string"}]))});
+    if(values.vagas!==undefined) {
+      demandar(/^(?:[1-9]|10)$/.test(values.vagas));
+      values.vagas=Number(values.vagas);
+    }
     if(values.limite!==undefined && values.limite!=="sem-teto") values.limite=Number(values.limite);
     console.log(JSON.stringify(await monitor(values)));
   } catch {

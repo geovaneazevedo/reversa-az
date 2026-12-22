@@ -546,8 +546,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       demandar(x.p.tecnico || resposta.length<=540);
     } catch (erro) {
       // Conserve a tentativa aberta para conciliação. Nunca publique o texto filtrado.
-      if(x.p.tecnico && (bruto?.veredito==="reprovado" || erro?.code==="AZ_REPROVACAO_FILTRADA"))
-        return {id:alvo,chave:x.p.chave,estado:"reconciliar",limite,usadas:usadas+1,continuidade:alertas(fila,hora())};
+      if(x.p.tecnico && (bruto?.veredito==="reprovado" || ["AZ_REPROVACAO_FILTRADA","AZ_LIMPEZA"].includes(erro?.code)))
+        return {id:alvo,chave:x.p.chave,estado:"reconciliar",...(erro?.code==="AZ_LIMPEZA" && {categoria:"AZ_LIMPEZA"}),limite,usadas:usadas+1,continuidade:alertas(fila,hora())};
       if(x.p.tecnico) categoria=categorias.has(erro?.code)?erro.code:"AZ_CLI";
       resposta=undefined;
     }

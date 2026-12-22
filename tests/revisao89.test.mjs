@@ -303,11 +303,12 @@ test('reserva já consumida sem o arquivo local aguarda conciliação mesmo com 
   f.conferir('reprovado')
 })
 
-for (const via of ['cliente','monitor']) test('uma reprovação filtrada impede nova avaliação após quinze minutos via '+via, async t => {
+for (const via of ['cliente','monitor','limpeza']) test('uma reprovação filtrada impede nova avaliação após quinze minutos via '+via, async t => {
   const f = await fixture(t)
   await f.publicar()
   const r = await f.run({ modelo: async ({ plataforma }) => {
     f.chamadas.push({ plataforma })
+    if (via==='limpeza') throw Object.assign(Error('detalhe privado'),{ code:'AZ_LIMPEZA' })
     if (via==='cliente') throw Object.assign(Error('Revisão indisponível.'),{ code:'AZ_REPROVACAO_FILTRADA' })
     return { veredito:'reprovado', assunto:'A condição em catalog.ts permite uma chave duplicada no catálogo.' }
   } })

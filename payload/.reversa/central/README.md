@@ -99,7 +99,9 @@ git ls-remote --exit-code --refs origin refs/heads/codex/reversa-central
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.9.2 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI agora. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.9.3 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI agora. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+
+O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
 A revisão técnica é distinta da opinião sobre uma prévia. A sessão que implementou nunca revisa o próprio trabalho. Em projeto com monitor configurado, prefira Codex para código do Claude e Claude para código do Codex. A alternativa é uma execução separada e sem histórico na plataforma de origem. Preserve pedidos anteriores. Para Gemini, Antigravity ou OpenCode escolha az89-codex ou az89-claude. A alternativa usa a outra CLI autorizada.
 

@@ -28,6 +28,111 @@ export function validarTexto(texto) {
   return texto;
 }
 
+// Conferir somente a representação de inspeção. O aceite, o digest e a CLI
+// usam a comparação original, sem normalização, recortes ou redação.
+const amostra = /^([ \t]*\(true *, '[a-z]+',([a-z_]+),\2\|\|'\/[a-z-]+\/)(1[6-9]\d{11})(\.(webp|svg)',(true|false)\),?)$/;
+function hashEstruturado(v) {
+  return new Set(v.match(/[a-f]/g)).size>=4 && !/\d{10}|^\d{9}|\d{9}$/.test(v);
+}
+function inspecionarLinha(linha, arquivo, fontes, par) {
+  if (/\.[cm]?tsx?$/.test(arquivo)) {
+    if (/^(?:@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@ )?\s*(?:export )?(?:async )?function \w+\(/.test(linha) &&
+        !/(?:\/\/|\/\*|['\x60])/.test(linha)) {
+      linha=linha.replace(/([{,]\s*data): (?=[A-Z]\w*\["\w+"\]\)|Of<"\w+">})/g,"$1 ");
+      // Git pode truncar o contexto da assinatura no cabeçalho do hunk.
+      if(linha.startsWith("@@ ")) linha=linha.replace(/\{data: Of<"$/,'{data Of<"');
+    }
+    linha=linha.replace(/^(\s*\w+: \(data): FormData\) => void;$/,"$1 FormData) => void;")
+      .replace(/^(\s*captchaToken): value\("turnstileToken"\),\s*$/,"$1");
+    if (/\.test\.[cm]?tsx?$/.test(arquivo)) {
+      // Literais reservados, e apenas em chamadas ou campos de teste.
+      linha=linha.replace(/^(\s*fill\("contact", )"(test@example\.org|0491570006)"(\);)$/, '$1""$3')
+        .replace(/^(\s*(?:\w+:\s*"\w*",\s*)*email:\s*)"test@example\.org"(?=,)/, '$1""')
+        .replace(/^(\s*phone:\s*)"0491570006"(?=,)/, '$1""');
+    }
+    if (/\.tsx$/.test(arquivo) && !/(?:\/\/|\/\*|<!--)/.test(linha)) {
+      linha=linha.replace(/(<svg(?: viewBox="0 0 \d\d \d\d")?(?: aria-hidden="true")?><path d=")([mlML][mlMLzZ0-9 .-]{8,512})("\s*\/><\/svg>)/g,(todo,inicio,d,fim)=>{
+        if (/(?:\d[ -]*){9}/.test(d) || !/\d\.\d/.test(d) || !/[zZ]$/.test(d)) return todo;
+        const grupos=d.slice(1,-1).split(/[lL]/);
+        let total=0;
+        for (const grupo of grupos) {
+          const numeros=grupo.trim().replaceAll("-", " -").trim().split(/ +/);
+          if (numeros.length%2 || !numeros.every(n=>/^-?(?:\d{1,2}|\d{0,2}\.\d{1,2})$/.test(n))) return todo;
+          total+=numeros.length;
+        }
+        return total>=6 ? inicio+fim : todo;
+      });
+    }
+  }
+  if (/(?:^|\/)progress\.jsonl$/.test(arquivo) && linha.startsWith("{")) {
+    let registro;
+    try { registro=JSON.parse(linha); } catch { return linha; }
+    if (typeof registro.source==="string" && typeof registro.sha256==="string")
+      fontes.add(registro.source.split("/").pop()+" "+registro.sha256);
+    linha=linha.replace(/("ts":\s*")(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,7}(?:Z|[+-]\d\d:\d\d))"/g,
+      (todo,k,v)=>Number.isFinite(Date.parse(v)) ? k+'"' : todo)
+      .replace(/("sha256":\s*"|"proof":\s*"[^"\\]{0,50} aprovada )([a-f0-9]{64})(?=[",])/g,
+        (todo,k,v)=>hashEstruturado(v) ? k+"hash" : todo);
+  }
+  if (/(?:^|\/)test\.sql$/.test(arquivo)) {
+    linha=linha.replace(/^(-- Source: ([\w.-]+\.json) SHA256 )([a-f0-9]{64})$/,
+      (todo,k,n,v)=>hashEstruturado(v) && fontes.has(n+" "+v) ? k+"hash" : todo)
+      .replace(/^(\s*select )'11111111-1111-1111-1111-111111111111'::uuid /i,"$1uuid ")
+      .replace(amostra,(todo,prefixo,n,ts,fim)=>par ? prefixo+"file"+fim : todo);
+  }
+  return linha;
+}
+
+// Os identificadores vêm de git diff --raw para o mesmo par de commits.
+// Uma linha do hunk começa com espaço, + ou - e nunca é um índice Git.
+export function validarDiff(diff, bruto) {
+  demandar(typeof diff==="string" && Buffer.byteLength(diff)<=65536 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(diff));
+  // Verifique também atribuições com nome entre aspas, sem retirar aspas do pacote.
+  demandar(!/(?:senha|password|secret|token|api[-_]?key|authorization)["']\s*[:=]/i.test(diff));
+  const registros=bruto.split("\0");
+  demandar(registros.pop()==="" && registros.length>0 && registros.length%2===0);
+  let i=0, arquivo, indice;
+  const fontes=new Set();
+  const linhas=diff.split("\n");
+  const copia=linhas.map((linha,pos)=>{
+    if (linha.startsWith("diff --git ")) {
+      demandar(!indice && i<registros.length);
+      const m=/^:(000000|100644|100755) (000000|100644|100755) ([a-f0-9]{4,64}) ([a-f0-9]{4,64}) [AMD]$/.exec(registros[i++]);
+      arquivo=registros[i++];
+      demandar(m && arquivo && linha==="diff --git a/"+arquivo+" b/"+arquivo);
+      indice="index "+m[3]+".."+m[4]+(m[1]===m[2] ? " "+m[1] : "");
+      return linha;
+    }
+    if(linha.startsWith("index ")) {
+      demandar(linha===indice);
+      indice=null;
+      return "index";
+    }
+    if(!arquivo || indice) return linha;
+    if(/^[ +-]/.test(linha)) {
+      const conteudo=linha.slice(1);
+      let par=false;
+      const a=/(?:^|\/)test\.sql$/.test(arquivo) && amostra.exec(conteudo);
+      if (a && !/0[23478]\d{8}/.test(a[3])) {
+        // A mesma amostra em casos de teste positivo e negativo no mesmo hunk.
+        const passo=a[5]==="webp"?1:-1;
+        for(let j=pos+passo;Math.abs(pos-j)<=20 && linhas[j]?.[0]===linha[0];j+=passo) {
+          const b=amostra.exec(linhas[j].slice(1));
+          if(!b || a[2]!==b[2] || a[3]!==b[3] || a[5]===b[5]) continue;
+          par=a[6]!==b[6] && (a[5]==="webp")===(a[6]==="true");
+          break;
+        }
+      }
+      return linha[0]+inspecionarLinha(conteudo,arquivo,fontes,par);
+    }
+    if(linha.startsWith("@@ ")) return inspecionarLinha(linha,arquivo);
+    return linha;
+  }).join("\n");
+  demandar(!indice && i===registros.length);
+  validarTexto(copia);
+  return diff;
+}
+
 function origem(cwd, repo, local, offline) {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" };
   for (const k of ["GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR"]) delete env[k];
@@ -166,7 +271,7 @@ function pacote(g,s,p) {
   demandar((diff.match(/^diff --git /gm)??[]).length===paths.length &&
     (diff.match(/^@@ /gm)??[]).length>=paths.length &&
     !/^(?:Binary files |GIT binary patch|(?:new file mode |deleted file mode |old mode |new mode |index .* )(?:120000|160000))/m.test(diff));
-  const conteudo=JSON.stringify({requisitos:validarTexto(p.assunto),diff:validarTexto(diff)});
+  const conteudo=JSON.stringify({requisitos:validarTexto(p.assunto),diff:validarDiff(diff,g.git([...args,"--raw","-z",base,p.sha,"--"]).toString("utf8"))});
   demandar(Buffer.byteLength(conteudo)<=65536);
   return conteudo;
 }

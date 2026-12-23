@@ -624,3 +624,34 @@ test('8.11 prévia e reserva da CLI com quatro desenvolvedores ativos e zero vag
   assert.deepEqual(JSON.parse(view.stdout).elegiveis, ['catalogo'])
   assert.equal(JSON.parse(apply.stdout).retomada.length, 1)
 })
+
+test('8.12 Claude recebe alerta no ciclo para o parecer negativo sem aceitar, repetir ou revelar o conteúdo',async t=>{
+  const f=await fixture(t,'claude')
+  await f.publicar()
+  await f.run({modelo:async()=>({veredito:'reprovado',assunto:'Falta um teste para a condição de estoque vazio em catalog.ts.'})})
+  f.conferir('reprovado')
+  const dir=mkdtempSync(join(tmpdir(),'retornos-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  cpSync(new URL('../payload/.reversa/central/',import.meta.url),dir,{recursive:true})
+  const task=f.ler(), dados=Buffer.from(JSON.stringify(task)), file=join(dir,'catalogo.json')
+  writeFileSync(file,dados)
+  const hash=createHash('sha1').update('blob '+dados.length+'\0').update(dados).digest('hex')
+  const {plano,versao,prova}=task.continuidade
+  const op={plano,versao,autor:'titular',pausa:false,capacidade:{desenvolvimento:0,auditoria:0},
+    fila:{pai:'a'.repeat(40),arquivos:{catalogo:hash}},
+    sessao:{autor:'titular',plataforma:'claude',intencao:'continuar',autorizadas:[{id:'catalogo',plano,versao,prova}]}}
+  function ciclo(extra,rc=3){
+    const r=spawnSync(process.execPath,['check.mjs','--parar'],{cwd:dir,encoding:'utf8',input:JSON.stringify({...op,...extra})})
+    assert.equal(r.status,rc,r.stderr)
+    return JSON.parse(r.stdout)
+  }
+  const completo=ciclo({}), curto=ciclo({resumo:true})
+  assert.deepEqual(curto.ciclo,completo.ciclo)
+  assert.deepEqual(curto.ciclo.retornos,[{id:'catalogo',etapa:'revisao',acao:'revisao'}])
+  assert.equal(curto.ciclo.podeParar,false)
+  assert.equal(curto.ciclo.proxima,null)
+  assert.ok(JSON.stringify(curto).length<JSON.stringify(completo).length/4)
+  assert.ok(!JSON.stringify(curto).includes('estoque'))
+  assert.deepEqual(ciclo({resumo:true,pausa:true},2).ciclo.retornos,[])
+  assert.deepEqual(readFileSync(file),dados)
+})

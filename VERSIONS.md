@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.12.0
+
+[Fluxo rápido](payload/.reversa/central/README.md#ritmo-da-execução-812) com saída compacta opcional, entregas para conferir antes da espera, tempos por etapa e publicação atômica de relato e recibo no modo direto. Histórico e autorizações compatíveis, sem migração da fila. Recarregue as instruções e os módulos juntos. Não há aceite automático nem alteração de filtros, capacidade ou agenda.
+
 ## v8.11.0
 
 Revisões técnicas independentes podem compartilhar a mesma CLI. O monitor distribui o lote autorizado, com até dez chamadas por plataforma por projeto. Configure de uma a dez vagas em cada máquina com `--modo paralelismo --vagas 10`. Atualize os monitores externos. Sem migração de fila, novos aceites ou alteração do orçamento diário. Consulte as [regras de concorrência](payload/.reversa/central/README.md#revisões-técnicas-em-paralelo-811).

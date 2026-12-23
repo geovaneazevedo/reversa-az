@@ -171,7 +171,7 @@ function proximaOperacao(t, atual, sessao) {
 function orientar(fila, sessao, tarefas, proxima, pausa) {
   if (sessao?.intencao !== "continuar" || typeof pausa !== "boolean")
     throw Error("Confira a sessão, as autorizações e a pausa antes de decidir");
-  const confirmarEnvio = [], reconferir = [], decisoes = [], acompanhar = [], conferir = [];
+  const retornos = [], confirmarEnvio = [], reconferir = [], decisoes = [], acompanhar = [], conferir = [];
   let esperaMs = null;
   const agora = Date.now();
   for (const { id, motivo, etapa } of tarefas) {
@@ -182,6 +182,11 @@ function orientar(fila, sessao, tarefas, proxima, pausa) {
         decisoes.push({ id, evento: e.evento, pergunta: e.pergunta, resposta: e.resposta, motivo: e.motivo, prova: e.prova });
     if (pausa || atual.estado === "concluida" || (fila.exclusiva && fila.exclusiva !== id)) continue;
     if (atual.retomada.length && !atual.espera && !atual.bloqueios.length && !atual.dependencias.length) {
+      if (atual.estado === "aberta" && !atual.colaboracao?.transferencia && !atual.colaboracao?.saida) {
+        for (const r of atual.retomada)
+          if (r.situacao === "entrega" && atual.titulares[r.acao] === sessao.autor && r.sha === t.refs.sha)
+            retornos.push({ id, etapa: r.etapa, acao: r.acao });
+      }
       acompanhar.push(id);
       continue;
     }
@@ -204,7 +209,8 @@ function orientar(fila, sessao, tarefas, proxima, pausa) {
       conferir.push(id);
   }
   const podeParar = !proxima && !confirmarEnvio.length && !reconferir.length && esperaMs === null && !acompanhar.length && !conferir.length;
-  return { proxima, confirmarEnvio, reconferir, esperaMs, acompanhar, conferir, podeParar, decisoes };
+  retornos.sort((a, b) => Number(b.etapa === "revisao") - Number(a.etapa === "revisao"));
+  return { proxima, retornos, confirmarEnvio, reconferir, esperaMs, acompanhar, conferir, podeParar, decisoes };
 }
 
 function consultarFila(op, ciclo) {
@@ -266,8 +272,42 @@ function consultarFila(op, ciclo) {
   tarefas.sort((a, b) => (a.continuidade?.prioridade ?? Infinity) - (b.continuidade?.prioridade ?? Infinity)
     || (a.id < b.id ? -1 : 1));
   const prontas = tarefas.filter(t => !t.motivo);
-  return { recomendacao: prontas[0] ?? null, elegiveis: prontas.map(t => t.id), tarefas,
+  const elegiveis = prontas.map(t => t.id);
+  if (op.resumo === true && ciclo) {
+    const resumir = ({ id, etapa, motivo, operacao }) => ({ id, etapa, motivo, operacao });
+    return { recomendacao: prontas.length ? resumir(prontas[0]) : null, elegiveis,
+      tarefas: tarefas.filter(t => sessao?.provas.has(t.id)).map(resumir),
+      ciclo: orientar(fila, sessao, tarefas, elegiveis[0] ?? null, op.pausa) };
+  }
+  return { recomendacao: prontas[0] ?? null, elegiveis, tarefas,
     ...(ciclo && { ciclo: orientar(fila, sessao, tarefas, prontas[0]?.id ?? null, op.pausa) }) };
+}
+
+// Tempos de parede entre eventos. Não representam CPU, tokens ou trabalho exclusivo.
+function tempos(tarefa) {
+  const etapas = [], abertas = new Map();
+  const intervalo = (a, b) => b >= a ? b - a : null;
+  for (const e of tarefa.eventos) {
+    const at = Date.parse(e.at);
+    if (e.tipo === "reserva") {
+      const linha = { etapa: e.etapa, execucaoMs: null, conferenciaMs: null };
+      etapas.push(linha);
+      abertas.set(e.acao, { inicio: at, linha });
+    }
+    const r = abertas.get(e.acao);
+    if (!r) continue;
+    if (e.tipo === "relato" && e.situacao === "entrega") {
+      r.entrega = at;
+      r.linha.execucaoMs = intervalo(r.inicio, at);
+    }
+    if (e.tipo === "pendencia") {
+      r.entrega = undefined;
+      r.linha.execucaoMs = null;
+    }
+    if (e.tipo === "recibo") r.linha.conferenciaMs = intervalo(r.entrega, at);
+    if (e.tipo === "cancelamento" || e.tipo === "recibo") abertas.delete(e.acao);
+  }
+  return { id: tarefa.id, etapas };
 }
 
 function iniciarExecucao(e, completa) {
@@ -442,13 +482,14 @@ export function check(task) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const id = process.argv[2];
+  const medir = process.argv[2] === "--tempos" && process.argv.length === 4;
+  const id = process.argv[medir ? 3 : 2];
   try {
     if (process.argv.length === 3 && ["--fila", "--ciclo", "--parar", "--aguardar"].includes(id)) {
       const result = consultarFila(lerJson(readFileSync(0, "utf8")), id !== "--fila");
       const ciclo = result.ciclo;
       if (id === "--aguardar" && ciclo.esperaMs !== null && !ciclo.proxima &&
-          !ciclo.confirmarEnvio.length && !ciclo.reconferir.length && !ciclo.conferir.length) {
+          !ciclo.retornos.length && !ciclo.confirmarEnvio.length && !ciclo.reconferir.length && !ciclo.conferir.length) {
         // Não retenha a trava da fila. Acordar exige nova leitura remota e do chat.
         await new Promise(resolve => setTimeout(resolve, Math.min(ciclo.esperaMs, 60000)));
         console.log(JSON.stringify({ ciclo: { reler: true, podeParar: false } }));
@@ -465,8 +506,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (task?.id !== id) throw Error("identificador divergente");
       conferirFormato(task);
       const result = check(task);
-      console.log(JSON.stringify({ ...result, versao: versao(bytes) }, null, 2));
-      if (result.aguardar || result.espera) {
+      console.log(JSON.stringify(medir ? tempos(task) : { ...result, versao: versao(bytes) }, null, 2));
+      if (!medir && (result.aguardar || result.espera)) {
         console.error("Conferir espera, bloqueios, dependências e recibos antes de prosseguir. Não repetir ações.");
         process.exitCode = 2;
       }

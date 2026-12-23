@@ -146,16 +146,26 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
   assert.equal(check().seguinte, 'revisao')
 
   const reviewAction = { ...direct, etapa: 'revisao', acao: 'review', skill: 'controle-revisao' }
-  assert.match(transition(reviewAction, 1), /revisão|distinto|independ/i)
+  assert.notEqual(executor, autor)
+  assert.match(transition({ ...reviewAction, executor: autor }, 1), /Revisão exige executor distinto da coordenação/)
+  // A delegated implementer can differ from the task owner. In that case the
+  // implementation history, rather than the owner check, rejects the reservation.
+  assert.equal(transition(reviewAction, 1).trim(), task.responsavel === executor
+    ? 'Revisão sem independência' : 'Confira skill, executor, unidade e modelo')
   const destino = { plataforma: 'gemini', autor: 'second-session' }
   const message = { tipo: 'colaboracao', chave: 'request', sha, assunto: 'Review sample' }
-  transition({ ...message, evento: 'auditar', tecnico: true, plataforma, destino, prova: 'fixture/request' })
+  const request = { ...message, evento: 'auditar', tecnico: true, plataforma, destino, prova: 'fixture/request' }
+  for (const self of [autor, executor]) {
+    assert.match(transition({ ...request, destino: { ...destino, autor: self } }, 1), /Confira o destino da mensagem/)
+  }
+  transition(request)
   const independent = { ...reviewAction, modo: 'subagentes', plataforma: destino.plataforma, executor: destino.autor, pedido: message.chave }
   transition({ ...independent, pedido: undefined, plataforma, executor: 'third-session' }, 1)
   transition({ ...independent, pedido: 'other-request' }, 1)
   transition({ ...independent, executor: 'third-session' }, 1)
   assert.equal(check().seguinte, 'revisao')
   transition(independent)
+  assert.equal(file().eventos.at(-1).executor, destino.autor)
   const verdict = { veredito: 'aprovado', prova: 'fixture/verdict' }
   const response = { ...message, ...destino, ...verdict, evento: 'responder' }
   transition({ ...response, autor }, 1)

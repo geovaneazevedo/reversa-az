@@ -229,6 +229,30 @@ function transicao(tarefa, op) {
   return {};
 }
 
+// Uma escrita atômica, duas provas independentes e os mesmos validadores.
+// A reserva já publicada continua obrigatória. Não agrega etapas ou decisões.
+function entregarDireto(t, op) {
+  const fila = lerFila(op.fila, check, true);
+  const a = fila.itens.get(t.id).atual;
+  const v = a.colaboracao;
+  const r = a.retomada.find(x => x.acao === op.acao);
+  const simples = ["requirements", "qualidade", "esclarecimentos", "plano", "acoes",
+    "tdd", "implementacao", "impacto", "regressao", "adendo", "testes"];
+  if (t.rito !== 4 || t.ciclo || !a.continuidade || a.estado !== "aberta" || a.espera ||
+      a.bloqueios.length || a.dependencias.length || fila.exclusiva || v?.saida || v?.transferencia ||
+      !v?.titular || v.titular.autor !== op.autor || v.titular.plataforma !== op.plataforma ||
+      r?.modo !== "direto" || r.situacao !== "reserva" || r.executor !== op.autor ||
+      op.executor !== op.autor || a.titulares[op.acao] !== op.autor || !simples.includes(op.etapa) ||
+      op.etapa !== r.etapa || op.situacao !== "entrega" || op.veredito !== undefined ||
+      op.sha !== t.refs.sha || op.base !== t.refs.sha || !text(op.provaEntrega) || !text(op.prova))
+    throw Error("Confira a reserva direta, a versão e as duas provas da etapa");
+  conferirPlano(a.continuidade, op);
+  const conflito = exigirV8().conflito(fila, t.id, v, op);
+  if (conflito) throw Error(conflito);
+  transicao(t, { ...op, tipo: "relato", prova: op.provaEntrega });
+  return transicao(t, { ...op, tipo: "retorno" });
+}
+
 function aplicar(id, esperado, op) {
   if (!id || !idPattern.test(id)) throw Error("Informe ID e versão da leitura");
   const arquivo = new URL("./" + id + ".json", import.meta.url);
@@ -251,7 +275,7 @@ function aplicar(id, esperado, op) {
     conferirFormato(tarefa);
     if (op.tipo === "reserva" || (op.tipo === "operador" && op.etapa === "drenagem"))
       conferirFila(id, op, check);
-    const resultado = nova ? {} : transicao(tarefa, op);
+    const resultado = nova ? {} : op.tipo === "entrega-direta" ? entregarDireto(tarefa, op) : transicao(tarefa, op);
     writeFileSync(temp, "", { flag: "wx" });
     criado = true;
     const estado = check(tarefa);

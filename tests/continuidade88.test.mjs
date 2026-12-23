@@ -38,7 +38,7 @@ function demo(t) {
   const sessao={autor,plataforma,intencao:'continuar',autorizadas:ids.slice(0,2).map(id=>({...plano,id,prova:'plano/'+id}))}
   const ciclo=(s=0,rc=0,op={},cmd='--ciclo')=>run(['check.mjs',cmd],{sessao,...op},s,rc)
   const gravar=(op,s=0,rc=0,base=sha('a'))=>run(['transition.mjs','a',base],{tipo:'continuidade',pergunta:'q1',motivo:'Teste de fluxo',proxima:'Rever',...op},s,rc)
-  return {ciclo,gravar,ler,salvar,sessao,sha}
+  return {ciclo,gravar,ler,salvar,sessao,sha,run}
 }
 const q={evento:'pergunta',assunto:'tecnica',prova:'chat/1',opcoes:['A','B'],recomendada:'B'}
 const auto={...q,padrao:'B',opcional:true,reversivel:true,baixoRisco:true,delegacao:'chat/d'}
@@ -180,4 +180,103 @@ test('a titular deve declarar o impacto antes do TDD em vez de encerrar',t=>{
   }
   const op={sessao:{...sessao,autorizadas:sessao.autorizadas.slice(0,1)}}
   assert.deepEqual(ciclo(4,3,op,'--parar').ciclo.conferir,['a'])
+})
+
+// 8.12 mantém a reserva publicada e os dois eventos auditáveis da execução direta.
+const etapa812={etapa:'requirements',acao:'req',skill:'reversa-requirements',executor:'chat-1'}
+const reserva812={...etapa812,tipo:'reserva',modo:'direto',modelo:'demo',natureza:'rotina',esforco:'medio',
+  acesso:{turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'acesso/1'}}
+const par812={...etapa812,tipo:'entrega-direta',situacao:'entrega',base:null,sha:null,provaEntrega:'entrega/1',prova:'conferencia/1'}
+
+test('8.12 uma publicação direta conserva relato, conferência e histórico equivalentes',t=>{
+  const {gravar,ler,salvar,sha,run}=demo(t)
+  gravar(reserva812)
+  const inicial=ler('a'),versao=sha('a')
+  const r=gravar(par812,7)
+  const final=ler('a')
+  assert.equal(r.seguinte,'qualidade')
+  assert.deepEqual(final.eventos.map(e=>e.tipo),['reserva','relato','recibo'])
+  gravar(par812,8,1,versao)
+  gravar(par812,8,1)
+  assert.deepEqual(ler('a'),final)
+  const tempos=run(['check.mjs','--tempos','a'],{},10,0)
+  assert.deepEqual(tempos.etapas,[{etapa:'requirements',execucaoMs:7000,conferenciaMs:0}])
+  assert.ok(!JSON.stringify(tempos).includes('entrega/1'))
+  salvar(inicial)
+  gravar({...par812,tipo:'relato',prova:par812.provaEntrega},7,2)
+  gravar({...par812,tipo:'retorno'},7)
+  assert.deepEqual(ler('a'),final)
+})
+
+test('8.12 par inválido não grava nem o primeiro evento',t=>{
+  const {gravar,sha}=demo(t)
+  gravar(par812,1,1)
+  gravar(reserva812)
+  const v=sha('a')
+  for(const extra of [{pausa:true},{fila:{}},{versao:'outra'},{autor:'outro'},{executor:'outro'},
+    {plataforma:'codex'},{prova:par812.provaEntrega},{provaEntrega:''},{situacao:'progresso'},
+    {sha:'a'.repeat(40)},{etapa:'revisao'},{acao:'outra'},{skill:'reversa-coding'},{veredito:'aprovado'}]){
+    gravar({...par812,...extra},2,1)
+    assert.equal(sha('a'),v)
+  }
+})
+
+test('8.12 entrega de subagente tem prioridade sem recibo automático nem acesso de outra sessão',t=>{
+  const {gravar,ciclo,sessao,sha}=demo(t)
+  const e={...reserva812,executor:'exec-a',modo:'subagentes'}
+  gravar(e)
+  gravar({...par812,executor:'exec-a'},1,1)
+  gravar({...par812,autor:'exec-a',executor:'exec-a',tipo:'relato',prova:'entrega/1'},2,2)
+  const antes=sha('a')
+  const r=ciclo(3,0,{resumo:true})
+  assert.deepEqual(r.ciclo.retornos,[{id:'a',etapa:'requirements',acao:'req'}])
+  assert.deepEqual(r.ciclo.acompanhar,['a'])
+  assert.equal(r.ciclo.proxima,'b')
+  assert.deepEqual(r.tarefas.map(t=>t.id),['a','b'])
+  assert.equal(r.recomendacao.id,'b')
+  assert.ok(!JSON.stringify(r).includes('entrega/1'))
+  assert.equal(ciclo(4,2,{pausa:true}).ciclo.retornos.length,0)
+  assert.equal(ciclo(4,2,{sessao:{...sessao,autor:'outro'},autor:'outro'}).ciclo.retornos.length,0)
+  assert.equal(ciclo(4,0,{sessao:{...sessao,autorizadas:sessao.autorizadas.slice(1)}}).ciclo.retornos.length,0)
+  assert.equal(sha('a'),antes)
+})
+
+test('8.12 entrega pronta interrompe a espera técnica sem encurtar prazo nem aceitar a revisão',t=>{
+  const {gravar,ler,salvar,run,sessao}=demo(t)
+  gravar(auto)
+  gravar(envio)
+  const b=ler('b'), at=new Date(Date.UTC(2026,0,1)).toISOString()
+  const e={at,etapa:'requirements',acao:'req',skill:'reversa-requirements',base:null}
+  b.eventos.push({...e,tipo:'reserva',autor:'chat-1',executor:'exec-b',plataforma:'claude',modelo:'demo'},
+    {...e,tipo:'relato',autor:'exec-b',situacao:'entrega',sha:null,prova:'entregue'})
+  salvar(b)
+  const r=run(['check.mjs','--aguardar'],{sessao},59,2)
+  assert.equal(r.ciclo.esperaMs,1000)
+  assert.equal(r.ciclo.retornos[0].id,'b')
+  assert.equal(r.ciclo.podeParar,false)
+  assert.deepEqual(ler('b'),b)
+})
+
+test('8.12 preserva a análise global, o limite de etapas e a espera por autorização',t=>{
+  const {gravar,ler,salvar,sha,ciclo}=demo(t)
+  gravar(reserva812)
+  const b=ler('b')
+  b.colaboracao[0].arquivos=['docs/a']
+  salvar(b)
+  const v=sha('a')
+  gravar(par812,1,1)
+  assert.equal(sha('a'),v)
+  b.colaboracao[0].arquivos=['docs/b']
+  salvar(b)
+  gravar(par812,1)
+  for(const [etapa,nome] of [['qualidade','quality'],['esclarecimentos','clarify']]){
+    const e={etapa,acao:etapa,skill:'reversa-'+nome}
+    gravar({...reserva812,...e},2)
+    gravar({...par812,...e,provaEntrega:'prova/'+nome,prova:'conferida/'+nome},2)
+  }
+  assert.equal(ciclo(3,0,{resumo:true}).tarefas[0].motivo,'Aguardar aceite de Operador')
+  gravar({...par812,etapa:'escopo'},3,1)
+  assert.equal(ler('a').eventos.length,9)
+  salvar({...ler('c'),estado:'invalido'})
+  ciclo(4,1,{resumo:true})
 })

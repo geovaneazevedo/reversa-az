@@ -1,5 +1,28 @@
 # Central Reversa AZ
 
+## Coordenação 8.13
+
+No Codex e no Claude Code, qualquer pedido de trabalho, mesmo em linguagem natural, passa pela conversa titular. Ela confirma intenção e aprovações, acompanha a fila, coordena e confere provas. Só subagentes reais executam as etapas de desenvolvimento. A titular não implementa, não corrige o código nem substitui um executor indisponível. A regra vale também para tarefas curtas e tem precedência sobre sugestões de execução direta em skills genéricas.
+
+1. Ao iniciar, retomar ou receber uma entrega, confirme a versão instalada e o estado remoto. Confira prazos e `ciclo.retornos` antes de distribuir. Em `node check.mjs --ciclo`, consulte `ciclo.despachos` para identificar as próximas frentes compatíveis. Cada sugestão identifica `id`, `etapa`, `grupo`, `modo` e `modeloSugerido`. A consulta não abre agentes nem concede permissão para editar.
+2. Use a delegação nativa do cliente. Identifique o subagente real antes de liberar trabalho. Envie a identidade da titular, a ação, a skill, a versão, o escopo, os limites de acesso e a cópia isolada. Confira a Central antes de cada reserva. Publique e releia a reserva com `"modo":"subagentes"`, `autor` da titular e `executor` distinto. Só então libere a etapa. Se a base mudar, reavalie o despacho. Nunca invente uma identidade, reutilize outro titular ou abra conversas para contornar limites.
+3. Se recebeu um despacho, você é executor. Confirme a reserva da titular e sua identidade. Não se cadastre como coordenador nem tome outra reserva para a mesma ação. Siga as skills em sequência, com teste vermelho antes do código quando exigido. Registre a entrega com a prova real. A titular confere o resultado, pede correções ao executor quando necessário e dá continuidade ao que já está autorizado.
+4. Distribua proativamente frentes independentes em worktrees ou cópias isoladas. Até quatro executores de desenvolvimento e três auditores de produto por conversa, respeitando capacidade real, acessos e conflitos globais. Só abra auditoria de produto a pedido ou com recomendação justificada e comunicada. A revisão técnica independente do SHA pela CLI mantém regras e capacidade próprias.
+5. Se a ferramenta não puder criar ou identificar um subagente, sinalize o impedimento, registre a pendência e continue outras frentes autorizadas. Não simule delegação nem passe para modo direto. Preserve reservas anteriores, provas e histórico. Em conversa já aberta, releia as instruções e a Central atualizadas na próxima transição segura, sem interromper executores. Aplique a regra às novas reservas.
+
+| Cliente | Coordenação e execução complexa ou incerta | Etapa simples e delimitada |
+| --- | --- | --- |
+| Claude Code | Opus 5.6 | Sonnet 5.6 |
+| Codex | Astra 6.3 | Sol 6.1 |
+
+São preferências sujeitas à disponibilidade. Mantenha o modelo escolhido na conversa. Diferencie modelo sugerido, solicitado e efetivamente confirmado pela ferramenta. Registre o efetivo somente com prova, ou informe “não confirmado”. Em alto risco, não substitua automaticamente. Se faltar um modelo obrigatório, avise e aguarde decisão. A seleção da CLI de revisão é independente.
+
+Exemplo parcial de reserva após confirmar a identidade do executor. Complete o contexto da etapa e substitua os exemplos pelas identidades reais.
+
+```json
+{"tipo":"reserva","modo":"subagentes","autor":"sessao-a","executor":"agente-b","plataforma":"claude","etapa":"requirements","skill":"reversa-requirements","acao":"req-a"}
+```
+
 ## Ritmo da execução 8.12
 
 Use `"resumo":true` no objeto de entrada de `node check.mjs --ciclo`, `--aguardar` ou `--parar` nas consultas frequentes. A validação alcança todos os arquivos, inclusive tarefas omitidas da saída. O resumo mostra os cartões de IDs declarados, operação, etapa, bloqueios ou motivos e o ciclo, incluindo decisões. Leia a tarefa completa e a prova com `node check.mjs ID` antes de agir. Reuse a mesma fotografia já validada para consulta e leitura dirigida quando o pai remoto ainda for o mesmo. Mudança de pai, nova decisão, escrita ou conflito exigem reconferência. Nunca use um resumo como autorização.
@@ -8,10 +31,10 @@ Na sessão ativa, verifique prazos vencidos e depois `ciclo.retornos` antes da p
 
 ### Entrega direta
 
-Para trabalho curto em modo direto, prefira uma única publicação para relato e recibo quando as duas provas já estiverem disponíveis. Mantenha a reserva anterior publicada e relida. Execute a skill, confira o resultado e só então use `transition.mjs ID VERSAO` com a fila completa e os campos habituais do retorno. Informe a base e o SHA atuais, a skill exata, a prova da execução em `provaEntrega` e outra prova da conferência em `prova`. Exemplo de campos a acrescentar ao contexto válido de uma reserva de requisitos:
+Em plataformas que permitem trabalho curto em modo direto, prefira uma única publicação para relato e recibo quando as duas provas já estiverem disponíveis. Mantenha a reserva anterior publicada e relida. Execute a skill, confira o resultado e só então use `transition.mjs ID VERSAO` com a fila completa e os campos habituais do retorno. Informe a base e o SHA atuais, a skill exata, a prova da execução em `provaEntrega` e outra prova da conferência em `prova`. Exemplo de campos a acrescentar ao contexto válido de uma reserva de requisitos:
 
 ```json
-{"tipo":"entrega-direta","etapa":"requirements","acao":"req","skill":"reversa-requirements","situacao":"entrega","autor":"sessao-a","executor":"sessao-a","plataforma":"claude","base":null,"sha":null,"provaEntrega":"requisitos/1","prova":"conferencia/1","proxima":"Validar qualidade"}
+{"tipo":"entrega-direta","etapa":"requirements","acao":"req","skill":"reversa-requirements","situacao":"entrega","autor":"sessao-a","executor":"sessao-a","plataforma":"gemini","base":null,"sha":null,"provaEntrega":"requisitos/1","prova":"conferencia/1","proxima":"Validar qualidade"}
 ```
 
 Requer rito 4, plano e versão vigentes, pausa falsa, colaboração ativa e reserva direta da própria titular sem progresso anterior. Vale para requirements, qualidade, esclarecimentos, plano, acoes, tdd, implementacao, impacto, regressao, adendo e testes. Preserve campos específicos, incluindo versão de tela na implementação, comando e total real nos testes e prova vermelha quando exigida. No trabalho longo ou com confirmação pendente, envie o relato imediatamente pelo fluxo separado. Conserve o percurso separado para subagentes, auditoria, mockup, CI e revisão. Não agrupe habilidades, decisões, novos candidatos ou reserva com execução. Confira os dois eventos na mesma publicação condicional e releia a confirmação. Após interrupção, reconcilie antes de repetir.
@@ -165,11 +188,11 @@ O aceite técnico imediato permanece restrito à chave selecionada. Com a plataf
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.12.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.13.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
-O monitor 8.12.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Para bloqueios técnicos novos, consulte categoria no status ou no registro final da tentativa. AZ_ENTRADA indica o pacote, AZ_CLI a execução, AZ_ENVELOPE os eventos, AZ_FORMATO o JSON, AZ_CONTEUDO o filtro, AZ_EVIDENCIA a relação com a mudança e AZ_INCONCLUSIVO a falta de conclusão. Nunca registre a saída bruta. Uma negativa filtrada exige conciliação mesmo se a resposta chegar como objeto em vez de texto. AZ_LIMPEZA exige conferência local do diretório temporário, sem nova chamada automática. Não reabra tentativas antigas. Após duas falhas confirmadas sem resposta, somente a titular pode encerrar a reserva pendente com prova e solicitar nova revisão por outra chave com consentimento exato.
+O monitor 8.13.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Para bloqueios técnicos novos, consulte categoria no status ou no registro final da tentativa. AZ_ENTRADA indica o pacote, AZ_CLI a execução, AZ_ENVELOPE os eventos, AZ_FORMATO o JSON, AZ_CONTEUDO o filtro, AZ_EVIDENCIA a relação com a mudança e AZ_INCONCLUSIVO a falta de conclusão. Nunca registre a saída bruta. Uma negativa filtrada exige conciliação mesmo se a resposta chegar como objeto em vez de texto. AZ_LIMPEZA exige conferência local do diretório temporário, sem nova chamada automática. Não reabra tentativas antigas. Após duas falhas confirmadas sem resposta, somente a titular pode encerrar a reserva pendente com prova e solicitar nova revisão por outra chave com consentimento exato.
 
 Para novas tentativas, consulte o status na mesma máquina. O monitor grava somente AZ_REPROVACAO_FILTRADA ou AZ_LIMPEZA em az-monitor/<nonce>.conciliacao no diretório Git comum. O resultado imediato informa registrado=false se a gravação falhar. Um marcador inválido mantém a conciliação sem exibir o conteúdo. A categoria é diagnóstico local, nunca parecer ou autorização. Código de saída zero e uma reserva sem resposta não provam o veredito. Preserve a reserva e encaminhe a ausência de prova à titular. Não reenvie automaticamente.
 
@@ -349,19 +372,21 @@ A consulta sem planos devolve 2 e permite localizar a tarefa sem autorizá-la.
 
 ## Executar diretamente ou pedir revisão
 
-Na primeira intenção de trabalho, respeite a escolha vigente entre execução direta e subagentes. Se não houver escolha, recomende um modo, explique o motivo e aguarde a decisão. Mantenha o modelo selecionado na conversa, salvo mudança explicitamente autorizada e suportada. Se o cliente não permitir delegação, explique e ofereça o modo direto. Só troque entre etapas. Cada conversa usa uma identidade exclusiva e estável para todas as suas frentes. Ela pode reservar até quatro vagas de desenvolvimento e três de auditoria de produto, sujeitas à capacidade real da ferramenta. Sem teto de vagas agregado por projeto. Conflitos de arquivos, contratos, módulos, executor, ramo e cópia, além da extração exclusiva, continuam globais. Somente pedidos técnicos manuais fora da CLI gerenciada contam em desenvolvimento. As rotas técnicas automáticas têm capacidade separada. Para julgar a mesma proposta, envie o commit exato e peça evidências, riscos e veredito. Outra versão exige nova revisão. Uma aprovação técnica não autoriza publicar. Trabalho direto também conta. Mantenha cópias de trabalho separadas entre executores.
+No Gemini CLI, Antigravity e OpenCode, respeite a escolha vigente entre execução direta e subagentes. Se não houver escolha, recomende um modo, explique o motivo e aguarde a decisão. Mantenha o modelo selecionado na conversa, salvo mudança explicitamente autorizada e suportada. Apenas nesses três clientes, se faltar delegação, explique e ofereça o modo direto. Só troque entre etapas. Para Codex e Claude Code, siga [Coordenação 8.13](#coordenação-813).
 
-Antes da revisão, confirme a preferência existente ou ofereça outra conversa, outro revisor da plataforma ou outra plataforma. Pergunte se a escolha vale para a tarefa ou a conversa. Registre a decisão e confira os acessos antes de compartilhar o candidato. Para a integração, confira a ordem da fila única, a base, o parecer e o CI do SHA final.
+Cada conversa usa uma identidade exclusiva e estável para todas as suas frentes. Ela pode reservar até quatro vagas de desenvolvimento e três de auditoria de produto, sujeitas à capacidade real da ferramenta. Sem teto de vagas agregado por projeto. Conflitos de arquivos, contratos, módulos, executor, ramo e cópia, além da extração exclusiva, continuam globais. Somente pedidos técnicos manuais fora da CLI gerenciada contam em desenvolvimento. As rotas técnicas automáticas têm capacidade separada. Para julgar a mesma proposta, envie o commit exato e peça evidências, riscos e veredito. Outra versão exige nova revisão. Uma aprovação técnica não autoriza publicar. Trabalho direto também conta. Mantenha cópias de trabalho separadas entre executores.
+
+Para novas revisões técnicas, confirme a preferência entre as rotas da CLI autorizadas. Pergunte se a escolha vale para a tarefa ou a conversa. Registre a decisão e confira os acessos antes de compartilhar o candidato. Para a integração, confira a ordem da fila única, a base, o parecer e o CI do SHA final.
 
 Os fragmentos JSON abaixo mostram somente os campos específicos de cada operação. Complete-os com o contexto e as provas reais do ciclo V4. Aplique uma transição por vez pelo procedimento de comparação e troca. Os autores, referências e hashes de exemplo são fictícios.
 
-**Execução direta.** Quando a própria conversa executa a etapa, registre o executor real. Antes do trabalho, confira acesso, capacidade e exclusividade. No modo `subagentes`, registre o executor distinto que efetivamente recebeu a tarefa. Não simule outra identidade para aprovar o próprio código.
+**Execução direta em clientes elegíveis.** Quando a própria conversa executa a etapa, registre o executor real. Antes do trabalho, confira acesso, capacidade e exclusividade. No modo `subagentes`, registre o executor distinto que efetivamente recebeu a tarefa. Não simule outra identidade para aprovar o próprio código.
 
 ```json
-{"tipo":"reserva","modo":"direto","autor":"codex-a","executor":"codex-a","plataforma":"codex","etapa":"requirements","skill":"reversa-requirements","acao":"req-a"}
+{"tipo":"reserva","modo":"direto","autor":"gemini-a","executor":"gemini-a","plataforma":"gemini","etapa":"requirements","skill":"reversa-requirements","acao":"req-a"}
 ```
 
-**Revisão por outra conversa.** Exemplo de uma titular do Codex que pede parecer a uma conversa identificada do Claude Code. Para direcionar à plataforma sem escolher uma conversa, omita `autor` somente dentro de `destino`. Mantenha o SHA do candidato, a chave, a prova inédita de cada operação e a autoria independente.
+**Revisão por outra conversa (histórico).** Exemplo de uma titular do Codex que pede parecer a uma conversa identificada do Claude Code. Para direcionar à plataforma sem escolher uma conversa, omita `autor` somente dentro de `destino`. Mantenha o SHA do candidato, a chave, a prova inédita de cada operação e a autoria independente.
 
 ```jsonl
 {"tipo":"colaboracao","evento":"auditar","tecnico":true,"chave":"rev-a","autor":"codex-a","plataforma":"codex","destino":{"plataforma":"claude","autor":"claude-b"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","assunto":"Confira a compatibilidade da atualização","prova":"demo/pedido"}

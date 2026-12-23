@@ -6,17 +6,17 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-function demo(t) {
+function demo(t,plataforma='claude',ids=['a','b','c']) {
   const cwd=mkdtempSync(join(tmpdir(),'az88-'))
   t.after(()=>rmSync(cwd,{recursive:true,force:true}))
   for (const m of ['check','transition','rito','colaboracao'])
     copyFileSync(new URL('../payload/.reversa/central/'+m+'.mjs',import.meta.url),join(cwd,m+'.mjs'))
-  const plano={plano:'demo',versao:'1'}, ids=['a','b','c']
+  const plano={plano:'demo',versao:'1'}
   const path=id=>join(cwd,id+'.json')
   const inicio=Date.UTC(2026,0,1)
   const ler=id=>JSON.parse(readFileSync(path(id)))
   const salvar=o=>writeFileSync(path(o.id),JSON.stringify(o))
-  const autor='chat-1',plataforma='claude'
+  const autor='chat-1'
   for (const id of ids) salvar({id,estado:'aberta',tipo:'implementacao',rito:4,mudanca:'regra',tela:false,
     responsavel:'exec-'+id,objetivo:'Ensaio',etapa:'requirements',proxima:'Conferir',eventos:[],bloqueios:[],dependencias:[],decisoes:[],
     refs:{branch:'ramo-'+id,worktree:'copia-'+id,sha:null},
@@ -189,7 +189,7 @@ const reserva812={...etapa812,tipo:'reserva',modo:'direto',modelo:'demo',naturez
 const par812={...etapa812,tipo:'entrega-direta',situacao:'entrega',base:null,sha:null,provaEntrega:'entrega/1',prova:'conferencia/1'}
 
 test('8.12 uma publicação direta conserva relato, conferência e histórico equivalentes',t=>{
-  const {gravar,ler,salvar,sha,run}=demo(t)
+  const {gravar,ler,salvar,sha,run}=demo(t,'gemini')
   gravar(reserva812)
   const inicial=ler('a'),versao=sha('a')
   const r=gravar(par812,7)
@@ -209,7 +209,7 @@ test('8.12 uma publicação direta conserva relato, conferência e histórico eq
 })
 
 test('8.12 par inválido não grava nem o primeiro evento',t=>{
-  const {gravar,sha}=demo(t)
+  const {gravar,sha}=demo(t,'gemini')
   gravar(par812,1,1)
   gravar(reserva812)
   const v=sha('a')
@@ -258,7 +258,7 @@ test('8.12 entrega pronta interrompe a espera técnica sem encurtar prazo nem ac
 })
 
 test('8.12 preserva a análise global, o limite de etapas e a espera por autorização',t=>{
-  const {gravar,ler,salvar,sha,ciclo}=demo(t)
+  const {gravar,ler,salvar,sha,ciclo}=demo(t,'gemini')
   gravar(reserva812)
   const b=ler('b')
   b.colaboracao[0].arquivos=['docs/a']
@@ -280,3 +280,73 @@ test('8.12 preserva a análise global, o limite de etapas e a espera por autoriz
   salvar({...ler('c'),estado:'invalido'})
   ciclo(4,1,{resumo:true})
 })
+
+for(const plataforma of ['claude','codex']){
+  test('8.13 '+plataforma+' só delega execução com identidade distinta e mantém decisões e recibos',t=>{
+    const {gravar,ler,salvar,sha,ciclo}=demo(t,plataforma)
+    const b=ler('b')
+    b.colaboracao[0].autor='outra-titular'
+    salvar(b)
+    const v=sha('a')
+    for(const extra of [{},{modo:undefined},{modo:'subagentes'},{executor:'chat-1 ',modo:undefined},
+      ...['CHAT-1','CHAT_1','outra-titular','az89-claude','az89-codex','exec a','-agente'].map(executor=>({executor,modo:'subagentes'}))]){
+      gravar({...reserva812,...extra},0,1)
+      assert.equal(sha('a'),v)
+    }
+    gravar({...reserva812,executor:'exec-a',modo:'subagentes'})
+    gravar({...par812,tipo:'relato',situacao:'entrega',executor:'exec-a'},1,1)
+    gravar({...par812,tipo:'relato',autor:'exec-a',executor:'exec-a',prova:par812.provaEntrega},1,2)
+    gravar({...par812,tipo:'retorno',executor:'exec-a'},2)
+    assert.equal(ciclo(3).ciclo.despachos[0].modeloSugerido,plataforma==='claude'?'Sonnet 5.6':'Sol 6.1')
+  })
+
+  test('8.13 '+plataforma+' reconhece reserva direta histórica, sem liberar ação seguinte direta',t=>{
+    const {gravar,ler,salvar,sha}=demo(t,plataforma)
+    const a=ler('a')
+    a.eventos.push({...reserva812,autor:'chat-1',plataforma,base:null,at:new Date(Date.UTC(2026,0,1)).toISOString()})
+    salvar(a)
+    gravar(par812,1)
+    assert.deepEqual(ler('a').eventos[0],a.eventos[0])
+    const v=sha('a')
+    const e={...reserva812,acao:'q',etapa:'qualidade',skill:'reversa-quality'}
+    gravar(e,2,1)
+    assert.equal(sha('a'),v)
+    gravar({...e,modo:undefined,executor:'exec-a'},2)
+  })
+
+  test('8.13 '+plataforma+' planeja frentes em ordem sem reservar nem cruzar acesso, autorização e vagas',t=>{
+    const ids=Array.from('abcdefghij')
+    const {ciclo,sessao,ler,salvar,sha,gravar}=demo(t,plataforma,ids)
+    for(const id of ids){
+      const a=ler(id)
+      if(id>='g'){
+        a.tipo='comando'
+        a.rito=3
+        a.etapa='resultado'
+        a.refs.sha='b'.repeat(40)
+        a.continuidade.auditoriaProduto={origem:'Operador',prova:'demo/pedido',avaliacao:'demo',rodada:1}
+      }
+      if(id==='b')a.continuidade.prioridade=0
+      salvar(a)
+    }
+    const opts={capacidade:{desenvolvimento:9,auditoria:9},resumo:true,
+      sessao:{...sessao,autorizadas:ids.map(id=>({id,plano:'demo',versao:'1',prova:'plano/'+id}))}}
+    const plano=()=>ciclo(0,0,opts).ciclo.despachos
+    const antes=ids.map(sha)
+    assert.deepEqual(plano().map(d=>d.id),Array.from('bacdghi'))
+    assert.ok(plano().every(d=>d.modo==='subagentes' && d.modeloSugerido===(plataforma==='claude'?'Opus 5.6':'Astra 6.3')))
+    assert.deepEqual(ids.map(sha),antes)
+    assert.deepEqual(ciclo(0,2,{...opts,pausa:true}).ciclo.despachos,[])
+    assert.deepEqual(ciclo().ciclo.despachos.map(d=>d.id),['b'])
+    for(const [id,field] of [['a','branch'],['c','worktree']]){
+      const a=ler(id)
+      a.refs[field]=ler('b').refs[field]
+      salvar(a)
+    }
+    assert.deepEqual(plano().map(d=>d.id),Array.from('bdefghi'))
+    for(const id of ['a','b','c'])salvar({...ler(id),responsavel:'chat-1'})
+    gravar({...reserva812,executor:'exec-a',modo:'subagentes'})
+    assert.deepEqual(plano().map(d=>d.id),Array.from('cdeghi'))
+    assert.deepEqual(ciclo(0,0,{...opts,capacidade:{desenvolvimento:1,auditoria:1}}).ciclo.despachos.map(d=>d.id),['c','g'])
+  })
+}

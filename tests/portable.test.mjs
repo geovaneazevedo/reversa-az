@@ -79,9 +79,12 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     versions[task] = JSON.parse(result).versao
   }
 
+  const delegar = ['codex','claude'].includes(plataforma)
+  const executor = delegar ? 'implementer' : autor
+  const modo = delegar ? 'subagentes' : 'direto'
   const task = {
     id, rito: 4, tipo: 'implementacao', mudanca: 'regra', tela: false,
-    responsavel: 'implementer', objetivo: 'Local exercise', etapa: 'requirements', proxima: 'Plan', estado: 'aberta',
+    responsavel: plataforma === 'codex' ? autor : 'implementer', objetivo: 'Local exercise', etapa: 'requirements', proxima: 'Plan', estado: 'aberta',
     refs: { branch: 'demo', worktree: 'sandbox', sha: null },
     continuidade: { ...plan, prioridade: 1, prova: 'fixture/plan', historico: [] },
     eventos: [], decisoes: ['Local exercise'], bloqueios: [], dependencias: [],
@@ -99,7 +102,7 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
   assert.match(transition({ ...open, modulos: ['servico-stock'] }, 1, other), /first.*servico-stock/)
   transition({ ...open, modulos: [], analise }, 0, other)
   const direct = {
-    tipo: 'reserva', executor: autor, plataforma, modo: 'direto', modelo: 'fixture', esforco: 'medio',
+    tipo: 'reserva', executor, plataforma, modo, modelo: 'fixture', esforco: 'medio',
     natureza: 'rotina', proxima: 'Check', acesso: {
       turno: 'sample', area: 'sandbox', git: true, escrita: true, testes: true, prova: 'fixture/access',
     },
@@ -108,8 +111,9 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     const action = { ...direct, etapa, skill, acao: etapa }
     if (etapa === 'auditoria') Object.assign(action, { natureza: 'auditoria', risco: 'rotina', motivoRisco: 'Sample' })
     const prova = etapa === 'tdd' ? 'vermelho: sample' : 'evidence/' + etapa
+    if (etapa === 'implementacao' && task.responsavel !== autor) transition({ ...action, executor: 'another' }, 1)
     transition(action)
-    transition({ ...action, tipo: 'relato', situacao: 'entrega', prova, base: sha, sha,
+    transition({ ...action, autor: executor, tipo: 'relato', situacao: 'entrega', prova, base: sha, sha,
       ...(etapa === 'testes' && { comando: 'node --test', total: 1 }) }, 2)
     transition({ ...action, tipo: 'retorno', sha, provaEntrega: prova, prova: 'checked/' + etapa })
   }
@@ -120,9 +124,9 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
   assert.equal(state.versao, versions[id])
   const [reservation, report] = file().eventos
   assert.equal(reservation.plataforma, plataforma)
-  assert.equal(reservation.modo, 'direto')
-  assert.equal(reservation.executor, autor)
-  assert.equal(report.autor, autor)
+  assert.equal(reservation.modo, modo)
+  assert.equal(reservation.executor, executor)
+  assert.equal(report.autor, executor)
   assert.equal(report.modeloEfetivo, undefined)
   if (!review) return
 

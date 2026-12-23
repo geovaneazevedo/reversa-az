@@ -79,9 +79,12 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     versions[task] = JSON.parse(result).versao
   }
 
+  const delegar = ['codex','claude'].includes(plataforma)
+  const executor = delegar ? 'implementer' : autor
+  const modo = delegar ? 'subagentes' : 'direto'
   const task = {
     id, rito: 4, tipo: 'implementacao', mudanca: 'regra', tela: false,
-    responsavel: 'implementer', objetivo: 'Local exercise', etapa: 'requirements', proxima: 'Plan', estado: 'aberta',
+    responsavel: plataforma === 'codex' ? autor : 'implementer', objetivo: 'Local exercise', etapa: 'requirements', proxima: 'Plan', estado: 'aberta',
     refs: { branch: 'demo', worktree: 'sandbox', sha: null },
     continuidade: { ...plan, prioridade: 1, prova: 'fixture/plan', historico: [] },
     eventos: [], decisoes: ['Local exercise'], bloqueios: [], dependencias: [],
@@ -99,7 +102,7 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
   assert.match(transition({ ...open, modulos: ['servico-stock'] }, 1, other), /first.*servico-stock/)
   transition({ ...open, modulos: [], analise }, 0, other)
   const direct = {
-    tipo: 'reserva', executor: autor, plataforma, modo: 'direto', modelo: 'fixture', esforco: 'medio',
+    tipo: 'reserva', executor, plataforma, modo, modelo: 'fixture', esforco: 'medio',
     natureza: 'rotina', proxima: 'Check', acesso: {
       turno: 'sample', area: 'sandbox', git: true, escrita: true, testes: true, prova: 'fixture/access',
     },
@@ -108,8 +111,9 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     const action = { ...direct, etapa, skill, acao: etapa }
     if (etapa === 'auditoria') Object.assign(action, { natureza: 'auditoria', risco: 'rotina', motivoRisco: 'Sample' })
     const prova = etapa === 'tdd' ? 'vermelho: sample' : 'evidence/' + etapa
+    if (etapa === 'implementacao' && task.responsavel !== autor) transition({ ...action, executor: 'another' }, 1)
     transition(action)
-    transition({ ...action, tipo: 'relato', situacao: 'entrega', prova, base: sha, sha,
+    transition({ ...action, autor: executor, tipo: 'relato', situacao: 'entrega', prova, base: sha, sha,
       ...(etapa === 'testes' && { comando: 'node --test', total: 1 }) }, 2)
     transition({ ...action, tipo: 'retorno', sha, provaEntrega: prova, prova: 'checked/' + etapa })
   }
@@ -120,9 +124,9 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
   assert.equal(state.versao, versions[id])
   const [reservation, report] = file().eventos
   assert.equal(reservation.plataforma, plataforma)
-  assert.equal(reservation.modo, 'direto')
-  assert.equal(reservation.executor, autor)
-  assert.equal(report.autor, autor)
+  assert.equal(reservation.modo, modo)
+  assert.equal(reservation.executor, executor)
+  assert.equal(report.autor, executor)
   assert.equal(report.modeloEfetivo, undefined)
   if (!review) return
 
@@ -142,16 +146,26 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
   assert.equal(check().seguinte, 'revisao')
 
   const reviewAction = { ...direct, etapa: 'revisao', acao: 'review', skill: 'controle-revisao' }
-  assert.match(transition(reviewAction, 1), /revisão|distinto|independ/i)
+  assert.notEqual(executor, autor)
+  assert.match(transition({ ...reviewAction, executor: autor }, 1), /Revisão exige executor distinto da coordenação/)
+  // A delegated implementer can differ from the task owner. In that case the
+  // implementation history, rather than the owner check, rejects the reservation.
+  assert.equal(transition(reviewAction, 1).trim(), task.responsavel === executor
+    ? 'Revisão sem independência' : 'Confira skill, executor, unidade e modelo')
   const destino = { plataforma: 'gemini', autor: 'second-session' }
   const message = { tipo: 'colaboracao', chave: 'request', sha, assunto: 'Review sample' }
-  transition({ ...message, evento: 'auditar', tecnico: true, plataforma, destino, prova: 'fixture/request' })
+  const request = { ...message, evento: 'auditar', tecnico: true, plataforma, destino, prova: 'fixture/request' }
+  for (const self of [autor, executor]) {
+    assert.match(transition({ ...request, destino: { ...destino, autor: self } }, 1), /Confira o destino da mensagem/)
+  }
+  transition(request)
   const independent = { ...reviewAction, modo: 'subagentes', plataforma: destino.plataforma, executor: destino.autor, pedido: message.chave }
   transition({ ...independent, pedido: undefined, plataforma, executor: 'third-session' }, 1)
   transition({ ...independent, pedido: 'other-request' }, 1)
   transition({ ...independent, executor: 'third-session' }, 1)
   assert.equal(check().seguinte, 'revisao')
   transition(independent)
+  assert.equal(file().eventos.at(-1).executor, destino.autor)
   const verdict = { veredito: 'aprovado', prova: 'fixture/verdict' }
   const response = { ...message, ...destino, ...verdict, evento: 'responder' }
   transition({ ...response, autor }, 1)

@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { candidato, cartao, check, conferirPlano, identidade, idPattern, impedimento, solicitarAcesso, text, versao } from "./check.mjs";
+import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, impedimentoExecutor, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
 import { conferirModo, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
@@ -15,13 +15,25 @@ function diagnosticar(acesso, area, leitura) {
   return faltas;
 }
 
+// Só na escrita. A releitura, os relatos e os recibos seguem a reserva que os originou.
+function conferirDelegacao(op, fila) {
+  if (op.modo === "direto" && !["gemini", "antigravity", "opencode"].includes(op.plataforma))
+    throw Error("A coordenação precisa delegar a um subagente");
+  if (!delega(op.plataforma) || op.etapa === "revisao") return;
+  const motivo = impedimentoExecutor(fila, op.autor, op.executor);
+  if (motivo) throw Error(motivo);
+}
+
 function conferirExecutor(tarefa, op, sha, dados = op) {
   const { executor, etapa } = op;
   const direto = conferirModo(dados, op);
   if (!text(executor))
     throw Error("Indique executor distinto da coordenação");
   const responsavel = identidade(executor) === identidade(tarefa.responsavel);
-  if (etapa === "implementacao" && !direto && !responsavel) throw Error("Implementação fora da atribuição");
+  // A titular que constava como responsável delega esta ação, sem trocar a autoria do histórico.
+  const delegada = delega(dados.plataforma) && dados.modo === "subagentes" && tarefa.colaboracao &&
+    dados.autor === tarefa.responsavel;
+  if (etapa === "implementacao" && !direto && !responsavel && !delegada) throw Error("Implementação fora da atribuição");
   if (etapa === "revisao" && (responsavel || tarefa.eventos.some(e =>
       e.tipo === "prova" && e.etapa === "implementacao" && e.sha === sha && identidade(e.autor) === identidade(executor))))
     throw Error("Revisão sem independência");
@@ -59,7 +71,11 @@ function registrar(tarefa, op, atual) {
     const ultima = tarefa.eventos.findLast(item => ["reserva", "recibo", "cancelamento"].includes(item.tipo));
     if (atual.pendentes.length || ultima?.tipo !== "cancelamento" || ultima.acao !== anterior ||
         atual.confirmadas.includes(acao) || atual.canceladas.includes(acao)) throw Error("Confira o cancelamento");
-    conferirExecutor(tarefa, { autor, executor, etapa }, tarefa.refs.sha);
+    const atribuicao = { autor, executor, etapa, plataforma: op.plataforma, modo: "subagentes" };
+    if (atual.colaboracao && op.plataforma !== atual.colaboracao.titular.plataforma)
+      throw Error("Confira a plataforma da titular");
+    conferirDelegacao(atribuicao, fila);
+    conferirExecutor(tarefa, atribuicao, tarefa.refs.sha);
     conferirAuditoria(tarefa, { autor, executor, etapa, auditoriaProduto: c.auditoriaProduto });
     Object.assign(e, { anterior, acao, executor });
   } else if (confirmar) {
@@ -168,8 +184,13 @@ function transicao(tarefa, op) {
       throw Error("Referência histórica exclusiva da reconciliação");
     if (bloqueada) {
       if (anterior?.escopo) {
-        if (anterior.acao !== acao || anterior.etapa !== etapa || identidade(anterior.executor) !== identidade(executor) ||
-            Object.keys(escopo).some(k => !isDeepStrictEqual(anterior.escopo[k], escopo[k])))
+        // Um impedimento direto anterior à 8.13 ainda não iniciou execução.
+        // Só a mesma titular com prova nova e acesso completo pode delegar a mesma ação.
+        const converter = anterior.escopo.modo === "direto" && delega(plataforma) &&
+          escopo.modo === "subagentes" && anterior.autor === autor && anterior.executor === autor && !faltas.length;
+        const esperado = converter ? { ...anterior.escopo, modo: "subagentes" } : anterior.escopo;
+        if (anterior.acao !== acao || anterior.etapa !== etapa || (!converter && identidade(anterior.executor) !== identidade(executor)) ||
+            Object.keys(escopo).some(k => !isDeepStrictEqual(esperado[k], escopo[k])))
           throw Error("Ação ou escopo divergente do impedimento");
       } else if (!faltas.length || anterior?.etapa !== etapa || evidencia !== "eventos/" + (eventos.indexOf(anterior) + 1)) {
         throw Error("Reconcilie o impedimento antigo e registre as faltas antes da retomada");
@@ -273,8 +294,10 @@ function aplicar(id, esperado, op) {
     }
     if (tarefa.id !== id) throw Error("Identificador divergente");
     conferirFormato(tarefa);
-    if (op.tipo === "reserva" || (op.tipo === "operador" && op.etapa === "drenagem"))
-      conferirFila(id, op, check);
+    if (op.tipo === "reserva" || (op.tipo === "operador" && op.etapa === "drenagem")) {
+      const fila = conferirFila(id, op, check);
+      if (op.tipo === "reserva") conferirDelegacao(op, fila);
+    }
     const resultado = nova ? {} : op.tipo === "entrega-direta" ? entregarDireto(tarefa, op) : transicao(tarefa, op);
     writeFileSync(temp, "", { flag: "wx" });
     criado = true;

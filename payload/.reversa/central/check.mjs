@@ -167,6 +167,47 @@ function proximaOperacao(t, atual, sessao) {
   return { operacao: v || t.ciclo ? "reservar" : "abrir" };
 }
 
+export const delega = plataforma => ["claude", "codex"].includes(plataforma);
+
+// Compartilhado pela reserva e pela fila quando a identidade já está determinada.
+export function impedimentoExecutor(fila, autor, executor) {
+  if (!text(autor) || !exigirV8().sessaoValida(executor) || /^az89[-_]/i.test(executor))
+    return "Indique a identidade real do subagente";
+  const normalizar = valor => identidade(valor).replace(/[-_]/g, "");
+  const id = normalizar(executor);
+  if (!id || id === normalizar(autor)) return "Uma titular não pode ser a executora";
+  for (const { tarefa, atual } of fila.itens.values()) {
+    if (atual.estado === "concluida") continue;
+    const titular = atual.colaboracao?.titular ?? titularLegada(tarefa);
+    if ((titular && normalizar(titular.autor) === id) || Object.values(atual.titulares).some(t => normalizar(t) === id))
+      return "Uma titular não pode ser a executora";
+  }
+}
+
+// Projeta ocupação sem criar agentes, atribuições ou uma segunda lista de conflitos.
+function planejar(fila, sessao, prontas, capacidade) {
+  const vagas = { ...capacidade };
+  const projecao = { ...fila, abertas: [...fila.abertas] };
+  const despachos = [];
+  for (const { id, etapa, operacao, continuidade, troca } of prontas) {
+    if (operacao !== "reservar" || etapa === "revisao") continue;
+    const auditoriaProduto = continuidade.auditoriaProduto;
+    const grupo = auditoriaProduto ? "auditoria" : "desenvolvimento";
+    if (!vagas[grupo]) continue;
+    const { tarefa } = fila.itens.get(id);
+    const executor = troca?.executor ?? (identidade(tarefa.responsavel) === identidade(sessao.autor) ? undefined : tarefa.responsavel);
+    const reserva = { tipo: "reserva", etapa, autor: sessao.autor, executor, auditoriaProduto, refs: tarefa.refs };
+    if (restricaoFila(projecao, tarefa, reserva)) continue;
+    const simples = !tarefa.tela && !tarefa.ciclo && ["qualidade", "esclarecimentos", "acoes", "adendo"].includes(etapa);
+    const modeloSugerido = sessao.plataforma === "claude"
+      ? (simples ? "Sonnet 5.6" : "Opus 5.6") : (simples ? "Sol 6.1" : "Astra 6.3");
+    despachos.push({ id, etapa, grupo, modo: "subagentes", modeloSugerido });
+    projecao.abertas.push(reserva);
+    vagas[grupo]--;
+  }
+  return despachos;
+}
+
 // A posição lida orienta o coordenador. Só transition registra uma decisão ou reserva.
 function orientar(fila, sessao, tarefas, proxima, pausa) {
   if (sessao?.intencao !== "continuar" || typeof pausa !== "boolean")
@@ -262,7 +303,12 @@ function consultarFila(op, ciclo) {
           acesso: { leitura: true, escrita: false, git: "dispensado", testes: "dispensado" } };
         if (viaCLI(v, t.refs, previa)) Object.assign(reserva, previa);
       }
-      motivo = restricaoFila(fila, t, reserva, sessao?.autor ?? op.autor);
+      const titular = v?.titular ?? titularLegada(t);
+      const autor = sessao?.autor ?? op.autor ?? titular?.autor;
+      const fixo = atual.troca || auditoriaProduto || (etapa === "implementacao" && !(v && t.responsavel === autor));
+      if (fixo && !assumir && etapa !== "revisao" && delega(titular?.plataforma ?? sessao?.plataforma ?? op.plataforma))
+        motivo = impedimentoExecutor(fila, autor, executor);
+      motivo ??= restricaoFila(fila, t, reserva, sessao?.autor ?? op.autor);
       if (!motivo && !capacidade[auditoriaProduto ? "auditoria" : "desenvolvimento"] &&
           !viaCLI(v, t.refs, reserva)) motivo = "Aguardar vaga local";
     }
@@ -273,14 +319,16 @@ function consultarFila(op, ciclo) {
     || (a.id < b.id ? -1 : 1));
   const prontas = tarefas.filter(t => !t.motivo);
   const elegiveis = prontas.map(t => t.id);
+  const andamento = ciclo && orientar(fila, sessao, tarefas, elegiveis[0] ?? null, op.pausa);
+  if (ciclo && delega(sessao.plataforma)) andamento.despachos = planejar(fila, sessao, prontas, capacidade);
   if (op.resumo === true && ciclo) {
     const resumir = ({ id, etapa, motivo, operacao }) => ({ id, etapa, motivo, operacao });
     return { recomendacao: prontas.length ? resumir(prontas[0]) : null, elegiveis,
       tarefas: tarefas.filter(t => sessao?.provas.has(t.id)).map(resumir),
-      ciclo: orientar(fila, sessao, tarefas, elegiveis[0] ?? null, op.pausa) };
+      ciclo: andamento };
   }
   return { recomendacao: prontas[0] ?? null, elegiveis, tarefas,
-    ...(ciclo && { ciclo: orientar(fila, sessao, tarefas, prontas[0]?.id ?? null, op.pausa) }) };
+    ...(ciclo && { ciclo: andamento }) };
 }
 
 // Tempos de parede entre eventos. Não representam CPU, tokens ou trabalho exclusivo.

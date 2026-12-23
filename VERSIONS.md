@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.13.0
+
+[Coordenação e execução](payload/.reversa/central/README.md#coordenação-813) separadas nas novas reservas do Codex e do Claude Code. O ciclo sugere despachos e modelos após a conferência dos retornos. As sessões preservam o histórico, as reservas existentes e a revisão independente. Gemini CLI, Antigravity e OpenCode mantêm a escolha de modo. Releia os guias atualizados na próxima transição segura.
+
 ## v8.12.0
 
 [Fluxo rápido](payload/.reversa/central/README.md#ritmo-da-execução-812) com saída compacta opcional, entregas para conferir antes da espera, tempos por etapa e publicação atômica de relato e recibo no modo direto. Histórico e autorizações compatíveis, sem migração da fila. Recarregue as instruções e os módulos juntos. Não há aceite automático nem alteração de filtros, capacidade ou agenda.

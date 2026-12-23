@@ -10,7 +10,7 @@ function model() {
 }
 const fields = 'git node gh login projeto pacote instalacao politica remoto privado commit central'.split(' ')
 const sample = {
-  schema: 'reversa-az/1', versao: '8.12.0',
+  schema: 'reversa-az/1', versao: '8.13.0',
   ...Object.fromEntries(fields.map(field => [field, 'ok']))
 }
 
@@ -79,7 +79,7 @@ test('pedidos exigem origem aprovada e distinguem simulação, autorização e r
   const session = newSession(0, 'a', '123')
   const request = (step, states, shared = true) => agentRequest(step, session, shared, states, false, false)
   const local = request(0, {}, false)
-  for (const part of ['geovaneazevedo/reversa-az', 'v8.12.0', 'git rev-parse HEAD', 'manifest.mjs --check', 'independente']) {
+  for (const part of ['geovaneazevedo/reversa-az', 'v8.13.0', 'git rev-parse HEAD', 'manifest.mjs --check', 'independente']) {
     assert.ok(local.includes(part))
   }
   assert.doesNotMatch(local, /--github|gh auth login/)

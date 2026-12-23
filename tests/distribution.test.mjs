@@ -55,3 +55,19 @@ test('rejeita versão divergente, skills sem MIT e possíveis credenciais', t =>
   put(engine, 'ghp_' + 'a'.repeat(36))
   assert.match(run().stderr, /credencial/i)
 })
+
+test('guias instalados distinguem titular e executor e preservam as escolhas dos outros clientes', () => {
+  const guia = file => readFileSync(new URL('../payload/' + file, import.meta.url), 'utf8')
+  for (const file of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.reversa/central/README.md']) {
+    const texto = guia(file)
+    for (const termo of ['Codex', 'Claude Code', 'Opus 5.6', 'Sonnet 5.6', 'Astra 6.3', 'Sol 6.1',
+      'Gemini CLI', 'Antigravity', 'OpenCode', 'ciclo.despachos', 'titular', 'executor', 'subagentes']) {
+      assert.ok(texto.includes(termo), file + ' sem ' + termo)
+    }
+    assert.doesNotMatch(texto, /No primeiro pedido de trabalho, respeite a preferência vigente ou recomende execução direta/)
+  }
+  const exemplos = guia('.reversa/central/README.md').split('\n').filter(linha => linha.startsWith('{"tipo":'))
+  const diretos = exemplos.map(linha => JSON.parse(linha)).filter(a => a.modo === 'direto' || a.tipo === 'entrega-direta')
+  assert.ok(diretos.length > 0)
+  for (const a of diretos) assert.ok(!['claude', 'codex'].includes(a.plataforma))
+})

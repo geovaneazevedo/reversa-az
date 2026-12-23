@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, solicitarAcesso, text, versao } from "./check.mjs";
+import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, impedimentoExecutor, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
 import { conferirModo, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
@@ -20,16 +20,8 @@ function conferirDelegacao(op, fila) {
   if (op.modo === "direto" && !["gemini", "antigravity", "opencode"].includes(op.plataforma))
     throw Error("A coordenação precisa delegar a um subagente");
   if (!delega(op.plataforma) || op.etapa === "revisao") return;
-  const normalizar = valor => identidade(valor).replace(/[-_]/g, "");
-  if (!text(op.autor) || !text(op.executor) || op.executor.trim() !== op.executor ||
-      !idPattern.test(op.executor) || op.executor.startsWith("-") || /^az89[-_]/i.test(op.executor))
-    throw Error("Indique a identidade real do subagente");
-  const executor = normalizar(op.executor);
-  if (!executor || executor === normalizar(op.autor) ||
-      [...fila.itens.values()].some(({ atual }) => atual.estado !== "concluida" &&
-        (atual.colaboracao && normalizar(atual.colaboracao.titular.autor) === executor ||
-          Object.values(atual.titulares).some(t => normalizar(t) === executor))))
-    throw Error("Uma titular não pode ser a executora");
+  const motivo = impedimentoExecutor(fila, op.autor, op.executor);
+  if (motivo) throw Error(motivo);
 }
 
 function conferirExecutor(tarefa, op, sha, dados = op) {
@@ -192,8 +184,13 @@ function transicao(tarefa, op) {
       throw Error("Referência histórica exclusiva da reconciliação");
     if (bloqueada) {
       if (anterior?.escopo) {
-        if (anterior.acao !== acao || anterior.etapa !== etapa || identidade(anterior.executor) !== identidade(executor) ||
-            Object.keys(escopo).some(k => !isDeepStrictEqual(anterior.escopo[k], escopo[k])))
+        // Um impedimento direto anterior à 8.13 ainda não iniciou execução.
+        // Só a mesma titular com prova nova e acesso completo pode delegar a mesma ação.
+        const converter = anterior.escopo.modo === "direto" && delega(plataforma) &&
+          escopo.modo === "subagentes" && anterior.autor === autor && anterior.executor === autor && !faltas.length;
+        const esperado = converter ? { ...anterior.escopo, modo: "subagentes" } : anterior.escopo;
+        if (anterior.acao !== acao || anterior.etapa !== etapa || (!converter && identidade(anterior.executor) !== identidade(executor)) ||
+            Object.keys(escopo).some(k => !isDeepStrictEqual(esperado[k], escopo[k])))
           throw Error("Ação ou escopo divergente do impedimento");
       } else if (!faltas.length || anterior?.etapa !== etapa || evidencia !== "eventos/" + (eventos.indexOf(anterior) + 1)) {
         throw Error("Reconcilie o impedimento antigo e registre as faltas antes da retomada");

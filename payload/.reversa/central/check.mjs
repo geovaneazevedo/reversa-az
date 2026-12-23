@@ -169,6 +169,21 @@ function proximaOperacao(t, atual, sessao) {
 
 export const delega = plataforma => ["claude", "codex"].includes(plataforma);
 
+// Compartilhado pela reserva e pela fila quando a identidade já está determinada.
+export function impedimentoExecutor(fila, autor, executor) {
+  if (!text(autor) || !exigirV8().sessaoValida(executor) || /^az89[-_]/i.test(executor))
+    return "Indique a identidade real do subagente";
+  const normalizar = valor => identidade(valor).replace(/[-_]/g, "");
+  const id = normalizar(executor);
+  if (!id || id === normalizar(autor)) return "Uma titular não pode ser a executora";
+  for (const { tarefa, atual } of fila.itens.values()) {
+    if (atual.estado === "concluida") continue;
+    const titular = atual.colaboracao?.titular ?? titularLegada(tarefa);
+    if ((titular && normalizar(titular.autor) === id) || Object.values(atual.titulares).some(t => normalizar(t) === id))
+      return "Uma titular não pode ser a executora";
+  }
+}
+
 // Projeta ocupação sem criar agentes, atribuições ou uma segunda lista de conflitos.
 function planejar(fila, sessao, prontas, capacidade) {
   const vagas = { ...capacidade };
@@ -288,7 +303,12 @@ function consultarFila(op, ciclo) {
           acesso: { leitura: true, escrita: false, git: "dispensado", testes: "dispensado" } };
         if (viaCLI(v, t.refs, previa)) Object.assign(reserva, previa);
       }
-      motivo = restricaoFila(fila, t, reserva, sessao?.autor ?? op.autor);
+      const titular = v?.titular ?? titularLegada(t);
+      const autor = sessao?.autor ?? op.autor ?? titular?.autor;
+      const fixo = atual.troca || auditoriaProduto || (etapa === "implementacao" && !(v && t.responsavel === autor));
+      if (fixo && !assumir && etapa !== "revisao" && delega(titular?.plataforma ?? sessao?.plataforma ?? op.plataforma))
+        motivo = impedimentoExecutor(fila, autor, executor);
+      motivo ??= restricaoFila(fila, t, reserva, sessao?.autor ?? op.autor);
       if (!motivo && !capacidade[auditoriaProduto ? "auditoria" : "desenvolvimento"] &&
           !viaCLI(v, t.refs, reserva)) motivo = "Aguardar vaga local";
     }

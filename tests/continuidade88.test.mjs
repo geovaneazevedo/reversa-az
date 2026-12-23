@@ -350,3 +350,81 @@ for(const plataforma of ['claude','codex']){
     assert.deepEqual(ciclo(0,0,{...opts,capacidade:{desenvolvimento:1,auditoria:1}}).ciclo.despachos.map(d=>d.id),['c','g'])
   })
 }
+
+const delegada813={...reserva812,modo:'subagentes',executor:'exec-a',
+  acesso:{...reserva812.acesso,prova:'acesso/2'}}
+test('8.13 impedimento direto legado só vira delegação na mesma ação com acesso reconferido',t=>{
+  const {ler,salvar,sha,gravar}=demo(t)
+  const a=ler('a')
+  a.estado='aguardando'
+  a.bloqueios=['Acesso da sessão pendente']
+  const evento={...etapa812,tipo:'impedimento',autor:'chat-1',at:new Date(Date.UTC(2026,0,1)).toISOString(),
+    prova:'acesso/1',proxima:'Conferir acesso',faltas:['escrita'],
+    escopo:{modo:'direto',plataforma:'claude',modelo:'demo',natureza:'rotina',esforco:'medio',
+      skill:'reversa-requirements',area:'copia-a',branch:'ramo-a',base:null,git:true,testes:true}}
+  a.eventos.push(evento)
+  salvar(a)
+  const v=sha('a')
+  for(const extra of [reserva812,{acao:'outra'},{autor:'outra'},{plataforma:'codex'},{modo:undefined},
+    {acesso:{...delegada813.acesso,escrita:false}},{acesso:{...delegada813.acesso,git:'dispensado'}},
+    {modelo:'outro'},{executor:'chat-1'}]){
+    gravar({...delegada813,...extra},1,1)
+    assert.equal(sha('a'),v)
+  }
+  gravar({...delegada813,acesso:reserva812.acesso},1,2)
+  assert.equal(sha('a'),v)
+  for(const campo of ['branch','base','area']){
+    salvar({...a,eventos:[{...evento,escopo:{...evento.escopo,[campo]:'d'.repeat(40)}}]})
+    gravar(delegada813,1,1)
+  }
+  salvar(a)
+  gravar(delegada813,1)
+  const final=ler('a')
+  assert.deepEqual(final.eventos[0],evento)
+  assert.equal(final.eventos[1].executor,'exec-a')
+  assert.deepEqual(final.bloqueios,[])
+})
+
+test('8.13 titular anterior de tarefa ainda aberta é protegida mesmo com a última ação encerrada',t=>{
+  const {ler,salvar,gravar,sha}=demo(t)
+  const b=ler('b'),autor='titular-b',at=new Date(Date.UTC(2026,0,1)).toISOString()
+  delete b.colaboracao
+  b.eventos.push({...reserva812,autor,executor:autor,at,plataforma:'claude',base:null},
+    {...par812,tipo:'relato',autor,executor:autor,at,prova:'entrega/1'},
+    {...par812,tipo:'recibo',autor,executor:autor,at,proxima:'Conferir'})
+  salvar(b)
+  const v=sha('a')
+  gravar({...delegada813,executor:autor},0,1)
+  assert.equal(sha('a'),v)
+  gravar(delegada813)
+})
+
+test('8.13 uma credencial sintética não é uma identidade de subagente',t=>{
+  const {gravar,sha}=demo(t,'codex')
+  const v=sha('a')
+  gravar({...delegada813,executor:'gh'+'p_'+'x'.repeat(36)},0,1)
+  assert.equal(sha('a'),v)
+})
+
+test('8.13 titular de outra conversa não pode ocupar uma indicação de auditoria',t=>{
+  const {ler,salvar,ciclo,sessao}=demo(t)
+  const b=ler('b')
+  b.colaboracao[0].autor='outro'
+  salvar(b)
+  for(const id of ['a','c']){
+    const a=ler(id)
+    a.tipo='comando'
+    a.rito=3
+    a.etapa='resultado'
+    a.refs.sha='b'.repeat(40)
+    a.continuidade.auditoriaProduto={origem:'Operador',prova:'demo/pedido',avaliacao:'demo',rodada:1}
+    if(id==='a') a.responsavel='outro'
+    salvar(a)
+  }
+  const opts={capacidade:{desenvolvimento:1,auditoria:1},sessao:{...sessao,
+    autorizadas:[...sessao.autorizadas,{id:'c',plano:'demo',versao:'1',prova:'plano/c'}]}}
+  const r=ciclo(0,0,opts)
+  assert.equal(r.ciclo.proxima,'c')
+  assert.deepEqual(r.elegiveis,['c'])
+  assert.deepEqual(r.ciclo.despachos.map(d=>d.id),['c'])
+})

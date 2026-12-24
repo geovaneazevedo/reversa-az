@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.13.1
+
+O parecer técnico aceita nomes de arquivos SQL com prefixo de quatro dígitos e identificadores com sublinhado quando a referência exata consta no diff e passa pelos filtros de segurança. A regra também vale ao recuperar um parecer. Atualize o monitor externo junto com o perfil. Não há migração da fila nem reenvio de tentativas anteriores.
+
 ## v8.13.0
 
 [Coordenação e execução](payload/.reversa/central/README.md#coordenação-813) separadas nas novas reservas do Codex e do Claude Code. O ciclo sugere despachos e modelos após a conferência dos retornos. As sessões preservam o histórico, as reservas existentes e a revisão independente. Gemini CLI, Antigravity e OpenCode mantêm a escolha de modo. Releia os guias atualizados na próxima transição segura.

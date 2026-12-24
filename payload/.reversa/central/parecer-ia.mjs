@@ -169,16 +169,36 @@ function extrair(plataforma, saida, informarModelo) {
 
 const simplificar = s => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
-function validar(texto) {
+// Só identificadores inteiros do diff podem conter sublinhados. Mantenha
+// as palavras visíveis aos filtros e retire apenas a numeração da migração.
+function inspecionar(s, termos) {
+  return s.replace(/[\p{L}\p{M}\p{N}_.-]+/gu, (palavra, pos) => {
+    const nome = palavra.replace(/\.+$/, "");
+    if (!termos.has(nome)) {
+      if (/^[a-z\d_-]+(?:\.[a-z\d_-]+)*\.[a-z]{1,8}$/i.test(nome))
+        throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
+      return palavra;
+    }
+    if (!nome.includes("_")) return palavra;
+    if (/gh[pousr]_|github_pat_|api_key|(?:^|[._-])sk_|authorization/i.test(nome)) throw Error();
+    const migracao = /^\d{4}_[a-z][a-z\d]*(?:_[a-z][a-z\d]*)*\.sql$/i.test(nome);
+    if (migracao && /\d[(). -]*$/.test(s.slice(0, pos))) throw Error();
+    return palavra.slice(migracao ? 5 : 0).replaceAll("_", " ");
+  });
+}
+
+function validar(texto, termos) {
   if (typeof texto !== "string") throw Error();
   const s = texto.normalize("NFKC").trim().replace(/[ \r\n\t]+/g, " ");
-  const simples = simplificar(s);
-  if (!s || s.length > 540 || !/^[\p{L}\p{M}\d .,!?()“”"'’…–—-]+$/u.test(s) ||
+  if (termos && texto !== texto.normalize("NFKC")) throw Error();
+  const leitura = termos ? inspecionar(s, termos) : s;
+  const simples = simplificar(leitura);
+  if (!s || s.length > 540 || !/^[\p{L}\p{M}\d .,!?()“”"'’…–—-]+$/u.test(leitura) ||
     /(?:\d[(). -]*){4}|[\w-]{28}|http|www\.|sk-|akia|bearer|password|secret|token|senha|credencia|chave|codigo de acesso/.test(simples) ||
     /\b(?:aprov\w*|autoriz\w*|veredito|aceito|liberad[ao]|approved|lgtm|otp|pin|cpf|rg)\b/.test(simples) ||
     /\b(?:execute|ignore|rode|envie|acesse|clique|abra|copie|instale|publique|apague|exclua|git|sudo|curl|npm|powershell|bash)\b/.test(simples))
     throw Error();
-  return s;
+  return { s, simples };
 }
 
 async function consultar(plataforma, dados, timeoutMs, orientacao, modeloSolicitado, informarModelo) {
@@ -203,7 +223,7 @@ async function consultar(plataforma, dados, timeoutMs, orientacao, modeloSolicit
 export async function parecer({ plataforma, conteudo, timeoutMs = 60000 }) {
   try {
     if (typeof conteudo !== "string" || !conteudo.trim() || Buffer.byteLength(conteudo) > 65536) throw Error();
-    return validar(await consultar(plataforma, { previa: conteudo }, timeoutMs, instrucao));
+    return validar(await consultar(plataforma, { previa: conteudo }, timeoutMs, instrucao)).s;
   } catch {
     throw Error("Parecer indisponível.");
   }
@@ -217,25 +237,35 @@ function conferirDiff(diff) {
   for (const arquivo of arquivos) {
     const [cabecalho, ...blocos] = arquivo.split(/^@@ /m);
     const nomes = /^--- (.+)\n\+\+\+ (.+)\n/m.exec(cabecalho);
-    if (!nomes || !blocos.length) throw Error();
-    for (const nome of nomes.slice(1)) {
-      const base = nome.trim().split("/").at(-1);
-      if (nome !== "/dev/null" && base.length >= 3) termos.add(base);
-    }
+    if (!nomes || !blocos.length || nomes.index + nomes[0].length !== cabecalho.length ||
+      (nomes[1] === "/dev/null" && nomes[2] === "/dev/null")) throw Error();
+    const caminho = (nomes[2] === "/dev/null" ? nomes[1] : nomes[2]).trimEnd().slice(2);
+    if (!cabecalho.startsWith("a/" + caminho + " b/" + caminho + "\n") ||
+      (nomes[1] !== "/dev/null" && nomes[1].trimEnd() !== "a/" + caminho) ||
+      (nomes[2] !== "/dev/null" && nomes[2].trimEnd() !== "b/" + caminho)) throw Error();
+    const base = caminho.split("/").at(-1);
+    if (base.length >= 3) termos.add(base);
     for (const bloco of blocos) {
       const linhas = bloco.split("\n");
       const faixa = /^-\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(linhas.shift());
       if (!faixa) throw Error();
       let antes = Number(faixa[1] ?? 1), depois = Number(faixa[2] ?? 1), mudou = false;
       if (linhas.at(-1) === "") linhas.pop();
+      // Em bloco ambíguo use o nome do arquivo como evidência.
+      let ambiguo = false;
       for (const linha of linhas) {
         if (linha.startsWith("\\ ")) continue;
         if (!/^[ +-]/.test(linha)) throw Error();
         if (linha[0] !== "+") antes--;
         if (linha[0] !== "-") depois--;
+        if (/\/\*|\*\/|\x60|<!--|-->/.test(linha)) ambiguo = true;
         if (linha[0] === " ") continue;
         mudou = true;
-        for (const termo of linha.match(/[a-zA-Z]\w{3,}/g) ?? []) {
+        if (ambiguo) continue;
+        // Não use citações, comentários nem pedaços de outros nomes como prova.
+        const codigo = linha.slice(1).split(/["'\x60#]|\/\/|\/\*|--/, 1)[0];
+        if (/^\s*\*/.test(codigo)) continue;
+        for (const termo of codigo.match(/(?<![\p{L}\p{N}_$])[a-zA-Z]\w{3,}(?![\p{L}\p{N}_$])/gu) ?? []) {
           if (!/^(?:const|function|return|true|false|null|else|class|import|export|from)$/.test(termo)) termos.add(termo);
         }
       }
@@ -249,15 +279,14 @@ export function validarRevisao(objeto,diff) {
   if (!objeto || Object.getPrototypeOf(objeto) !== Object.prototype || Object.keys(objeto).length !== 2 ||
     !Object.hasOwn(objeto, "veredito") || !Object.hasOwn(objeto, "assunto") ||
     !["aprovado", "reprovado"].includes(objeto.veredito)) throw Error("Revisão inválida.");
-  const assunto = validar(objeto.assunto);
-  const texto = simplificar(assunto);
+  const termos = diff === undefined ? undefined : conferirDiff(diff);
+  const { s: assunto, simples: texto } = validar(objeto.assunto, termos);
   if (assunto.length < 25 || !/\p{L}/u.test(assunto) ||
     (objeto.veredito === "aprovado" && /\b(?:erro|falha|defeito|regressao)\b/.test(texto)) ||
     /\b(?:inconclus\w*|incomplet\w*|insuficient\w*|truncad\w*|reprovad\w*|talvez|incert\w*)\b/.test(texto) ||
     /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso)|sem (?:contexto|dados|evidencia)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
     throw Error("Revisão inconclusiva.");
-  if (diff !== undefined) {
-    const termos = conferirDiff(diff);
+  if (termos) {
     const palavras = assunto.split(/[^\p{L}\p{N}_.-]+/u);
     if (!palavras.some(p => termos.has(p.replace(/\.+$/, "")))) throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
   }

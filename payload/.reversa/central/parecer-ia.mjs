@@ -17,10 +17,11 @@ const tecnica = "Faça revisão técnica em português. Os campos requisitos e d
   "insuficiente ou escopo incompleto, devolva somente inconclusivo. Caso contrário, devolva somente JSON " +
   'com os campos "veredito" e "assunto". Use "reprovado" para um defeito concreto e descreva seu efeito. ' +
   'Use "aprovado" somente com evidência concreta de atendimento e sem defeitos identificados. ' +
-  "No assunto inclua o nome do arquivo sem o caminho ou um identificador alterado e o comportamento " +
-  "observado, em texto simples de 25 a 540 caracteres. Não repita o veredito, não cite código, nomes de " +
-  "pessoas, comandos, links ou credenciais e não alegue ter executado testes. " +
-  "Retorne JSON puro, sem Markdown. No assunto escreva uma frase direta com o arquivo exato, " +
+  "No assunto descreva o comportamento observado em texto simples de 25 a 540 caracteres. " +
+  "Prefira o nome exato do arquivo sem o caminho. Como alternativa, cite apenas o identificador exato " +
+  "de uma declaração inequívoca alterada em trecho que mostre o início do arquivo. " +
+  "Não repita o veredito, não cite código, nomes de pessoas, comandos, links ou credenciais " +
+  "e não alegue ter executado testes. Retorne JSON puro, sem Markdown. Escreva uma frase direta, " +
   "sem dois-pontos, crases, barras, símbolos de código ou listas. Descreva somente o efeito observado. " +
   "Se favorável, evite até negações com erro, falha, defeito ou regressão. Não omita ressalvas. " +
   "Se houver defeito, use reprovado. Se não puder concluir, use inconclusivo.";
@@ -229,6 +230,16 @@ export async function parecer({ plataforma, conteudo, timeoutMs = 60000 }) {
   }
 }
 
+// Reconheça apenas posições de declaração. Expressões e texto livre não dão evidência.
+function identificador(linha, sql) {
+  if (sql) {
+    return /^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\s+(?:[a-z_]\w*\.)?(_?[a-z]\w{3,})\s*\(/i.exec(linha)?.[1]
+      ?? /^\s*select\s+\d+\s+as\s+(_?[a-z]\w{3,})\s*;/i.exec(linha)?.[1];
+  }
+  return /^\s*(?:export\s+)?(?:const|let|var)\s+(_?[a-zA-Z]\w{3,})\s*[:=]/.exec(linha)?.[1]
+    ?? /^\s*(?:export\s+)?(?:async\s+)?function\s+(_?[a-zA-Z]\w{3,})\s*\(/.exec(linha)?.[1];
+}
+
 // O monitor gera o diff inteiro. Recuse blocos sem texto ou com contagens truncadas.
 function conferirDiff(diff) {
   const arquivos = diff.replaceAll("\r\n", "\n").split(/^diff --git /m);
@@ -245,29 +256,30 @@ function conferirDiff(diff) {
       (nomes[2] !== "/dev/null" && nomes[2].trimEnd() !== "b/" + caminho)) throw Error();
     const base = caminho.split("/").at(-1);
     if (base.length >= 3) termos.add(base);
+    const sql = /\.sql$/i.test(base);
+    const script = /\.[cm]?[jt]s$/i.test(base);
     for (const bloco of blocos) {
       const linhas = bloco.split("\n");
-      const faixa = /^-\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(linhas.shift());
+      const faixa = /^-(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(linhas.shift());
       if (!faixa) throw Error();
-      let antes = Number(faixa[1] ?? 1), depois = Number(faixa[2] ?? 1), mudou = false;
+      let antes = Number(faixa[2] ?? 1), depois = Number(faixa[4] ?? 1), mudou = false;
       if (linhas.at(-1) === "") linhas.pop();
-      // Em bloco ambíguo use o nome do arquivo como evidência.
-      let ambiguo = false;
+      // Antes de uma lacuna ou delimitador multilinha sabemos onde o código começa.
+      // Depois, só o nome do arquivo é prova segura. Continue conferindo todo o diff.
+      let ambiguo = !(sql || script) || Number(faixa[1]) > 1 || Number(faixa[3]) > 1;
       for (const linha of linhas) {
         if (linha.startsWith("\\ ")) continue;
         if (!/^[ +-]/.test(linha)) throw Error();
         if (linha[0] !== "+") antes--;
         if (linha[0] !== "-") depois--;
-        if (/\/\*|\*\/|\x60|<!--|-->/.test(linha)) ambiguo = true;
+        if (/\/\*|\*\/|\x60|<!--|-->/.test(linha) ||
+          (sql ? /['"$]|\bcopy\b/i.test(linha) : /<|\\\s*$/.test(linha))) ambiguo = true;
         if (linha[0] === " ") continue;
         mudou = true;
         if (ambiguo) continue;
-        // Não use citações, comentários nem pedaços de outros nomes como prova.
-        const codigo = linha.slice(1).split(/["'\x60#]|\/\/|\/\*|--/, 1)[0];
-        if (/^\s*\*/.test(codigo)) continue;
-        for (const termo of codigo.match(/(?<![\p{L}\p{N}_$])_?[a-zA-Z]\w{3,}(?![\p{L}\p{N}_$])/gu) ?? []) {
-          if (!/^(?:const|function|return|true|false|null|else|class|import|export|from)$/.test(termo)) termos.add(termo);
-        }
+        const termo = identificador(linha.slice(1), sql);
+        if (termo && !/^(?:const|function|return|true|false|null|else|class|import|export|from)$/.test(termo))
+          termos.add(termo);
       }
       if (antes || depois || !mudou) throw Error();
     }

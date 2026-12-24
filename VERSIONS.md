@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.13.2
+
+O filtro de pareceres técnicos descarta identificadores extraídos de texto SQL entre delimitadores de dólar, expressões regulares e prosa em Markdown. Em caso de dúvida, cite o nome exato do arquivo alterado, sem o caminho. Atualize o monitor externo junto com o perfil. A fila permanece intacta e as tentativas anteriores não são reenviadas.
+
 ## v8.13.1
 
 O parecer técnico aceita nomes de arquivos SQL com prefixo de quatro dígitos e identificadores com sublinhado quando a referência exata consta no diff e passa pelos filtros de segurança. A regra também vale ao recuperar um parecer. Atualize o monitor externo junto com o perfil. Não há migração da fila nem reenvio de tentativas anteriores.

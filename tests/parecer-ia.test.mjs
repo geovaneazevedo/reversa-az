@@ -348,6 +348,55 @@ test("apenas o identificador inteiro alterado serve de referência", () => {
     assert.throws(() => validarRevisao(com(nome), diff), nome);
 });
 
+function inclusao(arquivo, linhas) {
+  return `diff --git a/${arquivo} b/${arquivo}\n--- /dev/null\n+++ b/${arquivo}\n@@ -0,0 +1,${linhas.length} @@\n` +
+    linhas.map(l => "+" + l + "\n").join("");
+}
+
+const cita = nome => ({ ...evidencia, assunto: nome + " preserva o cálculo dos descontos." });
+
+for (const [tipo, arquivo, linhas, nome] of [
+  ["cifrões SQL", "taxa.sql", ["SELECT $$ apenas_literal $$;"], "apenas_literal"],
+  ["regex JS", "taxa.js", ["const a = /apenas_literal/;"], "apenas_literal"],
+  ["regex com espaços", "taxa.ts", ["const regra = /teste apenas_literal aqui/g;"], "apenas_literal"],
+  ["prosa", "guia.md", ["O custo_total aparece no resumo."], "custo_total"],
+  ["código em documentação", "guia.md", ["const custo_total = 1;"], "custo_total"],
+  ["dados", "taxa.yml", ["custo_total: 1"], "custo_total"],
+  ["comentário SQL", "taxa.sql", ["-- SELECT 1 AS custo_total;"], "custo_total"],
+  ["comentário JS", "taxa.js", ["// const custo_total = 1;"], "custo_total"],
+  ["comentário de bloco", "taxa.js", ["/*", "const custo_total = 1;", "*/"], "custo_total"],
+  ["template", "taxa.js", ["const texto = \x60", "const custo_total = 1;", "\x60;"], "custo_total"],
+  ["continuação JS", "taxa.ts", ['const texto = "\\', 'const custo_total = 1;";'], "custo_total"],
+  ["texto SQL", "taxa.sql", ["SELECT '", "SELECT 1 AS custo_total;", "';"], "custo_total"],
+  ["bloco SQL", "taxa.sql", ["SELECT $bloco$", "SELECT 1 AS custo_total;", "$bloco$;"], "custo_total"],
+  ["texto JSX em JS", "taxa.js", ["const exemplo = <div>", "const custo_total = 1;", "</div>;"], "custo_total"],
+  ["carga de dados SQL", "taxa.sql", ["COPY dados FROM STDIN;", "SELECT 1 AS custo_total;", "\\."], "custo_total"],
+  ["palavra reservada", "taxa.sql", ["SELECT 1 AS custo_total;"], "SELECT"],
+]) {
+  test("evidência ignora " + tipo + " e conserva o nome do arquivo", () => {
+    const diff = inclusao(arquivo, linhas);
+    assert.throws(() => validarRevisao(cita(nome), diff));
+    assert.deepEqual(validarRevisao(cita(arquivo), diff), cita(arquivo));
+  });
+}
+
+test("evidência exige contexto desde o início para excluir blocos multilinha", () => {
+  for (const fim of [" */", " \x60;", " outra linha"]) {
+    const diff = "diff --git a/taxa.js b/taxa.js\n--- a/taxa.js\n+++ b/taxa.js\n" +
+      "@@ -20,2 +20,2 @@\n-texto\n+const custo_total = 1;\n" + fim + "\n";
+    assert.throws(() => validarRevisao(cita("custo_total"), diff));
+    assert.deepEqual(validarRevisao(cita("taxa.js"), diff), cita("taxa.js"));
+  }
+});
+
+test("evidência aceita declaração alterada de JS e TS e alias de coluna SQL", () => {
+  for (const [arquivo, linha] of [["taxa.js", "const custo_total = 1;"],
+    ["taxa.ts", "export const custo_total: number = 1;"], ["taxa.sql", "SELECT 1 AS custo_total;"]]) {
+    const diff = inclusao(arquivo, [linha]);
+    assert.deepEqual(validarRevisao(cita("custo_total"), diff), cita("custo_total"));
+  }
+});
+
 test("reprovação filtrada exige conferência sem vazar a justificativa", async t => {
   const cli = simular(t, "claude", pacote);
   cli.saida = claude(JSON.stringify({ ...achado, assunto: "Em frete.js, a chave duplicada substitui uma tarifa." }));
@@ -413,6 +462,8 @@ test("Claude 2.1 envia contrato explícito para o assunto e conserva a validaç�
   const guia = cli.chamadas[0].args.at(-1);
   assert.match(guia, /erro, falha, defeito ou regressão/);
   assert.match(guia, /sem dois-pontos/);
+  assert.match(guia, /prefira o nome exato do arquivo sem o caminho/i);
+  assert.match(guia, /declaração inequívoca.*início do arquivo/);
 });
 
 test("classifica sem revelar resposta, aceita só evidência real e preserva negativa", async t => {

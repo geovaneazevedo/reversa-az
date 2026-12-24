@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
@@ -53,7 +53,8 @@ async function preparar(t) {
   }))
   publicar()
   await rodar({ modo: 'autorizar', id: 'exemplo', chave: pedido.chave, digest: hash(texto), pedido: hash(JSON.stringify(pedido)) })
-  return { rodar, remoto, chamadas: () => chamadas, executar, local }
+  const retornos = () => readdirSync(join(cwd, '.git/az-monitor')).filter(p => p.endsWith('.retorno'))
+  return { rodar, remoto, retornos, chamadas: () => chamadas, executar, local }
 }
 
 // O segundo escritor muda o ramo bare depois que o monitor leu o primeiro SHA.
@@ -105,4 +106,67 @@ for (const tipo of ['continua', 'historico', 'remocao']) test('recusa a leitura 
   assert.equal(envios, 1)
   assert.equal(disputas, tipo === 'continua' ? 4 : 1)
   assert.equal(f.chamadas(), 0)
+})
+
+// Intervenções só depois do parecer. Uma leitura incerta não é uma disputa de push.
+function entrega(t, f, caso) {
+  const { executar, remoto, local } = f
+  let envios = 0, leituras = 0
+  function avancar() {
+    const pai = remoto('rev-parse', ref)
+    const novo = remoto('commit-tree', pai + '^{tree}', '-p', pai, '-m', 'Outro escritor')
+    remoto('update-ref', ref, novo, pai)
+    return pai
+  }
+  t.after(() => { childProcess.execFileSync = executar; syncBuiltinESMExports() })
+  childProcess.execFileSync = (cmd, args, opts) => {
+    if (cmd !== 'git' || !args.includes(local)) return executar(cmd, args, opts)
+    if (args.includes('push') && ++envios === 2) {
+      if (caso === 'concorrente') avancar()
+      if (caso === 'transporte') throw Error('Falha de transporte')
+      if (caso === 'sem avanço') throw Object.assign(Error('Recusa simulada'), {
+        status: 1, stdout: Buffer.from('!\t' + args.at(-1) + '\t[rejected] (fetch first)\n')
+      })
+    }
+    if (!f.chamadas() || !args.includes('ls-remote') || (caso === 'após envio' && envios < 2))
+      return executar(cmd, args, opts)
+    leituras++
+    const anterior = caso === 'recuo' && leituras === 1 && avancar()
+    const saida = executar(cmd, args, opts)
+    if (caso === 'instável' && leituras <= 3) avancar()
+    if (anterior) remoto('update-ref', ref, anterior, saida.toString().split('\t')[0])
+    if (caso === 'após envio' && leituras === 1) {
+      const pai = saida.toString().split('\t')[0]
+      remoto('update-ref', ref, pai + '^', pai)
+    }
+    return saida
+  }
+  syncBuiltinESMExports()
+  return () => ({ envios, leituras })
+}
+
+for (const [caso, envios, leituras] of [
+  ['instável', 1, 4], ['recuo', 1, 2], ['após envio', 2, 2],
+  ['transporte', 2, 2], ['sem avanço', 2, 4]
+]) test('conciliação preserva o retorno sem nova escrita · ' + caso, async t => {
+  const f = await preparar(t)
+  const contagem = entrega(t, f, caso)
+  assert.equal((await f.rodar()).estado, 'reconciliar')
+  assert.deepEqual(contagem(), { envios, leituras })
+  assert.equal(f.chamadas(), 1)
+  assert.equal(f.retornos().length, 1)
+  assert.equal(f.remoto('ls-tree', '-r', '--name-only', ref, '--', '.reversa/monitor').split('\n').length, 1)
+  const tarefa = JSON.parse(f.remoto('show', ref + ':' + arquivo))
+  assert.ok(!tarefa.colaboracao.some(e => e.evento === 'responder'))
+})
+
+test('recusa Git por avanço concorrente comprovado permite entregar sem repetir o parecer', async t => {
+  const f = await preparar(t)
+  const contagem = entrega(t, f, 'concorrente')
+  assert.equal((await f.rodar()).estado, 'entregue')
+  assert.equal(contagem().envios, 3)
+  assert.equal(f.chamadas(), 1)
+  assert.equal(f.retornos().length, 0)
+  const tarefa = JSON.parse(f.remoto('show', ref + ':' + arquivo))
+  assert.equal(tarefa.colaboracao.filter(e => e.evento === 'responder').length, 1)
 })

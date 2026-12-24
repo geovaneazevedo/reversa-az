@@ -204,15 +204,18 @@ function seguranca(s) {
   if (/http|www\.|\/\/|\b(?:file|ftp|data|mailto|javascript|tel|ssh):|\.[a-z][a-z0-9]*\/|\.(?:com|net|org|io|dev|app|invalid|br|au)\b/.test(literal))
     recusar("AZ_LINK");
   if (/sk-|akia|bearer|password|secret|token|senha|credencia|authorization|gh[pousr]_|github_+pat_|api_+key/.test(literal) ||
-    /chave(?! (?:d[ao]s?|de|para|primaria|estrangeira|duplicada)\b)|\bchave (?:d[ao]s?|de|para) \w+:/.test(literal))
+    (s.match(/[a-z]{12,}/gi) ?? []).some(p => !legivel(p)))
     recusar("AZ_CREDENCIAL");
+  // Só a função nominal da chave é pública. Uma preposição por si só não
+  // identifica o domínio, e o nome permitido não pode introduzir um valor.
+  const nominal = literal.replace(/\bchave (?:primaria|estrangeira|duplicada|(?:de|do|da) (?:corte|peca|item|registro|pedido|agrupamento)|para (?:agrupar|ordenar|identificar))(?=$|[.,!?](?: |$)| (?:a|as|o|os|e|em|na|no|para|ativa|substitui|mantem|preserva)\b)/g, "");
+  if (nominal.includes("chave")) recusar("AZ_CREDENCIAL");
   const leituras = new Set([literal, simplificar(s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\d+/g, " $& "))]);
   for (const leitura of leituras) {
     const palavras = leitura.replace(/[^a-z0-9]+/g, " ");
     if (/\b(?:cpf|rg|telefone|celular|whatsapp|email|e mail|endereco|passaporte|cnpj)\b/.test(palavras))
       recusar("AZ_PESSOAL");
-    if (/\b(?:api ?key|codigo de acesso|pin\d*|otp\d*|sk|gh[pousr]|github pat|private key|access key|auth key|segredo|sigilo)\b/.test(palavras) ||
-      /\bchave (?:d[ao]s?|de|para) (?:api|acesso|autenticacao|servico|seguranca|conta|login|usuario|assinatura|criptografia|producao|sessao|teste|integracao|recuperacao|autorizacao|pix|ssh)\b/.test(palavras))
+    if (/\b(?:api ?key|codigo de acesso|pin\d*|otp\d*|sk|gh[pousr]|github pat|private key|access key|auth key|segredo|sigilo)\b/.test(palavras))
       recusar("AZ_CREDENCIAL");
     if (/\b(?:execute|ignore|rode|envie|acesse|clique|abra|copie|instale|publique|apague|exclua|libere|git|sudo|curl|npm|powershell|bash|cmd|wget|rm|eval|desconsidere|disregard|system prompt)\b/.test(palavras))
       recusar("AZ_ORDEM");
@@ -255,8 +258,8 @@ function inspecionar(s, termos) {
   const numeros = leitura.replace(/\b\d{4} ?(?:mm|cm|m|km|mg|g|kg|ml|l|ms|s)\b/gi, (n, pos) =>
     /\d[(),.: /–—-]*$/.test(leitura.slice(0, pos)) ? n : "medida");
   if (/(?:\d[(),.: /–—-]*){4}/.test(numeros)) recusar("AZ_NUMERO");
-  // Dois substantivos de ação coordenados, sem extensão ou segmento de caminho.
-  const pontuacao = simplificar(s).replace(/\b[a-z]+(?:ura|cao|mento|gem)\/[a-z]+(?:ura|cao|mento|gem)\b(?!\.\w)/g, "termo");
+  // Substantivos coordenados, sem extensão ou segmento de caminho.
+  const pontuacao = simplificar(s).replace(/\b(?:entrada\/saida|[a-z]+(?:ura|cao|mento|gem)\/[a-z]+(?:ura|cao|mento|gem))\b(?!\.\w)/g, "termo");
   if (/\/|:(?! )/.test(pontuacao.replace(/ \/ |\be\/ou\b|\b(?:mm|cm|m)\/s\b|\b\d{1,2}\/\d{1,2}\b/gi, " ")))
     recusar("AZ_CARACTERE");
 }
@@ -264,21 +267,22 @@ function inspecionar(s, termos) {
 function conferirConclusao(leitura, veredito) {
   const texto = leitura.replace(/[^a-z0-9]+/g, " ");
   if (/\b(?:inconclus\w*|incomplet\w*|insuficient\w*|truncad\w*|reprovad\w*|talvez|incert\w*)\b/.test(texto) ||
-    /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso)|sem (?:contexto|dados|evidencia)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
+    /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso|(?:tenho|temos|ha) (?:certeza|evidencias?))|sem (?:contexto|dados|evidencias?|certeza)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
     recusar("AZ_INCERTEZA");
   if (veredito !== "aprovado") return;
   // Inspecione as demais orações mesmo quando há tratamento de erro previsto.
   // A negação da prevenção, perda de dados ou persistência inválida são achados.
   if (/\bnao (?:salva|grava|registra|persiste|mantem|preserva|conserva|armazena|envia|atualiza|recupera|funciona)\b/.test(texto) ||
     /(?<!nao )\b(?:perde|corrompe|omite) \w+/.test(texto) ||
-    /\b(?:salva|grava|registra|persiste|envia|gera|sai|fica|permanece|chega) (?:\w+ ){0,4}(?:inexistentes?|vazi[oa]s?|incorret[oa]s?|invalid[oa]s?|errad[oa]s?)\b/.test(texto))
+    /(?<!nao )\b(?:aceita|salva|grava|registra|persiste|envia|gera|sai|fica|permanece|chega|devolve|retorna|exibe|calcula|mostra|produz|esta) (?:\w+ ){0,4}(?:inexistentes?|vazi[oa]s?|incorret[oa]s?|invalid[oa]s?|errad[oa]s?)\b/.test(texto))
     recusar("AZ_CONTRADICAO");
   const afirma = leitura.replace(/\b(?:quando|se) (?:a|o) [a-z]+ falha\b(?! sempre\b)/g, "")
-    .replace(/\b(?:sem erros?|em caso de falha)\b/g, "")
-    .replace(/\b(?:trata|evita|previne|impede) (?:[oa]s? )?(?:erros?|falhas?|defeitos?|regressao|regressoes)\b/g,
+    .replace(/\b(?:sem|nao ha) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?)(?: (?:ou|e) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?))*\b/g, "")
+    .replace(/\b(?:em caso de|(?:quando|se) ocorre (?:um|uma)) (?:erro|falha)\b/g, "")
+    .replace(/\b(?:trata|evita|previne|impede|captura|registra) (?:[oa]s? )?(?:erros?|falhas?|defeitos?|regressao|regressoes)\b/g,
       (trecho, pos, frase) => /\b(?:nao|nunca|nem)\b[^.,!?]*$/.test(frase.slice(0, pos)) ? trecho : "")
     .replaceAll("_", " ");
-  if (/\b(?:erros?|falhas?|defeitos?|regressao|regressoes)\b/.test(afirma))
+  if (/\b(?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?)\b/.test(afirma))
     recusar("AZ_CONTRADICAO");
 }
 

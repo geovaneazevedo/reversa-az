@@ -822,3 +822,65 @@ test("quatro dígitos entre palavras exigem declaração e conservam os filtros 
     "calcular13551234Cortes", "calcular1355Cortes1234", "chave1355Cortes"])
     assert.throws(() => validarRevisao(cita(nome), declaracao(nome)), nome);
 });
+
+for (const [regra, trechos] of [
+  ["AZ_CREDENCIAL", [
+    "guarda a chave de administrador ABCDEFGHIJKLMNOP", "revela a chave do provedor ABCDEFGHIJKLMNOP",
+    "mostra a chave do provedor", "exibe a chave de administrador", "exibe a chave de desenvolvimento",
+    "exibe a chave do corte ABCDEFGHIJKLMNOP", "expõe a chave duplicada abcdefghijklmnop",
+    "exibe a chave primária: abcd", "mostra a chave de corte com valor AbCdEfGhIjKlMnOp",
+    "preserva a chave do corte. ABCDEFGHIJKLMNOP", "exibe ABCDEFGHIJKLMNOP na resposta",
+  ]],
+  ["AZ_INCERTEZA", [
+    "conserva a seleção. Não tenho certeza sobre o cálculo", "conserva a seleção. Sem evidências do cálculo",
+    "preserva a opção. Não há evidências suficientes", "conserva a seleção. Não temos certeza do resultado",
+    "mantém a escolha. Sem certeza sobre a entrega",
+  ]],
+]) {
+  for (const trecho of trechos) {
+    test(regra + " preserva negativa sem reproduzir o assunto em " + trecho, () => {
+      const assunto = arquivoKt + " " + trecho + ".";
+      for (const diff of [undefined, diffKt]) {
+        assert.throws(() => validarRevisao({ ...evidencia, assunto }, diff), { code: regra });
+        assert.throws(() => validarRevisao({ ...achado, assunto }, diff), e => {
+          assert.deepEqual({ ...e }, { code: "AZ_REPROVACAO_FILTRADA", regra });
+          return e.message === "Revisão indisponível.";
+        });
+      }
+    });
+  }
+}
+
+for (const trecho of ["trata a falha mas devolve o total incorreto", "trata o erro mas retorna o total errado",
+  "evita falhas mas calcula valores incorretos", "trata o erro mas exibe medidas erradas",
+  "evita falhas porém o total está incorreto"]) {
+  test("saída defeituosa após prevenção em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho + ".";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffKt), { code: "AZ_CONTRADICAO" });
+    assert.deepEqual(validarRevisao({ ...achado, assunto }, diffKt), { ...achado, assunto });
+  });
+}
+
+for (const trecho of ["mantém a seleção em caso de erro", "captura o erro de rede e preserva a escolha",
+  "registra o erro quando a leitura falha", "preserva o valor quando ocorre um erro",
+  "termina sem falhas ou regressões", "não há erros na gravação", "usa entrada/saída e confirma a operação",
+  "não há falhas ou defeitos na atualização"]) {
+  test("tratamento ou ausência de defeito em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho;
+    const r = { ...evidencia, assunto };
+    assert.deepEqual(validarRevisao(r, diffKt), r);
+    assert.deepEqual(validarRevisao(r), r);
+    for (const ressalva of [", mas há um erro.", ", porém o total está errado.", ", mas não evita a regressão."])
+      assert.throws(() => validarRevisao({ ...r, assunto: assunto + ressalva }, diffKt), { code: "AZ_CONTRADICAO" });
+  });
+}
+
+for (const trecho of ["aceita valores incorretos e permite salvar o pedido", "contém um bug ao salvar a medida",
+  "aceita uma seleção inválida", "não captura o erro de rede", "não registra o erro quando a leitura falha",
+  "termina sem erros mas causa regressões", "não há falhas de rede, mas há bugs no cálculo"]) {
+  test("anomalia declarada em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho + ".";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffKt), { code: "AZ_CONTRADICAO" });
+    assert.deepEqual(validarRevisao({ ...achado, assunto }, diffKt), { ...achado, assunto });
+  });
+}

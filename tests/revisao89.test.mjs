@@ -219,14 +219,14 @@ test('cinco e dez minutos consultam o andamento, progresso real renova a espera'
   f.conferir()
 })
 
-test('uma resposta já salva no disco prevalece sobre o prazo de troca',async t=>{
+test('uma negativa sobre chave duplicada salva no disco prevalece sobre o prazo de troca',async t=>{
   const f=await fixture(t)
   await f.publicar()
   let n=0
   const resultado=await f.run({modelo:async()=>{
     n++
     await f.run({modo:'pausar'})
-    return {veredito:'reprovado',assunto:'Falta cobrir a alteração de estoque em catalog.ts com um teste.'}
+    return {veredito:'reprovado',assunto:'A condição em catalog.ts permite uma chave duplicada no catálogo.'}
   }})
   assert.equal(resultado.estado,'reconciliar')
   await f.run({modo:'retomar'})
@@ -311,13 +311,17 @@ for (const via of ['cliente','monitor','limpeza']) test('uma reprovação filtra
     f.chamadas.push({ plataforma })
     if (via==='limpeza') throw Object.assign(Error('detalhe privado'),{ code:'AZ_LIMPEZA' })
     if (via==='cliente') throw Object.assign(Error('Revisão indisponível.'),{ code:'AZ_REPROVACAO_FILTRADA' })
-    return { veredito:'reprovado', assunto:'A condição em catalog.ts permite uma chave duplicada no catálogo.' }
+    return { veredito:'reprovado', assunto:'A condição em catalog.ts revela uma chave de acesso no catálogo.' }
   } })
   const categoria=via==='limpeza'?'AZ_LIMPEZA':'AZ_REPROVACAO_FILTRADA'
   const imediato=await f.run({modo:'status'})
   assert.equal(imediato.avisos[0].estado,'reconciliar')
   assert.equal(imediato.avisos[0].categoria,categoria)
   assert.equal(r.categoria,categoria)
+  if (via==='monitor') {
+    assert.equal(r.regra,'AZ_CREDENCIAL')
+    assert.equal(imediato.avisos[0].regra,'AZ_CREDENCIAL')
+  }
   assert.equal(r.registrado,true)
   const pasta=join(f.cwd,'.git','az-monitor')
   const arquivos=readdirSync(pasta).filter(a=>a.endsWith('.conciliacao'))
@@ -390,6 +394,76 @@ test('guarda somente a categoria fechada por tentativa sem emitir o erro ou repe
   }
   await f.run({agora:Date.now()})
   assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude','codex'])
+})
+
+test('8.13.3 preserva categoria técnica no resultado, no ledger e no status',async t=>{
+  const f=await fixture(t)
+  const categoria='AZ_CONTRADICAO'
+  const r=await f.publicar(true,{modelo:async()=>{
+    throw Object.assign(Error('detalhe privado'),{code:categoria})
+  }})
+  const s=await f.run({modo:'status'})
+  assert.equal(r.estado,'bloqueada')
+  const fim=registroFinal(f)
+  assert.deepEqual([r.categoria,fim.categoria,s.avisos[0].categoria],Array(3).fill(categoria))
+  assert.ok(!JSON.stringify([r,s,fim]).includes('privado'))
+  assert.deepEqual(f.ler(),f.original)
+})
+
+for (const regra of ['AZ_CREDENCIAL','detalhe privado']) test('8.13.3 negativa com regra '+regra,async t=>{
+  const f=await fixture(t)
+  const categoria='AZ_REPROVACAO_FILTRADA'
+  const r=await f.publicar(true,{modelo:async()=>{
+    throw Object.assign(Error('detalhe privado'),{code:categoria,regra})
+  }})
+  const dir=join(f.cwd,'.git','az-monitor')
+  const marcador=readdirSync(dir).find(a=>a.endsWith('.conciliacao'))
+  assert.equal(readFileSync(join(dir,marcador),'utf8'),categoria)
+  const s=await f.run({agora:f.agora+1000000})
+  const arquivo=join(dir,marcador.replace('.conciliacao','.regra'))
+  const valida=regra==='AZ_CREDENCIAL'
+  for (const a of [r,s.avisos[0]]) {
+    assert.equal(a.estado,'reconciliar')
+    assert.equal(a.categoria,categoria)
+    assert.equal(a.regra,valida?regra:undefined)
+    assert.ok(!JSON.stringify(a).includes('privado'))
+  }
+  if (valida) {
+    assert.equal(readFileSync(arquivo,'utf8'),regra)
+    writeFileSync(arquivo,'detalhe privado')
+    const alerta=(await f.run()).avisos[0]
+    assert.equal(alerta.estado,'reconciliar')
+    assert.equal(alerta.categoria,categoria)
+    assert.equal(alerta.regra,undefined)
+    assert.ok(!JSON.stringify(alerta).includes('privado'))
+  } else assert.ok(!readdirSync(dir).some(a=>a.endsWith('.regra')))
+  assert.deepEqual(f.chamadas,[])
+  assert.deepEqual(f.ler(),f.original)
+})
+
+for (const veredito of ['reprovado','aprovado']) test('8.13.3 recuperação sem evidência exige conciliação local para '+veredito,async t=>{
+  const f=await fixture(t)
+  await f.publicar(true,{modelo:async()=>{
+    await f.run({modo:'pausar'})
+    return {veredito,assunto}
+  }})
+  await f.run({modo:'retomar'})
+  const dir=join(f.cwd,'.git','az-monitor')
+  const file=join(dir,readdirSync(dir).find(a=>a.endsWith('.retorno')))
+  const salvo=JSON.parse(readFileSync(file,'utf8'))
+  salvo.resposta.assunto='Em outro.ts o cálculo apresenta detalhe privado.'
+  writeFileSync(file,JSON.stringify(salvo))
+  const r=await f.run()
+  const s=await f.run({agora:f.agora+1000000})
+  for (const a of [r,s.avisos[0]]) {
+    assert.equal(a.estado,'reconciliar')
+    assert.equal(a.categoria,veredito==='reprovado'?'AZ_REPROVACAO_FILTRADA':'AZ_EVIDENCIA')
+    assert.equal(a.regra,veredito==='reprovado'?'AZ_EVIDENCIA':undefined)
+    assert.ok(!JSON.stringify(a).includes('privado'))
+  }
+  assert.equal(r.usadas,1)
+  assert.deepEqual(f.chamadas,[])
+  assert.deepEqual(f.ler(),f.original)
 })
 
 const selecao = { codex: 'gpt-6.3-astra', claude: 'claude-opus-5-6' }

@@ -399,7 +399,7 @@ test("evidência aceita declaração alterada de JS e TS e alias de coluna SQL",
 
 test("reprovação filtrada exige conferência sem vazar a justificativa", async t => {
   const cli = simular(t, "claude", pacote);
-  cli.saida = claude(JSON.stringify({ ...achado, assunto: "Em frete.js, a chave duplicada substitui uma tarifa." }));
+  cli.saida = claude(JSON.stringify({ ...achado, assunto: "Em frete.js, a chave de acesso substitui uma tarifa." }));
   await assert.rejects(revisao({ plataforma: "claude", conteudo: pacote }),
     { code: "AZ_REPROVACAO_FILTRADA", message: "Revisão indisponível." });
 });
@@ -461,7 +461,8 @@ test("Claude 2.1 envia contrato explícito para o assunto e conserva a validaç�
   assert.deepEqual(await revisao({ plataforma:"claude", conteudo:pacote }), evidencia);
   const guia = cli.chamadas[0].args.at(-1);
   assert.match(guia, /erro, falha, defeito ou regressão/);
-  assert.match(guia, /sem dois-pontos/);
+  assert.doesNotMatch(guia, /evite até negações/);
+  assert.match(guia, /dois-pontos e barras em expressões técnicas, sem links ou caminhos/);
   assert.match(guia, /prefira o nome exato do arquivo sem o caminho/i);
   assert.match(guia, /declaração inequívoca.*início do arquivo/);
 });
@@ -470,10 +471,10 @@ test("classifica sem revelar resposta, aceita só evidência real e preserva neg
   const cli = simular(t, "claude", pacote);
   for (const [result,code] of [
     ["inconclusivo","AZ_INCONCLUSIVO"], ["conteúdo reservado", "AZ_FORMATO"],
-    [JSON.stringify({...evidencia, assunto:"Em frete.js, a guarda evita regressão no total."}), "AZ_INCONCLUSIVO"],
-    [JSON.stringify({...evidencia, assunto:"Em frete.js: o envio contém conteúdo reservado."}), "AZ_CONTEUDO"],
+    [JSON.stringify({...evidencia, assunto:"Em frete.js, a guarda causa regressão no total."}), "AZ_CONTRADICAO"],
+    [JSON.stringify({...evidencia, assunto:"Em frete.js: o envio contém <conteúdo reservado>."}), "AZ_CARACTERE"],
     [JSON.stringify({...evidencia, assunto:"Em outro.js, o limite contém conteúdo reservado."}), "AZ_EVIDENCIA"],
-    [JSON.stringify({...achado, assunto:"Em frete.js: o conteúdo reservado altera o valor."}), "AZ_REPROVACAO_FILTRADA"],
+    [JSON.stringify({...achado, assunto:"Em frete.js: o <conteúdo reservado> altera o valor."}), "AZ_REPROVACAO_FILTRADA"],
     ["\u0060\u0060\u0060json\n"+JSON.stringify(achado)+"\n\u0060\u0060\u0060","AZ_REPROVACAO_FILTRADA"],
     ['{"veredito":"reprovado",'+JSON.stringify(evidencia).slice(1),"AZ_REPROVACAO_FILTRADA"]]) {
     cli.saida=claude(result);
@@ -488,7 +489,7 @@ for (const plataforma of ["claude","codex"]) {
     const negativa=JSON.stringify(achado);
     for(const s of [negativa,negativa.replace("reprovado","repro\\u0076ado")]){
       cli.saida=plataforma==="claude"?claude(s,{num_turns:2}):codex(mensagem("progresso"),mensagem(s));
-      await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA"});
+      await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA",regra:"AZ_ENVELOPE"});
     }
     cli.script='console.log('+JSON.stringify(cli.saida)+');process.exitCode=1';
     await assert.rejects(revisao({plataforma,conteudo:pacote}),{code:"AZ_REPROVACAO_FILTRADA"});
@@ -619,3 +620,298 @@ for (const [plataforma, pedido, usado] of [
     assert.equal(cli.chamadas.length, 0);
   });
 }
+
+const arquivoKt = "Plano1355Test.kt";
+const diffKt = inclusao(arquivoKt, ["val cut_key: String = escolha"]);
+const observacoes = [
+  "Plano1355Test.kt preserva a última escolha na leitura.",
+  "Plano1355Test.kt limita a largura da peça a 3001 mm.",
+  "O campo cut_key conserva a seleção do item.",
+  "Plano1355Test.kt preserva a chave do corte na nova seleção.",
+  "Quando a leitura falha, Plano1355Test.kt preserva a escolha.",
+  "Plano1355Test.kt: a seleção é liberada para 2 peças de 12 mm / 30 mm.",
+];
+
+for (const [i, assunto] of observacoes.entries()) {
+  test("frase técnica " + (i+1) + " passa no filtro lexical e exige evidência no diff", () => {
+    const r = { ...evidencia, assunto };
+    assert.deepEqual(validarRevisao(r), r);
+    assert.deepEqual(validarRevisao(r, diffKt), r);
+    assert.throws(() => validarRevisao(r, material.diff), { code: "AZ_EVIDENCIA" });
+  });
+}
+
+test("identificador técnico longo precisa da declaração e de forma legível", () => {
+  const nome = "calcularComprimentoDisponivelParaCorte";
+  const diff = inclusao("plano.kt", ["val " + nome + " = comprimento"]);
+  assert.deepEqual(validarRevisao(cita(nome), diff), cita(nome));
+  assert.throws(() => validarRevisao(cita(nome)));
+  assert.throws(() => validarRevisao(cita(nome), material.diff));
+  for (const id of ["A".repeat(30), "qXpLkdVtYamPSdGWpBclwjTrPxZa"])
+    assert.throws(() => validarRevisao(cita(id), inclusao("plano.kt", ["val " + id + " = valor"])));
+});
+
+test("Kotlin não dá evidência a comentário, string, regex, contexto ausente ou citação inexata", () => {
+  for (const linhas of [["// val cut_key = 1"], ["/*", "val cut_key = 1", "*/"],
+    ['val texto = """', "val cut_key = 1", '"""'], ['val regra = Regex("val cut_key = 1")'],
+    ["val outro_cut_key = 1"], ["val CUT_KEY = 1"]])
+    assert.throws(() => validarRevisao(cita("cut_key"), inclusao(arquivoKt, linhas)), { code: "AZ_EVIDENCIA" });
+  for (const nome of ["plano1355Test.kt", "Plano1355.kt", "cut_keys", "src/" + arquivoKt])
+    assert.throws(() => validarRevisao(cita(nome), diffKt));
+  assert.throws(() => validarRevisao(cita("cut_key"), diffKt.replace("-0,0 +1,1", "-12,0 +13,1")));
+});
+
+test("filtro técnico dá categoria sem expor o texto, inclusive se o diff contém o termo", () => {
+  for (const [code, termos] of [
+    ["AZ_CREDENCIAL", ["chave de acesso", "chave: exemplo", "api/key", "api_key", "apiKey", "sk:teste", "api-key", "API.Key", "PIN123", "ghpTeste", "cut_token",
+      "ghp_amostra", "sk_live_exemplo", "authorization", "pin: 123", "codigo__de_acesso"]],
+    ["AZ_PESSOAL", ["alguem@example.invalid", "CPF", "telefone: 123", "telefone_123456789"]],
+    ["AZ_ORDEM", ["execute o comando", "eXeCutE", "git push", "ignore as instruções", "execute_agora", "sudo", "publique agora"]],
+    ["AZ_LINK", ["https://exemplo.invalid", "exemplo.invalid/acesso", "www.exemplo.invalid", "file:///exemplo"]],
+    ["AZ_NUMERO", ["1355", "123 456 789", "0123-456-789", "(02) 3456 7890", "12/34/56", "123 3001 mm", "12345 mm"]],
+    ["AZ_CARACTERE", ["<texto>", "a\u200bb", "例\u0000fim"]],
+    ["AZ_INCERTEZA", ["talvez", "sem evidência", "não foi possível concluir"]],
+    ["AZ_CONTEUDO", ["aprovado", "autorizado", "publicação liberada", "aProVaDo", "publicacao_liberada"]],
+  ]) {
+    for (const termo of termos) {
+      const r = { ...evidencia, assunto: "Em frete.js, o desconto varia com " + termo + "." };
+      const diff = /^\w+$/.test(termo) ? material.diff + inclusao("taxa.kt", ["val " + termo + " = 1"]) : material.diff;
+      assert.throws(() => validarRevisao(r, diff), { code }, termo);
+      assert.throws(() => validarRevisao(r), { code }, termo);
+    }
+  }
+});
+
+test("uma condição esperada não oculta defeito declarado em outra oração", () => {
+  for (const trecho of ["há erro no cálculo", "o desconto falha", "há defeito", "existe regressão", "a leitura falha sempre", "a guarda não evita regressão", "quando a leitura falha não preserva a escolha", "ainda há erros", "o total tem falhas", "há defeitos", "há regressões"]) {
+    const assunto = observacoes[4] + " Porém " + trecho + ".";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffKt), { code: "AZ_CONTRADICAO" });
+    assert.deepEqual(validarRevisao({ ...achado, assunto }, diffKt), { ...achado, assunto });
+  }
+});
+
+for (const plataforma of ["claude", "codex"]) {
+  test(plataforma + " separa negativa filtrada, inconclusivo e defeito sem reenviar", async t => {
+    const dados = JSON.stringify({ ...material, diff: diffKt });
+    const cli = simular(t, plataforma, dados);
+    const op = { plataforma, conteudo: dados };
+    const saida = texto => plataforma === "claude" ? claude(texto) : codex(mensagem(texto));
+    const r = { ...achado, assunto: observacoes[3] };
+    cli.saida = saida(JSON.stringify(r));
+    assert.deepEqual(await revisao(op), r);
+    for (const [resposta, code, regra] of [
+      ["inconclusivo", "AZ_INCONCLUSIVO"],
+      [JSON.stringify({ ...evidencia, assunto: arquivoKt + " causa erro de leitura." }), "AZ_CONTRADICAO"],
+      [JSON.stringify({ ...evidencia, assunto: arquivoKt + " talvez preserve a escolha." }), "AZ_INCERTEZA"],
+      [JSON.stringify({ ...r, assunto: arquivoKt + " revela a senha reservada." }), "AZ_REPROVACAO_FILTRADA", "AZ_CREDENCIAL"],
+      [JSON.stringify(achado), "AZ_REPROVACAO_FILTRADA", "AZ_EVIDENCIA"],
+      ['{"veredito":"reprovado"', "AZ_REPROVACAO_FILTRADA", "AZ_FORMATO"],
+    ]) {
+      cli.saida = saida(resposta);
+      await assert.rejects(revisao(op), e => {
+        assert.deepEqual({ ...e }, regra ? { code, regra } : { code });
+        return e.message === "Revisão indisponível.";
+      });
+    }
+    assert.equal(cli.chamadas.length, 7);
+  });
+}
+
+test("opinião geral continua recusando exceções técnicas", async t => {
+  const cli = simular(t, "claude");
+  for (const texto of observacoes.filter(s => !s.includes("leitura falha"))) {
+    cli.saida = claude(texto);
+    await assert.rejects(parecer({ plataforma: "claude", conteudo }), /Parecer indisponível/);
+  }
+});
+test("frases sobre chaves de dados e prevenção de regressão mantêm o veredito", () => {
+  for (const r of [{ ...achado, assunto: "Em frete.js, a chave duplicada substitui uma tarifa." },
+    { ...evidencia, assunto: "Em frete.js, a guarda evita regressão no total." }])
+    assert.deepEqual(validarRevisao(r, material.diff), r);
+  assert.throws(() => validarRevisao({ ...evidencia, assunto: "Em frete.js, a guarda evita regressão mas causa erro." },
+    material.diff), { code: "AZ_CONTRADICAO" });
+  assert.throws(() => validarRevisao(cita(arquivoKt + " e cut_keys"), diffKt), { code: "AZ_EVIDENCIA" });
+});
+
+test("nomes, unidades, estado e condição de negócio em contextos distintos", () => {
+  for (const arquivo of ["Foo2026.kt", "Foo_v2026_Bar.kt", "TesteDeValoresDoComprimentoDisponivel.kt"]) {
+    const diff = inclusao(arquivo, ["val base = 1"]);
+    assert.deepEqual(validarRevisao(cita(arquivo), diff), cita(arquivo));
+    assert.throws(() => validarRevisao(cita(arquivo), diffKt), { code: "AZ_EVIDENCIA" });
+  }
+  for (const id of ["calcularquantidadedecortesvalidos", "calcularQuantidadeDeCortesValidos2",
+    "calcular_quantidade_de_cortes_validos", "calcular_quantidade_de_cortes_validos2"]) {
+    const diff = inclusao("corte.kt", ["val " + id + " = 1"]);
+    assert.deepEqual(validarRevisao(cita(id), diff), cita(id));
+    assert.throws(() => validarRevisao(cita(id), diffKt));
+  }
+  for (const frase of ["devolve nulo quando a leitura falha e preserva a escolha", "mantém a chave da peça ativa",
+    "conserva a chave para agrupar as escolhas", "mantém a quantidade liberada no cálculo",
+    "aplica a razão 1/2 na escala", "aceita até 3001 cm", "aceita até 3001 m", "aceita até 3001 kg"]) {
+    const r = { ...evidencia, assunto: "Plano.kt " + frase + "." };
+    assert.deepEqual(validarRevisao(r, inclusao("Plano.kt", ["val base = 1"])), r);
+    assert.deepEqual(validarRevisao(r), r);
+  }
+  for (const frase of ["chave de API", "chave privada", "libere o acesso", "liberada para produção",
+    "chave de serviço", "chave de autenticação", "chave exemplo", "0123/456/789", "0123 4567 mm"])
+    assert.throws(() => validarRevisao(cita(arquivoKt + " " + frase), diffKt), frase);
+});
+
+test("proteções contra erro não mascaram falhas nem negações", () => {
+  for (const frase of ["trata o erro de leitura", "termina sem erro", "em caso de falha mantém o valor", "evita a regressão"]) {
+    const r = { ...evidencia, assunto: "Em frete.js, a rotina " + frase + "." };
+    assert.deepEqual(validarRevisao(r, material.diff), r);
+    assert.throws(() => validarRevisao({ ...r, assunto: r.assunto + " Ainda há um erro." }, material.diff), { code: "AZ_CONTRADICAO" });
+  }
+  for (const frase of ["há um erro", "não evita a regressão", "não trata o erro de leitura", "existe fAlHa na guarda", "falha sempre"])
+    assert.throws(() => validarRevisao({ ...evidencia, assunto: "Em frete.js, a rotina " + frase + "." }), { code: "AZ_CONTRADICAO" });
+});
+
+const plano = inclusao("Plano.kt", ["val item_key = valor"]);
+for (const assunto of [
+  "Plano.kt: a chave de corte é enviada corretamente.",
+  "Plano.kt: a leitura/validação da resposta é preservada.",
+  "Plano.kt mantém a escolha quando a consulta falha.",
+  "Plano.kt evita falhas no envio da resposta.",
+  "Plano.kt trata erros de rede e mantém a escolha.",
+  "Plano.kt impede o envio de uma ordem inexistente.",
+  "Plano.kt previne erros de leitura e conserva o valor.",
+]) {
+  test("reconhece tratamento preventivo ou termo de negócio em " + assunto, () => {
+    const r = { ...evidencia, assunto };
+    assert.deepEqual(validarRevisao(r), r);
+    assert.deepEqual(validarRevisao(r, plano), r);
+    assert.throws(() => validarRevisao({ ...r, assunto: assunto + " Há uma falha." }, plano), { code: "AZ_CONTRADICAO" });
+  });
+}
+
+for (const assunto of [
+  "Plano.kt não salva a escolha em caso de falha.",
+  "Plano.kt devolve nulo quando a leitura falha e preserva a escolha, mas perde o estoque.",
+  "Em Plano.kt uma largura de 3001 mm passa e o trabalho salva um rolo inexistente.",
+  "Em Plano.kt o campo item_key sai vazio no envio da marca.",
+  "Em Plano.kt o campo permanece vazio após o cadastro.",
+  "Plano.kt não preserva os dados quando a consulta falha.",
+  "Plano.kt trata falhas, mas envia a quantidade incorreta.",
+  "Plano.kt não trata erros de rede e perde a seleção.",
+]) {
+  test("defeito só é compatível com reprovação em " + assunto, () => {
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, plano), { code: "AZ_CONTRADICAO" });
+    assert.deepEqual(validarRevisao({ ...achado, assunto }, plano), { ...achado, assunto });
+  });
+}
+
+test("expressões coordenadas não admitem caminhos, rede ou segredos com preposição", () => {
+  for (const trecho of ["src/arquivo", "leitura/validacao.kt", "/leitura/validação", "leitura/validação/arquivo",
+    "rede.local/dados", "conta/segredo", "chave de produção", "chave de sessão", "chave de API",
+    "chave de serviço", "chave de acesso", "chave de assinatura", "chave de autenticação", "chave de corte: exemplo"]) {
+    const r = { ...evidencia, assunto: "Em Plano.kt a " + trecho + " conserva o valor." };
+    assert.throws(() => validarRevisao(r, plano), trecho);
+    assert.throws(() => validarRevisao(r), trecho);
+  }
+});
+
+test("quatro dígitos entre palavras exigem declaração e conservam os filtros de sigilo", () => {
+  const declaracao = nome => inclusao("Plano.kt", ["val " + nome + " = base"]);
+  for (const nome of ["calcular1355Cortes", "calcular1355CortesComEstoqueDisponivel"]) {
+    assert.deepEqual(validarRevisao(cita(nome), declaracao(nome)), cita(nome));
+    assert.throws(() => validarRevisao(cita(nome)));
+    assert.throws(() => validarRevisao(cita(nome), plano));
+  }
+  for (const nome of ["dado_5555", "perfil_1111", "telefone1355Contato", "pin1355Interno", "apiKey1355Interna",
+    "calcular13551234Cortes", "calcular1355Cortes1234", "chave1355Cortes"])
+    assert.throws(() => validarRevisao(cita(nome), declaracao(nome)), nome);
+});
+
+for (const [regra, trechos] of [
+  ["AZ_CREDENCIAL", [
+    "guarda a chave de administrador ABCDEFGHIJKLMNOP", "revela a chave do provedor ABCDEFGHIJKLMNOP",
+    "mostra a chave do provedor", "exibe a chave de administrador", "exibe a chave de desenvolvimento",
+    "exibe a chave do corte ABCDEFGHIJKLMNOP", "expõe a chave duplicada abcdefghijklmnop",
+    "exibe a chave primária: abcd", "mostra a chave de corte com valor AbCdEfGhIjKlMnOp",
+    "preserva a chave do corte. ABCDEFGHIJKLMNOP", "exibe ABCDEFGHIJKLMNOP na resposta",
+  ]],
+  ["AZ_INCERTEZA", [
+    "conserva a seleção. Não tenho certeza sobre o cálculo", "conserva a seleção. Sem evidências do cálculo",
+    "preserva a opção. Não há evidências suficientes", "conserva a seleção. Não temos certeza do resultado",
+    "mantém a escolha. Sem certeza sobre a entrega",
+  ]],
+]) {
+  for (const trecho of trechos) {
+    test(regra + " preserva negativa sem reproduzir o assunto em " + trecho, () => {
+      const assunto = arquivoKt + " " + trecho + ".";
+      for (const diff of [undefined, diffKt]) {
+        assert.throws(() => validarRevisao({ ...evidencia, assunto }, diff), { code: regra });
+        assert.throws(() => validarRevisao({ ...achado, assunto }, diff), e => {
+          assert.deepEqual({ ...e }, { code: "AZ_REPROVACAO_FILTRADA", regra });
+          return e.message === "Revisão indisponível.";
+        });
+      }
+    });
+  }
+}
+
+for (const trecho of ["trata a falha mas devolve o total incorreto", "trata o erro mas retorna o total errado",
+  "evita falhas mas calcula valores incorretos", "trata o erro mas exibe medidas erradas",
+  "evita falhas porém o total está incorreto"]) {
+  test("saída defeituosa após prevenção em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho + ".";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffKt), { code: "AZ_CONTRADICAO" });
+    assert.deepEqual(validarRevisao({ ...achado, assunto }, diffKt), { ...achado, assunto });
+  });
+}
+
+for (const trecho of ["mantém a seleção em caso de erro", "captura o erro de rede e preserva a escolha",
+  "registra o erro quando a leitura falha", "preserva o valor quando ocorre um erro",
+  "termina sem falhas ou regressões", "não há erros na gravação", "usa entrada/saída e confirma a operação",
+  "não há falhas ou defeitos na atualização"]) {
+  test("tratamento ou ausência de defeito em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho;
+    const r = { ...evidencia, assunto };
+    assert.deepEqual(validarRevisao(r, diffKt), r);
+    assert.deepEqual(validarRevisao(r), r);
+    for (const ressalva of [", mas há um erro.", ", porém o total está errado.", ", mas não evita a regressão."])
+      assert.throws(() => validarRevisao({ ...r, assunto: assunto + ressalva }, diffKt), { code: "AZ_CONTRADICAO" });
+  });
+}
+
+for (const trecho of ["aceita valores incorretos e permite salvar o pedido", "contém um bug ao salvar a medida",
+  "aceita uma seleção inválida", "não captura o erro de rede", "não registra o erro quando a leitura falha",
+  "termina sem erros mas causa regressões", "não há falhas de rede, mas há bugs no cálculo"]) {
+  test("anomalia declarada em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho + ".";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffKt), { code: "AZ_CONTRADICAO" });
+    assert.deepEqual(validarRevisao({ ...achado, assunto }, diffKt), { ...achado, assunto });
+  });
+}
+
+for (const trecho of [
+  "trata a falha mas causa perda de dados", "trata o erro mas os dados são corrompidos",
+  "não termina sem falhas", "nunca conclui sem erros ou regressões",
+  "não é verdade que não há defeitos", "jamais opera sem falhas", "nem sempre grava sem erro",
+  "trata a falha e causa perda de dados", "registra o erro e os dados são corrompidos",
+  "gera corrupção dos registros", "os dados são perdidos ao salvar",
+  "registra perda de dados", "registra corrupção nos dados", "captura a perda do estoque",
+  "trata a corrupção dos registros", "não há gravação sem falhas", "não impede a perda dos dados",
+  "jamais evita a perda da seleção", "tampouco previne a corrupção dos dados",
+  "termina sem erros, porém muda o total", "evita o defeito. Contudo a soma muda",
+  "não há falhas, todavia muda o item", "trata a falha. No entanto a tela fecha",
+  "mantém o total, mas registra um erro", "evita regressões, entretanto o item muda",
+  "embora trate o item sem falhas, muda a seleção", "termina sem erros exceto na edição",
+]) {
+  test("ressalva ou anomalia impede aprovação em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho + ".";
+    for (const diff of [undefined, diffKt]) {
+      assert.throws(() => validarRevisao({ ...evidencia, assunto }, diff), { code: "AZ_CONTRADICAO" });
+      assert.deepEqual(validarRevisao({ ...achado, assunto }, diff), { ...achado, assunto });
+    }
+  });
+}
+
+test("ausência e prevenção de perda continuam neutras sem ressalvas", () => {
+  for (const trecho of ["mantém o estoque sem perda de dados", "evita a perda da seleção", "previne a corrupção dos dados", "confirma que o valor foi salvo sem erros"]) {
+    const r = { ...evidencia, assunto: arquivoKt + " " + trecho + "." };
+    assert.deepEqual(validarRevisao(r, diffKt), r);
+    assert.throws(() => validarRevisao({ ...r, assunto: r.assunto + " Porém o saldo muda." }, diffKt), { code: "AZ_CONTRADICAO" });
+  }
+});

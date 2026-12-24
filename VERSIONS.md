@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.13.3
+
+O [filtro de pareceres técnicos](payload/.reversa/central/README.md#filtro-do-parecer-técnico) reconhece referências e medidas em contexto. O diagnóstico distingue uma resposta inconclusiva de uma justificativa incerta ou contraditória. Uma reprovação filtrada preserva o marcador local e pode registrar o código da regra. A retomada revalida o retorno salvo sem reenviar o material. Atualize o monitor externo junto com o perfil. Não há migração da fila, reescrita de pareceres nem reconstrução de motivos anteriores.
+
 ## v8.13.2
 
 O filtro de pareceres técnicos descarta identificadores extraídos de texto SQL entre delimitadores de dólar, expressões regulares e prosa em Markdown. Em caso de dúvida, cite o nome exato do arquivo alterado, sem o caminho. Atualize o monitor externo junto com o perfil. A fila permanece intacta e as tentativas anteriores não são reenviadas.

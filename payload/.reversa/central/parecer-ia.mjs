@@ -287,7 +287,7 @@ function conferirConclusao(leitura, veredito) {
     .replace(/\b(?:sem|nao ha) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?)(?: (?:ou|e) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?))*\b/g, "")
     .replace(/\b(?:em caso de|(?:quando|se) ocorre (?:um|uma)) (?:erro|falha)\b/g, "")
     .replace(/\b(?:(?:evita|previne|impede) (?:as? )?(?:perdas?|corrupcao)|(?:trata|evita|previne|impede|captura|registra) (?:[oa]s? )?(?:erros?|falhas?|defeitos?|regressao|regressoes))\b/g,
-      (trecho, pos, frase) => /\b(?:nao|nunca|nem)\b[^.,!?]*$/.test(frase.slice(0, pos)) ? trecho : "")
+      (trecho, pos, frase) => /\b(?:nao|nunca|nem|jamais|tampouco)\b[^.,!?]*$/.test(frase.slice(0, pos)) ? trecho : "")
     .replaceAll("_", " ");
   if (problema.test(afirma))
     recusar("AZ_CONTRADICAO");

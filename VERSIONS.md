@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.14.0
+
+O [paralelismo de revisões](payload/.reversa/central/README.md#revisões-técnicas-em-paralelo-811) aceita `--vagas sem-teto` por escolha explícita. O padrão permanece em dez vagas por CLI. O orçamento diário e os aceites não mudam. Quando outro processo avança a Central, o monitor pode reler a fila duas vezes e exige um histórico íntegro e estável. Atualize também as cópias externas. Clientes 8.13.3 mantêm o limite numérico. Use a versão nova para configurar vagas e iniciar revisões. Sem migração da fila.
+
 ## v8.13.3
 
 O [filtro de pareceres técnicos](payload/.reversa/central/README.md#filtro-do-parecer-técnico) reconhece referências e medidas em contexto. O diagnóstico distingue uma resposta inconclusiva de uma justificativa incerta ou contraditória. Uma reprovação filtrada preserva o marcador local e pode registrar o código da regra. A retomada revalida o retorno salvo sem reenviar o material. Atualize o monitor externo junto com o perfil. Não há migração da fila, reescrita de pareceres nem reconstrução de motivos anteriores.

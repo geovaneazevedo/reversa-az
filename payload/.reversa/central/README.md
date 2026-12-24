@@ -172,13 +172,20 @@ Atualize as cópias externas do monitor antes de usar a seleção. Monitores ant
 
 ## Revisões técnicas em paralelo 8.11
 
-Cada projeto admite de 1 a 10 chamadas de revisão simultâneas **por CLI**. O padrão é 10 para cada uma. Use a mesma configuração em todos os monitores do projeto. O ajuste é local, compartilhado pelas worktrees do mesmo repositório. Atualize também os monitores externos. Antes da atualização, as sessões antigas ainda podem indicar executor ocupado.
+O padrão é **10 vagas por CLI**. O ajuste é local, compartilhado pelas worktrees do mesmo repositório. Atualize também as cópias externas do monitor e use a mesma configuração nas máquinas do projeto. Consulte os valores atuais antes de mudar.
 
 ```sh
 node .reversa/central/monitor.mjs --repo dono/projeto --modo paralelismo
-node .reversa/central/monitor.mjs --repo dono/projeto --modo paralelismo --vagas 10
 node .reversa/central/monitor.mjs --repo dono/projeto --modo status
 ```
+
+Desde a 8.14, para retirar o limite de simultaneidade por escolha explícita, use o comando abaixo. O status passa a mostrar `vagas` igual a `sem-teto`. Cada consulta distribui os pedidos técnicos distintos já autorizados e elegíveis no início do lote. Cada pedido volta a conferir sua reserva, o material e o orçamento antes da chamada. Os limites do provedor e os recursos da máquina continuam valendo. O campo `limite` controla o orçamento diário separadamente.
+
+```sh
+node .reversa/central/monitor.mjs --repo dono/projeto --modo paralelismo --vagas sem-teto
+```
+
+Para voltar ao limite numérico, escolha um inteiro de 1 a 10. Por exemplo, para restaurar o padrão, use `node .reversa/central/monitor.mjs --repo dono/projeto --modo paralelismo --vagas 10`. A versão 8.13.3 continua lendo o limite numérico anterior ou o padrão de 10. Ela desconhece a opção sem teto. Use a versão nova para alterar a configuração e iniciar revisões.
 
 A mudança preserva escolhas de modelo, orçamento diário, revisões em curso e aceites. Reduzir o limite faz novos pedidos aguardarem. O campo `ativas` conta tentativas técnicas com reserva de consumo iniciada e ainda aberta por plataforma, inclusive as que aguardam conciliação. Não encerre nem repita uma tentativa para ganhar vaga. Uma resposta salva pode ser devolvida mesmo com as vagas ocupadas. Opiniões avulsas continuam com o fluxo anterior.
 
@@ -186,9 +193,11 @@ A reserva do rito vincula tarefa, chave, SHA, destino e acesso somente de leitur
 
 O aceite técnico imediato permanece restrito à chave selecionada. Com a plataforma cheia, `aguardar-vaga` mantém o aceite até o vencimento. A consulta geral (`--modo consultar`) distribui as revisões técnicas autorizadas encontradas no início da consulta e avança pelo lote conforme há vagas. Reconfira o status após disputas. Pedidos novos ou bloqueados por outra sessão podem precisar da consulta seguinte. Sem agendamento, a coordenação deve consultar ao receber um retorno ou terminar uma etapa. A fila não acorda uma conversa parada. A instalação não configura agendamentos nem concede permissão de envio.
 
+Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha. As releituras não repetem a publicação nem a chamada à CLI. Confira o status e o histórico antes de prosseguir. Preserve reservas sem desfecho para conciliação.
+
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.13.3 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.14.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
@@ -214,7 +223,7 @@ Consulte `--modo status` na máquina da tentativa. Para bloqueios técnicos, con
 | `AZ_CREDENCIAL`, `AZ_PESSOAL`, `AZ_ORDEM`, `AZ_LINK` | Indício de segredo, dado pessoal, instrução ou link, respectivamente. |
 | `AZ_NUMERO`, `AZ_CARACTERE` | Sequência numérica ou caractere fora dos formatos aceitos. |
 
-O monitor 8.13.3 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+O monitor 8.14.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 

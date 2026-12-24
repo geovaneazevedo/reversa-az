@@ -589,7 +589,7 @@ test('8.11 configuração por projeto preserva orçamento e modelos',async t=>{
   assert.equal(f.chamadas.length,0)
 })
 
-async function varias(t, quantidade) {
+async function varias(t, quantidade, autorizadas=quantidade) {
   const f=await fixture(t)
   await f.run({modo:'configurar',limite:'sem-teto'})
   for(let i=0;i<quantidade;i++){
@@ -610,12 +610,86 @@ async function varias(t, quantidade) {
   f.git('push','-q','origin','HEAD')
   const s=await f.run({modo:'status'})
   assert.equal(s.avisos.length,quantidade)
-  for(const {id,chave,pedido,digest} of s.avisos){
+  for(const {id,chave,pedido,digest} of s.avisos.slice(0,autorizadas)){
     assert.ok(digest)
     await f.run({modo:'autorizar',id,chave,pedido,digest,disponivel:()=>false})
   }
   return f
 }
+
+test('8.14 sem-teto na CLI é explícito e independente do limite diário',async t=>{
+  const f=await fixture(t)
+  const cli=join(import.meta.dirname,'../payload/.reversa/central/monitor.mjs')
+  // O modo paralelismo valida a URL local sem consultar a rede.
+  f.git('remote','set-url','origin','https://github.com/demo/project.git')
+  try {
+    const r=spawnSync(process.execPath,[cli,'--repo','demo/project','--modo','paralelismo','--vagas','sem-teto'],{cwd:f.cwd,encoding:'utf8',windowsHide:true})
+    assert.equal(r.status,0,r.stderr)
+    assert.deepEqual(JSON.parse(r.stdout),{vagas:'sem-teto'})
+  } finally { f.git('remote','set-url','origin',f.remote) }
+  const s=await f.run({modo:'status'})
+  assert.equal(s.vagas,'sem-teto')
+  assert.equal(JSON.parse(readFileSync(join(f.cwd,'.git','az-monitor','adesao.json'))).vagas,10)
+  assert.equal(s.limite,3)
+  assert.equal((await f.run({modo:'paralelismo',vagas:10})).vagas,10)
+})
+
+test('8.14 sem-teto preserva o formato numérico da 8.13.3 e permite voltar ao limite anterior',async t=>{
+  const f=await fixture(t)
+  const modo='paralelismo'
+  await f.publicar()
+  await f.run({modo,vagas:2})
+  const arquivo=join(f.cwd,'.git','az-monitor','adesao.json')
+  const ler=()=>JSON.parse(readFileSync(arquivo))
+  const antes=ler()
+  await f.run({modo,vagas:'sem-teto'})
+  assert.deepEqual(ler(),{...antes,vagasSemTeto:true})
+  assert.equal((await f.run({modo})).vagas,'sem-teto')
+  await f.run({modo,vagas:2})
+  assert.deepEqual(ler(),antes)
+  for(const alteracao of [{vagasSemTeto:'true'},{vagasSemTeto:1},{vagas:'sem-teto'},{vagasSemTeto:true,vagas:11}]) {
+    writeFileSync(arquivo,JSON.stringify({...antes,...alteracao}))
+    await assert.rejects(f.run({modo}))
+  }
+  assert.equal(f.chamadas.length,0)
+})
+
+test('8.14 sem-teto dispara onze pedidos distintos na mesma CLI e mantém o outro sem aceite',async t=>{
+  const f=await varias(t,12,11)
+  await f.run({modo:'paralelismo',vagas:'sem-teto'})
+  const vistos=[]
+  let pico=0,ativas=0
+  const modelo=async({conteudo})=>{
+    const nome=conteudo.match(/loja\d+\.ts/)[0]
+    vistos.push(nome)
+    pico=Math.max(pico,++ativas)
+    await new Promise(resolve=>setImmediate(resolve))
+    ativas--
+    return {veredito:'aprovado',assunto:'A implementação em '+nome+' cumpre os requisitos especificados.'}
+  }
+  const r=await f.run({modelo})
+  assert.equal(r.vagas,'sem-teto')
+  assert.equal(pico,11)
+  assert.equal(new Set(vistos).size,11)
+  assert.equal(r.lote.length,11)
+  assert.ok(r.lote.every(a=>a.estado==='entregue'))
+  assert.equal(r.usadas,11)
+  assert.deepEqual(r.avisos.map(a=>a.estado),['aguarda-aceite'])
+  await f.run({modelo})
+  assert.equal(vistos.length,11)
+})
+
+test('8.14 sem-teto respeita a última tentativa disponível no dia',async t=>{
+  const f=await varias(t,2)
+  await f.run({modo:'configurar',limite:1})
+  await f.run({modo:'paralelismo',vagas:'sem-teto'})
+  const r=await f.run({modelo:async({conteudo})=>({
+    veredito:'aprovado',assunto:'O cálculo em '+conteudo.match(/loja\d+\.ts/)[0]+' mantém o preço do item.'
+  })})
+  assert.equal(r.limite,1)
+  assert.equal(r.usadas,1)
+  assert.deepEqual(r.avisos.map(a=>a.estado),['limite'])
+})
 
 test('8.11 duas vagas, três solicitações e nenhuma repetição após retomada',async t=>{
   const f=await varias(t,3)

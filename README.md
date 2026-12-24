@@ -10,6 +10,8 @@ Os arquivos em `payload/` são a fonte de manutenção. As 78 skills ficam em `.
 
 ## Revisão técnica entre ferramentas
 
+A [8.14](payload/.reversa/central/README.md#revisões-técnicas-em-paralelo-811) permite processar em paralelo todos os pedidos técnicos distintos já autorizados no início de uma consulta. A opção `--modo paralelismo --vagas sem-teto` mantém o orçamento diário e a conferência de cada reserva. O padrão continua em dez vagas por CLI.
+
 Na [8.10](payload/.reversa/central/README.md#modelos-de-revisão-técnica-810), escolha modelos por projeto ou para uma revisão específica. Peça “Mostre os revisores deste projeto e use estes IDs nas próximas revisões”. O registro distingue o modelo pedido do modelo informado pela ferramenta.
 
 A [8.9](payload/.reversa/central/README.md#revisão-técnica-pela-cli-89) aciona a revisão técnica autorizada imediatamente por Codex CLI ou Claude Code. Uma sessão independente da origem pode assumir em caso de indisponibilidade. Requer configuração e consentimento por material. Orçamento compartilhado de 1 a 20 tentativas diárias, ou contagem sem teto diário por opção explícita.
@@ -28,13 +30,13 @@ Um [monitor local opcional](payload/.reversa/central/README.md#monitor-de-opini�
 
 ## Primeiro acesso
 
-Abra [primeiro-acesso.html](primeiro-acesso.html) diretamente no navegador, na raiz da distribuição. Se ainda não tiver Git ou Node.js, [baixe o HTML da versão 8.13.3](https://raw.githubusercontent.com/geovaneazevedo/reversa-az/v8.13.3/primeiro-acesso.html) e salve-o como arquivo HTML. Confirme a origem antes de abrir. Guarde-o fora do projeto. A página funciona offline, sem servidor, login ou instalação.
+Abra [primeiro-acesso.html](primeiro-acesso.html) diretamente no navegador, na raiz da distribuição. Se ainda não tiver Git ou Node.js, [baixe o HTML da versão 8.14.0](https://raw.githubusercontent.com/geovaneazevedo/reversa-az/v8.14.0/primeiro-acesso.html) e salve-o como arquivo HTML. Confirme a origem antes de abrir. Guarde-o fora do projeto. A página funciona offline, sem servidor, login ou instalação.
 
 1. Escolha [como conectar o projeto](docs/instalacao.md#escolher-como-conectar-o-projeto). **Criar repositório privado** prepara um novo destino no GitHub. **Conectar repositório** preserva um projeto existente. **Somente local** dispensa GitHub. A recomendação depende do diagnóstico e não autoriza a criação.
 2. Escolha o cliente de IA, use **Revisar pedido completo** e **Copiar pedido** e cole o texto na conversa que você abriu. A página não ativa IA, executa comandos nem envia dados.
 3. Marque apenas o que conferiu ou use **Importar relatório** com o [JSON do diagnóstico](docs/instalacao.md#diagnóstico). Em **Revisão**, retome as pendências. Antes de autorizar mudanças, confira as evidências no projeto. Escolher um modo ou uma proposta de edição não concede acesso.
 
-A [8.13.3](payload/.reversa/central/README.md#coordenação-813) separa coordenação e execução no Codex e no Claude Code. A titular confere retornos e delega o desenvolvimento a subagentes reais da sessão. A Central sugere frentes e modelos. Gemini CLI, Antigravity e OpenCode preservam a escolha de modo. Ela mantém a política de impacto da 8.3. Se ainda houver sessões da 8.2, [coordene a migração](docs/instalacao.md#migrar-todas-as-sessões-para-a-830) antes de criar tarefas.
+A [8.14.0](payload/.reversa/central/README.md#coordenação-813) separa coordenação e execução no Codex e no Claude Code. A titular confere retornos e delega o desenvolvimento a subagentes reais da sessão. A Central sugere frentes e modelos. Gemini CLI, Antigravity e OpenCode preservam a escolha de modo. Ela mantém a política de impacto da 8.3. Se ainda houver sessões da 8.2, [coordene a migração](docs/instalacao.md#migrar-todas-as-sessões-para-a-830) antes de criar tarefas.
 
 ## Pedir em linguagem natural
 
@@ -42,11 +44,11 @@ Abra esta distribuição com Codex, Claude Code, Google Antigravity, Gemini CLI 
 
 **Instalar em um projeto**
 
-> Prepare a instalação local do Reversa AZ v8.13.3 em C:/dev/MeuProjeto. Confira o commit aprovado `<SHA>` e o manifesto. Simule, preserve minhas instruções locais e mostre o plano para minha autorização. Depois da aplicação autorizada, confira o status final.
+> Prepare a instalação local do Reversa AZ v8.14.0 em C:/dev/MeuProjeto. Confira o commit aprovado `<SHA>` e o manifesto. Simule, preserve minhas instruções locais e mostre o plano para minha autorização. Depois da aplicação autorizada, confira o status final.
 
 **Preparar também a Central**
 
-> Instale o Reversa AZ v8.13.3 nesta pasta com uma Central privada. Confira a tag e o SHA aprovado. Verifique se já existe um repositório e preserve qualquer conexão existente. Sem conexão, confirme comigo se devo criar um repositório privado ou vincular um existente. Mostre o plano, confira os arquivos e peça as autorizações de cada operação. Verifique a Central com duas sessões.
+> Instale o Reversa AZ v8.14.0 nesta pasta com uma Central privada. Confira a tag e o SHA aprovado. Verifique se já existe um repositório e preserve qualquer conexão existente. Sem conexão, confirme comigo se devo criar um repositório privado ou vincular um existente. Mostre o plano, confira os arquivos e peça as autorizações de cada operação. Verifique a Central com duas sessões.
 
 **Atualizar um projeto**
 
@@ -61,7 +63,7 @@ Abra esta distribuição com Codex, Claude Code, Google Antigravity, Gemini CLI 
 Use Git e Node.js 22.14 ou posterior. Para a primeira instalação, obtenha o SHA completo da versão pelo canal de aprovação da equipe e confira-o antes de executar qualquer script. Exemplo em PowerShell para uma pasta nova.
 
 ```powershell
-$tag = 'v8.13.3'
+$tag = 'v8.14.0'
 $sha = Read-Host 'SHA completo do commit aprovado'
 git clone --branch $tag --single-branch https://github.com/geovaneazevedo/reversa-az.git C:/dev/Reversa-AZ
 if ($LASTEXITCODE) { throw 'Confira o acesso e a tag' }

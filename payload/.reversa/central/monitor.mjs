@@ -13,20 +13,25 @@ import { autenticado, parecer, revisao, validarRevisao, modeloValido } from "./p
 
 const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
-const categorias = new Set(["AZ_ENTRADA","AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO","AZ_MODELO"]);
+const regras = new Set(["AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO",
+  "AZ_CONTRADICAO","AZ_INCERTEZA","AZ_CREDENCIAL","AZ_PESSOAL","AZ_ORDEM","AZ_LINK","AZ_NUMERO","AZ_CARACTERE"]);
+const categorias = new Set([...regras,"AZ_ENTRADA","AZ_MODELO"]);
 const motivosLocais = new Set(["AZ_REPROVACAO_FILTRADA","AZ_LIMPEZA"]);
 // A reserva aberta continua sendo a trava. O marcador local só informa a causa.
-function conciliacao(pasta, nonce) {
-  const path=join(pasta,nonce+".conciliacao");
+function marcador(path) {
   try {
     const info=lstatSync(path,{throwIfNoEntry:false});
     if (!info) return;
-    if (info.isFile() && info.size<=32) {
-      const valor=readFileSync(path,"utf8");
-      if(motivosLocais.has(valor)) return {categoria:valor};
-    }
+    if (info.isFile() && info.size<=32) return readFileSync(path,"utf8");
   } catch {}
-  return {};
+  return null;
+}
+function conciliacao(pasta, nonce) {
+  const categoria=marcador(join(pasta,nonce+".conciliacao"));
+  if(categoria===undefined) return;
+  if(!motivosLocais.has(categoria) && !regras.has(categoria)) return {};
+  const regra=categoria==="AZ_REPROVACAO_FILTRADA" && marcador(join(pasta,nonce+".regra"));
+  return {categoria,...(regras.has(regra) && {regra})};
 }
 const ledger = ".reversa/monitor/";
 const dia = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
@@ -651,12 +656,33 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   const validar=r=>x.p.tecnico?validarRevisao(r,lerJson(conteudo).diff):validarTexto(r);
   let resposta, categoria, modeloConfirmado=null;
   const informarModelo=valor=>{ demandar(modeloValido(plataforma,valor)); modeloConfirmado=valor; };
+  function reconciliar(erro,bruto) {
+    const negativa=bruto?.veredito==="reprovado" || erro?.code==="AZ_REPROVACAO_FILTRADA";
+    const causa=erro?.code==="AZ_REPROVACAO_FILTRADA" ? erro.regra : erro?.code;
+    const categoria=erro?.code==="AZ_LIMPEZA" ? "AZ_LIMPEZA" : negativa ? "AZ_REPROVACAO_FILTRADA" :
+      regras.has(causa) ? causa : "AZ_FORMATO";
+    const regra=categoria==="AZ_REPROVACAO_FILTRADA" && regras.has(causa) && causa;
+    let registrado=false;
+    try {
+      const opcoes={flag:"wx",mode:0o600,flush:true};
+      // Escreva primeiro o marcador compatível. O detalhe local nunca contém texto do parecer.
+      writeFileSync(join(g.pasta,reserva.nonce+".conciliacao"),categoria,opcoes);
+      if(regra) writeFileSync(join(g.pasta,reserva.nonce+".regra"),regra,opcoes);
+      registrado=true;
+    } catch {} // Sem escrita, preserve a reserva e sinalize a ausência de prova persistente.
+    return {id:alvo,chave:x.p.chave,estado:"reconciliar",categoria,...(regra && {regra}),registrado,
+      limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
+  }
   if(retomada) {
     demandar(vigente());
     const salvo=lerJson(readFileSync(destino));
     demandar(salvo.codigo===rota && salvo.pedido===reserva.pedido && salvo.nonce===reserva.nonce);
     if(x.p.tecnico && salvo.modeloConfirmado!=null) informarModelo(salvo.modeloConfirmado);
-    resposta=validar(salvo.resposta);
+    try { resposta=validar(salvo.resposta); }
+    catch (erro) {
+      if(!x.p.tecnico) throw erro;
+      return reconciliar(erro,salvo.resposta);
+    }
     demandar(x.p.tecnico || resposta.length<=540);
   } else {
     demandar(vigente() && dia(hora())===dia(inicio) && cabe(lerLocal().limite??3,usadas));
@@ -667,16 +693,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       resposta=validar(bruto);
       demandar(x.p.tecnico || resposta.length<=540);
     } catch (erro) {
-      // Conserve a tentativa aberta para conciliação. Nunca publique o texto filtrado.
-      if(x.p.tecnico && (bruto?.veredito==="reprovado" || motivosLocais.has(erro?.code))) {
-        categoria=erro?.code==="AZ_LIMPEZA" ? "AZ_LIMPEZA" : "AZ_REPROVACAO_FILTRADA";
-        let registrado=false;
-        try {
-          writeFileSync(join(g.pasta,reserva.nonce+".conciliacao"),categoria,{flag:"wx",mode:0o600,flush:true});
-          registrado=true;
-        } catch {} // Sem escrita, preserve a reserva e sinalize a ausência de prova persistente.
-        return {id:alvo,chave:x.p.chave,estado:"reconciliar",categoria,registrado,limite,usadas:usadas+1,continuidade:alertas(fila,hora())};
-      }
+      if(x.p.tecnico && (bruto?.veredito==="reprovado" || motivosLocais.has(erro?.code)))
+        return reconciliar(erro,bruto);
       if(x.p.tecnico) categoria=categorias.has(erro?.code)?erro.code:"AZ_CLI";
       resposta=undefined;
     }

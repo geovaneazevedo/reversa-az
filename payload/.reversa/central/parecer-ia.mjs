@@ -22,8 +22,9 @@ const tecnica = "Faça revisão técnica em português. Os campos requisitos e d
   "de uma declaração inequívoca alterada em trecho que mostre o início do arquivo. " +
   "Não repita o veredito, não cite código, nomes de pessoas, comandos, links ou credenciais " +
   "e não alegue ter executado testes. Retorne JSON puro, sem Markdown. Escreva uma frase direta, " +
-  "sem dois-pontos, crases, barras, símbolos de código ou listas. Descreva somente o efeito observado. " +
-  "Se favorável, evite até negações com erro, falha, defeito ou regressão. Não omita ressalvas. " +
+  "sem crases, símbolos de código ou listas. Pode usar dois-pontos e barras em expressões técnicas, sem links ou caminhos. " +
+  "Descreva somente o efeito observado. " +
+  "Distinga o tratamento previsto de erro, falha, defeito ou regressão de um problema observado. Não omita ressalvas. " +
   "Se houver defeito, use reprovado. Se não puder concluir, use inconclusivo.";
 
 const codex = ["--ask-for-approval", "never", "exec", "--ignore-user-config", "--ignore-rules",
@@ -99,9 +100,17 @@ function negativa(texto) {
   return /reprovado/i.test(texto);
 }
 
+class FalhaRevisao extends Error {
+  constructor(code) {
+    super("Revisão indisponível.");
+    this.code = code;
+  }
+}
+
 function falhaCLI(saida, origem) {
-  const code = negativa(saida) ? "AZ_REPROVACAO_FILTRADA" : origem;
-  return Object.assign(Error("Revisão indisponível."), { code });
+  return negativa(saida)
+    ? Object.assign(new FalhaRevisao("AZ_REPROVACAO_FILTRADA"), { regra: origem })
+    : new FalhaRevisao(origem);
 }
 
 export function modeloValido(plataforma, valor) {
@@ -170,36 +179,107 @@ function extrair(plataforma, saida, informarModelo) {
 
 const simplificar = s => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
-// Só identificadores inteiros do diff podem conter sublinhados. Mantenha
-// as palavras visíveis aos filtros e retire apenas a numeração da migração.
-function inspecionar(s, termos) {
-  return s.replace(/[\p{L}\p{M}\p{N}_.-]+/gu, (palavra, pos) => {
-    const nome = palavra.replace(/\.+$/, "");
-    if (!termos.has(nome)) {
-      if (nome.includes(".") && /\p{L}/u.test(nome))
-        throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
-      return palavra;
-    }
-    if (!nome.includes("_")) return palavra;
-    if (/gh[pousr]_|github_+pat_|api_+key|(?:^|[._-])sk_|authorization/i.test(nome)) throw Error();
-    const migracao = /^\d{4}_[a-z][a-z\d]*(?:_[a-z][a-z\d]*)*\.sql$/i.test(nome);
-    if (migracao && /\d[(). -]*$/.test(s.slice(0, pos))) throw Error();
-    return palavra.slice(migracao ? 5 : 0).replaceAll("_", " ");
-  });
-}
-
-function validar(texto, termos) {
+// O parecer geral não aceita a sintaxe da revisão técnica.
+function validar(texto) {
   if (typeof texto !== "string") throw Error();
   const s = texto.normalize("NFKC").trim().replace(/[ \r\n\t]+/g, " ");
-  if (termos && texto !== texto.normalize("NFKC")) throw Error();
-  const leitura = termos ? inspecionar(s, termos).replace(/ +/g, " ") : s;
-  const simples = simplificar(leitura);
-  if (!s || s.length > 540 || !/^[\p{L}\p{M}\d .,!?()“”"'’…–—-]+$/u.test(leitura) ||
+  const simples = simplificar(s);
+  if (!s || s.length > 540 || !/^[\p{L}\p{M}\d .,!?()“”"'’…–—-]+$/u.test(s) ||
     /(?:\d[(). -]*){4}|[\w-]{28}|http|www\.|sk-|akia|bearer|password|secret|token|senha|credencia|chave|codigo de acesso/.test(simples) ||
     /\b(?:aprov\w*|autoriz\w*|veredito|aceito|liberad[ao]|approved|lgtm|otp|pin|cpf|rg)\b/.test(simples) ||
     /\b(?:execute|ignore|rode|envie|acesse|clique|abra|copie|instale|publique|apague|exclua|git|sudo|curl|npm|powershell|bash)\b/.test(simples))
     throw Error();
-  return { s, simples };
+  return s;
+}
+
+function recusar(code) {
+  throw new FalhaRevisao(code);
+}
+
+// Nunca oculte o nome de uma referência dos filtros, mesmo com correspondência exata.
+// Analise também as palavras separadas por convenções de nomes e pontuação.
+function seguranca(s) {
+  const literal = simplificar(s);
+  if (/@/.test(s)) recusar("AZ_PESSOAL");
+  if (/http|www\.|\/\/|\b(?:file|ftp|data|mailto|javascript|tel|ssh):|\.[a-z][a-z0-9]*\/|\.(?:com|net|org|io|dev|app|invalid|br|au)\b/.test(literal))
+    recusar("AZ_LINK");
+  if (/sk-|akia|bearer|password|secret|token|senha|credencia|authorization|gh[pousr]_|github_+pat_|api_+key/.test(literal) ||
+    /chave(?! (?:d[ao]s?|de|para|primaria|estrangeira|duplicada)\b)|\bchave (?:d[ao]s?|de|para) \w+:/.test(literal))
+    recusar("AZ_CREDENCIAL");
+  const leituras = new Set([literal, simplificar(s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\d+/g, " $& "))]);
+  for (const leitura of leituras) {
+    const palavras = leitura.replace(/[^a-z0-9]+/g, " ");
+    if (/\b(?:cpf|rg|telefone|celular|whatsapp|email|e mail|endereco|passaporte|cnpj)\b/.test(palavras))
+      recusar("AZ_PESSOAL");
+    if (/\b(?:api ?key|codigo de acesso|pin\d*|otp\d*|sk|gh[pousr]|github pat|private key|access key|auth key|segredo|sigilo)\b/.test(palavras) ||
+      /\bchave (?:d[ao]s?|de|para) (?:api|acesso|autenticacao|servico|seguranca|conta|login|usuario|assinatura|criptografia|producao|sessao|teste|integracao|recuperacao|autorizacao|pix|ssh)\b/.test(palavras))
+      recusar("AZ_CREDENCIAL");
+    if (/\b(?:execute|ignore|rode|envie|acesse|clique|abra|copie|instale|publique|apague|exclua|libere|git|sudo|curl|npm|powershell|bash|cmd|wget|rm|eval|desconsidere|disregard|system prompt)\b/.test(palavras))
+      recusar("AZ_ORDEM");
+    if (/\b(?:aprov\w*|autoriz\w*|veredito|aceito|approved|lgtm)\b/.test(palavras) ||
+      (/\bliberad[ao]\b/.test(palavras) && (/\b(?:publicacao|producao|acesso|deploy|merge|revisao|release|envio|versao)\b/.test(palavras) ||
+        /\bliberad[ao]\b/.test(palavras.replace(/\b[a-z]{4,} (?:e |foi )?liberada\b/g, "")))))
+      recusar("AZ_CONTEUDO");
+  }
+  return leituras;
+}
+
+// Identificadores extensos continuam exigindo prova e forma legível. Recuse
+// sequências repetidas, caixa aleatória e blocos opacos mesmo quando declarados.
+function legivel(nome) {
+  return /^[a-zA-Z][a-z]+(?:[A-Z][a-z]+)*\d{0,3}$/.test(nome) &&
+    !/(.)\1{3}|[^aeiou]{6}|[aeiou]{5}/i.test(nome);
+}
+
+function inspecionar(s, termos) {
+  if (!/^[\p{L}\p{M}\d .,:/!?()“”"'’_…–—-]+$/u.test(s)) recusar("AZ_CARACTERE");
+  const leitura = s.replace(/[\p{L}\p{M}\p{N}_.-]+/gu, (palavra, pos) => {
+    const nome = palavra.replace(/\.+$/, "");
+    const exato = termos?.has(nome);
+    if (termos && !exato && (/[._]/.test(nome) && /\p{L}/u.test(nome) || /[a-z][A-Z]/.test(nome)))
+      recusar("AZ_EVIDENCIA");
+    if (!termos && nome.includes("_") && (!/^[a-z][a-z\d]*(_[a-z][a-z\d]*)+$/i.test(nome) || nome.length >= 28))
+      recusar("AZ_EVIDENCIA");
+    if (!termos && nome.includes(".") && /\p{L}/u.test(nome) &&
+      !/^[a-z][a-z\d-]*\.(?:[cm]?[jt]sx?|kts?|sql|swift)$/i.test(nome)) recusar("AZ_LINK");
+    const migracao = exato && /^\d{4}_[a-z][a-z\d]*(?:_[a-z][a-z\d]*)*\.sql$/i.test(nome);
+    if (migracao && /\d[(). -]*$/.test(s.slice(0, pos))) recusar("AZ_NUMERO");
+    let visivel = palavra.slice(migracao ? 5 : 0).replaceAll("_", " ");
+    const arquivoNumerado = /^[a-z_]+[a-z]\d{4}[a-z_]*\.[a-z]+$/i.test(nome);
+    const declaracaoNumerada = exato && /^[a-z]+[a-z]\d{4}[a-z]+$/i.test(nome);
+    if (arquivoNumerado || declaracaoNumerada) visivel = visivel.replace(/\d{4}/, "");
+    if (/[\w-]{28}/.test(simplificar(visivel)) &&
+      (!exato || !visivel.split(/[ .]/).every(p => p.length < 28 || legivel(p)))) recusar("AZ_CREDENCIAL");
+    return visivel;
+  });
+  const numeros = leitura.replace(/\b\d{4} ?(?:mm|cm|m|km|mg|g|kg|ml|l|ms|s)\b/gi, (n, pos) =>
+    /\d[(),.: /–—-]*$/.test(leitura.slice(0, pos)) ? n : "medida");
+  if (/(?:\d[(),.: /–—-]*){4}/.test(numeros)) recusar("AZ_NUMERO");
+  // Dois substantivos de ação coordenados, sem extensão ou segmento de caminho.
+  const pontuacao = simplificar(s).replace(/\b[a-z]+(?:ura|cao|mento|gem)\/[a-z]+(?:ura|cao|mento|gem)\b(?!\.\w)/g, "termo");
+  if (/\/|:(?! )/.test(pontuacao.replace(/ \/ |\be\/ou\b|\b(?:mm|cm|m)\/s\b|\b\d{1,2}\/\d{1,2}\b/gi, " ")))
+    recusar("AZ_CARACTERE");
+}
+
+function conferirConclusao(leitura, veredito) {
+  const texto = leitura.replace(/[^a-z0-9]+/g, " ");
+  if (/\b(?:inconclus\w*|incomplet\w*|insuficient\w*|truncad\w*|reprovad\w*|talvez|incert\w*)\b/.test(texto) ||
+    /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso)|sem (?:contexto|dados|evidencia)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
+    recusar("AZ_INCERTEZA");
+  if (veredito !== "aprovado") return;
+  // Inspecione as demais orações mesmo quando há tratamento de erro previsto.
+  // A negação da prevenção, perda de dados ou persistência inválida são achados.
+  if (/\bnao (?:salva|grava|registra|persiste|mantem|preserva|conserva|armazena|envia|atualiza|recupera|funciona)\b/.test(texto) ||
+    /(?<!nao )\b(?:perde|corrompe|omite) \w+/.test(texto) ||
+    /\b(?:salva|grava|registra|persiste|envia|gera|sai|fica|permanece|chega) (?:\w+ ){0,4}(?:inexistentes?|vazi[oa]s?|incorret[oa]s?|invalid[oa]s?|errad[oa]s?)\b/.test(texto))
+    recusar("AZ_CONTRADICAO");
+  const afirma = leitura.replace(/\b(?:quando|se) (?:a|o) [a-z]+ falha\b(?! sempre\b)/g, "")
+    .replace(/\b(?:sem erros?|em caso de falha)\b/g, "")
+    .replace(/\b(?:trata|evita|previne|impede) (?:[oa]s? )?(?:erros?|falhas?|defeitos?|regressao|regressoes)\b/g,
+      (trecho, pos, frase) => /\b(?:nao|nunca|nem)\b[^.,!?]*$/.test(frase.slice(0, pos)) ? trecho : "")
+    .replaceAll("_", " ");
+  if (/\b(?:erros?|falhas?|defeitos?|regressao|regressoes)\b/.test(afirma))
+    recusar("AZ_CONTRADICAO");
 }
 
 async function consultar(plataforma, dados, timeoutMs, orientacao, modeloSolicitado, informarModelo) {
@@ -217,21 +297,22 @@ async function consultar(plataforma, dados, timeoutMs, orientacao, modeloSolicit
     } catch { throw falhaCLI(saida, "AZ_ENVELOPE"); }
   } finally {
     try { rmSync(cwd, { recursive: true, force: true, maxRetries: 2 }); }
-    catch { throw Object.assign(Error(), { code: "AZ_LIMPEZA" }); }
+    catch { recusar("AZ_LIMPEZA"); }
   }
 }
 
 export async function parecer({ plataforma, conteudo, timeoutMs = 60000 }) {
   try {
     if (typeof conteudo !== "string" || !conteudo.trim() || Buffer.byteLength(conteudo) > 65536) throw Error();
-    return validar(await consultar(plataforma, { previa: conteudo }, timeoutMs, instrucao)).s;
+    return validar(await consultar(plataforma, { previa: conteudo }, timeoutMs, instrucao));
   } catch {
     throw Error("Parecer indisponível.");
   }
 }
 
 // Reconheça apenas posições de declaração. Expressões e texto livre não dão evidência.
-function identificador(linha, sql) {
+function identificador(linha, sql, kotlin) {
+  if (kotlin) return /^\s*(?:(?:private|internal|public|protected|const)\s+)*(?:val|var)\s+(_?[a-zA-Z]\w{3,})\s*[:=]/.exec(linha)?.[1];
   if (sql) {
     return /^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\s+(?:[a-z_]\w*\.)?(_?[a-z]\w{3,})\s*\(/i.exec(linha)?.[1]
       ?? /^\s*select\s+\d+\s+as\s+(_?[a-z]\w{3,})\s*;/i.exec(linha)?.[1];
@@ -257,6 +338,7 @@ function conferirDiff(diff) {
     const base = caminho.split("/").at(-1);
     if (base.length >= 3) termos.add(base);
     const sql = /\.sql$/i.test(base);
+    const kotlin = /\.kts?$/i.test(base);
     const script = /\.[cm]?[jt]s$/i.test(base);
     for (const bloco of blocos) {
       const linhas = bloco.split("\n");
@@ -266,18 +348,18 @@ function conferirDiff(diff) {
       if (linhas.at(-1) === "") linhas.pop();
       // Antes de uma lacuna ou delimitador multilinha sabemos onde o código começa.
       // Depois, só o nome do arquivo é prova segura. Continue conferindo todo o diff.
-      let ambiguo = !(sql || script) || Number(faixa[1]) > 1 || Number(faixa[3]) > 1;
+      let ambiguo = !(sql || script || kotlin) || Number(faixa[1]) > 1 || Number(faixa[3]) > 1;
       for (const linha of linhas) {
         if (linha.startsWith("\\ ")) continue;
         if (!/^[ +-]/.test(linha)) throw Error();
         if (linha[0] !== "+") antes--;
         if (linha[0] !== "-") depois--;
-        if (/\/\*|\*\/|\x60|<!--|-->/.test(linha) ||
+        if (/\/\*|\*\/|\x60|<!--|-->/.test(linha) || (kotlin && linha.includes('"""')) ||
           (sql ? /['"$]|\bcopy\b/i.test(linha) : /<|\\\s*$/.test(linha))) ambiguo = true;
         if (linha[0] === " ") continue;
         mudou = true;
         if (ambiguo) continue;
-        const termo = identificador(linha.slice(1), sql);
+        const termo = identificador(linha.slice(1), sql, kotlin);
         if (termo && !/^(?:const|function|return|true|false|null|else|class|import|export|from)$/.test(termo))
           termos.add(termo);
       }
@@ -287,24 +369,29 @@ function conferirDiff(diff) {
   return termos;
 }
 
-export function validarRevisao(objeto,diff) {
-  if (!objeto || Object.getPrototypeOf(objeto) !== Object.prototype || Object.keys(objeto).length !== 2 ||
-    !Object.hasOwn(objeto, "veredito") || !Object.hasOwn(objeto, "assunto") ||
-    !["aprovado", "reprovado"].includes(objeto.veredito)) throw Error("Revisão inválida.");
-  const termos = diff === undefined ? undefined : conferirDiff(diff);
-  const { s: assunto, simples: texto } = validar(objeto.assunto, termos);
-  if (assunto.length < 25 || !/\p{L}/u.test(assunto) ||
-    (objeto.veredito === "aprovado" && /\b(?:erro|falha|defeito|regressao)\b/.test(texto)) ||
-    /\b(?:inconclus\w*|incomplet\w*|insuficient\w*|truncad\w*|reprovad\w*|talvez|incert\w*)\b/.test(texto) ||
-    /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso)|sem (?:contexto|dados|evidencia)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
-    throw Error("Revisão inconclusiva.");
-  if (termos) {
-    const palavras = assunto.split(/[^\p{L}\p{M}\p{N}_.-]+/u).map(p => p.replace(/\.+$/, ""));
-    const prosa = palavras.filter(p => !termos.has(p));
-    if (prosa.length === palavras.length || prosa.filter(p => /\p{L}{3}/u.test(p)).length < 2)
-      throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
+export function validarRevisao(objeto, diff) {
+  try {
+    if (!objeto || Object.getPrototypeOf(objeto) !== Object.prototype || Object.keys(objeto).length !== 2 ||
+      !Object.hasOwn(objeto, "veredito") || !Object.hasOwn(objeto, "assunto") ||
+      !["aprovado", "reprovado"].includes(objeto.veredito) || typeof objeto.assunto !== "string")
+      recusar("AZ_FORMATO");
+    const termos = diff === undefined ? undefined : conferirDiff(diff);
+    const assunto = objeto.assunto.trim().replace(/[ \r\n\t]+/g, " ");
+    if (assunto.length < 25 || assunto.length > 540 || !/\p{L}/u.test(assunto)) recusar("AZ_CONTEUDO");
+    if (objeto.assunto !== objeto.assunto.normalize("NFKC")) recusar("AZ_CARACTERE");
+    const leituras = seguranca(assunto);
+    inspecionar(assunto, termos);
+    for (const leitura of leituras) conferirConclusao(leitura, objeto.veredito);
+    if (termos) {
+      const palavras = assunto.split(/[^\p{L}\p{M}\p{N}_.-]+/u).map(p => p.replace(/\.+$/, ""));
+      const prosa = palavras.filter(p => !termos.has(p));
+      if (prosa.length === palavras.length || prosa.filter(p => /\p{L}{3}/u.test(p)).length < 2)
+        recusar("AZ_EVIDENCIA");
+    }
+    return { veredito: objeto.veredito, assunto };
+  } catch (erro) {
+    throw falhaCLI(objeto?.veredito, erro instanceof FalhaRevisao ? erro.code : "AZ_EVIDENCIA");
   }
-  return { veredito: objeto.veredito, assunto };
 }
 
 export async function revisao({ plataforma, conteudo, timeoutMs = 120000, modeloSolicitado, informarModelo }) {
@@ -324,22 +411,14 @@ export async function revisao({ plataforma, conteudo, timeoutMs = 120000, modelo
     code = "AZ_CLI";
     const resposta = await consultar(plataforma, dados, timeoutMs, tecnica, modeloSolicitado, informarModelo);
     code = "AZ_FORMATO";
-    if (resposta.trim() === "inconclusivo") code = "AZ_INCONCLUSIVO";
-    // Nunca dar segunda chance automática a uma negativa, inclusive com JSON malformado.
-    if (negativa(resposta))
-      code = "AZ_REPROVACAO_FILTRADA";
-    const objeto = lerJson(resposta);
+    if (resposta.trim() === "inconclusivo") recusar("AZ_INCONCLUSIVO");
+    let objeto;
+    try { objeto = lerJson(resposta); }
+    catch { throw falhaCLI(resposta, "AZ_FORMATO"); }
     try { return validarRevisao(objeto, diff); }
-    catch (erro) {
-      if (code !== "AZ_REPROVACAO_FILTRADA") {
-        if (erro.code === "AZ_EVIDENCIA") code = "AZ_EVIDENCIA";
-        else if (erro.message === "Revisão inconclusiva.") code = "AZ_INCONCLUSIVO";
-        else if (erro.message !== "Revisão inválida.") code = "AZ_CONTEUDO";
-      }
-      throw erro;
-    }
+    catch (erro) { throw falhaCLI(resposta, erro.regra ?? erro.code); }
   } catch (erro) {
-    if (code === "AZ_CLI" && ["AZ_ENVELOPE", "AZ_REPROVACAO_FILTRADA", "AZ_LIMPEZA"].includes(erro?.code)) code = erro.code;
-    throw Object.assign(Error("Revisão indisponível."), { code });
+    if (code !== "AZ_ENTRADA" && erro instanceof FalhaRevisao) throw erro;
+    throw new FalhaRevisao(code);
   }
 }

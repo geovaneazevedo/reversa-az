@@ -175,12 +175,12 @@ function inspecionar(s, termos) {
   return s.replace(/[\p{L}\p{M}\p{N}_.-]+/gu, (palavra, pos) => {
     const nome = palavra.replace(/\.+$/, "");
     if (!termos.has(nome)) {
-      if (/^[a-z\d_-]+(?:\.[a-z\d_-]+)*\.[a-z]{1,8}$/i.test(nome))
+      if (nome.includes(".") && /\p{L}/u.test(nome))
         throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
       return palavra;
     }
     if (!nome.includes("_")) return palavra;
-    if (/gh[pousr]_|github_pat_|api_key|(?:^|[._-])sk_|authorization/i.test(nome)) throw Error();
+    if (/gh[pousr]_|github_+pat_|api_+key|(?:^|[._-])sk_|authorization/i.test(nome)) throw Error();
     const migracao = /^\d{4}_[a-z][a-z\d]*(?:_[a-z][a-z\d]*)*\.sql$/i.test(nome);
     if (migracao && /\d[(). -]*$/.test(s.slice(0, pos))) throw Error();
     return palavra.slice(migracao ? 5 : 0).replaceAll("_", " ");
@@ -191,7 +191,7 @@ function validar(texto, termos) {
   if (typeof texto !== "string") throw Error();
   const s = texto.normalize("NFKC").trim().replace(/[ \r\n\t]+/g, " ");
   if (termos && texto !== texto.normalize("NFKC")) throw Error();
-  const leitura = termos ? inspecionar(s, termos) : s;
+  const leitura = termos ? inspecionar(s, termos).replace(/ +/g, " ") : s;
   const simples = simplificar(leitura);
   if (!s || s.length > 540 || !/^[\p{L}\p{M}\d .,!?()“”"'’…–—-]+$/u.test(leitura) ||
     /(?:\d[(). -]*){4}|[\w-]{28}|http|www\.|sk-|akia|bearer|password|secret|token|senha|credencia|chave|codigo de acesso/.test(simples) ||
@@ -265,7 +265,7 @@ function conferirDiff(diff) {
         // Não use citações, comentários nem pedaços de outros nomes como prova.
         const codigo = linha.slice(1).split(/["'\x60#]|\/\/|\/\*|--/, 1)[0];
         if (/^\s*\*/.test(codigo)) continue;
-        for (const termo of codigo.match(/(?<![\p{L}\p{N}_$])[a-zA-Z]\w{3,}(?![\p{L}\p{N}_$])/gu) ?? []) {
+        for (const termo of codigo.match(/(?<![\p{L}\p{N}_$])_?[a-zA-Z]\w{3,}(?![\p{L}\p{N}_$])/gu) ?? []) {
           if (!/^(?:const|function|return|true|false|null|else|class|import|export|from)$/.test(termo)) termos.add(termo);
         }
       }
@@ -287,8 +287,10 @@ export function validarRevisao(objeto,diff) {
     /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso)|sem (?:contexto|dados|evidencia)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
     throw Error("Revisão inconclusiva.");
   if (termos) {
-    const palavras = assunto.split(/[^\p{L}\p{N}_.-]+/u);
-    if (!palavras.some(p => termos.has(p.replace(/\.+$/, "")))) throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
+    const palavras = assunto.split(/[^\p{L}\p{M}\p{N}_.-]+/u).map(p => p.replace(/\.+$/, ""));
+    const prosa = palavras.filter(p => !termos.has(p));
+    if (prosa.length === palavras.length || prosa.filter(p => /\p{L}{3}/u.test(p)).length < 2)
+      throw Object.assign(Error(), { code: "AZ_EVIDENCIA" });
   }
   return { veredito: objeto.veredito, assunto };
 }

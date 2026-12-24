@@ -280,6 +280,38 @@ for (const plataforma of ["codex", "claude"]) {
   });
 }
 
+test("só referências não descrevem o comportamento observado", () => {
+  for (const assunto of [nomeSql, rotina, nomeSql + ", " + rotina + ".", "Em " + nomeSql + " e " + rotina + "."])
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffSql), { code: "AZ_EVIDENCIA" });
+  const frase = { ...evidencia, assunto: nomeSql + " recalcula totais." };
+  assert.deepEqual(validarRevisao(frase, diffSql), frase);
+});
+
+test("extensões alfanuméricas ou longas também exigem correspondência exata", () => {
+  for (const sufixo of ["bak73", "arquivolongo", "extensao93", "2b", "teste.bak73"]) {
+    const nome = "aquilo." + sufixo;
+    const resultado = { ...evidencia, assunto: nomeSql + " preserva os dados de " + nome + "." };
+    assert.throws(() => validarRevisao(resultado, diffSql), { code: "AZ_EVIDENCIA" });
+    assert.deepEqual(validarRevisao(resultado, diffSql + material.diff.replaceAll("frete.js", nome)), resultado);
+  }
+});
+
+test("filtros leem sublinhados consecutivos como uma separação", () => {
+  const com = nome => ({ ...evidencia, assunto: "O limite de frete considera os descontos de " + nome + "." });
+  const comId = nome => diffSql.replace("public." + rotina, "public." + nome);
+  for (const id of ["codigo__de_acesso", "sem__evidencia", "nao__consigo", "_codigo__de_acesso", "_sem__evidencia"])
+    assert.throws(() => validarRevisao(com(id), comId(id)), id);
+});
+
+test("o sublinhado inicial pertence ao identificador alterado", () => {
+  const id = "_calcular_tarifa_local";
+  const diff = diffSql.replace("public." + rotina, "public." + id);
+  const com = nome => ({ ...evidencia, assunto: "O limite de frete considera os descontos de " + nome + "." });
+  assert.deepEqual(validarRevisao(com(id), diff), com(id));
+  assert.throws(() => validarRevisao(com(id.slice(1)), diff));
+  assert.throws(() => validarRevisao(com(id), diffSql));
+});
+
 test("uma referência exata não libera outra referência, dados ou instruções", () => {
   const com = nome => ({ ...evidencia, assunto: "Em " + nomeSql + ", o limite considera os descontos de " + nome + "." });
   for (const nome of ["0042", "1234", "123 456 789", "cliente@exemplo.invalid", "www.exemplo.invalid",

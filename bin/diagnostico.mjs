@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 const root = realpathSync.native(new URL('..', import.meta.url))
 const [major, minor] = process.versions.node.split('.').map(Number)
 const report = {
-  schema: 'reversa-az/1', versao: '8.13.1',
+  schema: 'reversa-az/1', versao: '8.13.2',
   git: 'pendente', node: major > 22 || (major === 22 && minor >= 14) ? 'ok' : 'conflito',
   gh: 'pendente', login: 'pendente', projeto: 'pendente', pacote: 'pendente',
   instalacao: 'pendente', politica: 'pendente', remoto: 'pendente', privado: 'pendente',

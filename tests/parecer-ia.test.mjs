@@ -884,3 +884,34 @@ for (const trecho of ["aceita valores incorretos e permite salvar o pedido", "co
     assert.deepEqual(validarRevisao({ ...achado, assunto }, diffKt), { ...achado, assunto });
   });
 }
+
+for (const trecho of [
+  "trata a falha mas causa perda de dados", "trata o erro mas os dados são corrompidos",
+  "não termina sem falhas", "nunca conclui sem erros ou regressões",
+  "não é verdade que não há defeitos", "jamais opera sem falhas", "nem sempre grava sem erro",
+  "trata a falha e causa perda de dados", "registra o erro e os dados são corrompidos",
+  "gera corrupção dos registros", "os dados são perdidos ao salvar",
+  "registra perda de dados", "registra corrupção nos dados", "captura a perda do estoque",
+  "trata a corrupção dos registros", "não há gravação sem falhas", "não impede a perda dos dados",
+  "jamais evita a perda da seleção", "tampouco previne a corrupção dos dados",
+  "termina sem erros, porém muda o total", "evita o defeito. Contudo a soma muda",
+  "não há falhas, todavia muda o item", "trata a falha. No entanto a tela fecha",
+  "mantém o total, mas registra um erro", "evita regressões, entretanto o item muda",
+  "embora trate o item sem falhas, muda a seleção", "termina sem erros exceto na edição",
+]) {
+  test("ressalva ou anomalia impede aprovação em " + trecho, () => {
+    const assunto = arquivoKt + " " + trecho + ".";
+    for (const diff of [undefined, diffKt]) {
+      assert.throws(() => validarRevisao({ ...evidencia, assunto }, diff), { code: "AZ_CONTRADICAO" });
+      assert.deepEqual(validarRevisao({ ...achado, assunto }, diff), { ...achado, assunto });
+    }
+  });
+}
+
+test("ausência e prevenção de perda continuam neutras sem ressalvas", () => {
+  for (const trecho of ["mantém o estoque sem perda de dados", "evita a perda da seleção", "previne a corrupção dos dados", "confirma que o valor foi salvo sem erros"]) {
+    const r = { ...evidencia, assunto: arquivoKt + " " + trecho + "." };
+    assert.deepEqual(validarRevisao(r, diffKt), r);
+    assert.throws(() => validarRevisao({ ...r, assunto: r.assunto + " Porém o saldo muda." }, diffKt), { code: "AZ_CONTRADICAO" });
+  }
+});

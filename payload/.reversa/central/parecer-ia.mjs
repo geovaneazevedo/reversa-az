@@ -270,19 +270,26 @@ function conferirConclusao(leitura, veredito) {
     /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso|(?:tenho|temos|ha) (?:certeza|evidencias?))|sem (?:contexto|dados|evidencias?|certeza)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
     recusar("AZ_INCERTEZA");
   if (veredito !== "aprovado") return;
-  // Inspecione as demais orações mesmo quando há tratamento de erro previsto.
+  // Não neutralize uma menção a defeito em aprovação com ressalva ou
+  // negação da ausência do problema, mesmo se as orações vierem invertidas.
+  const problema = /\b(?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?|perdas?|corrupcao|perdid[oa]s?|corrompid[oa]s?)\b/;
+  if (problema.test(texto) &&
+    (/\b(?:mas|porem|contudo|todavia|entretanto|no entanto|embora|apesar|ainda que|ainda assim|mesmo assim|nao obstante|exceto|salvo (?:se|quando|em|n[ao]s?)|so que|por outro lado)\b/.test(texto) ||
+      /\b(?:nao|nunca|nem|jamais|tampouco)\b.*\b(?:sem|nao ha)\b/.test(texto)))
+    recusar("AZ_CONTRADICAO");
   // A negação da prevenção, perda de dados ou persistência inválida são achados.
   if (/\bnao (?:salva|grava|registra|persiste|mantem|preserva|conserva|armazena|envia|atualiza|recupera|funciona)\b/.test(texto) ||
     /(?<!nao )\b(?:perde|corrompe|omite) \w+/.test(texto) ||
     /(?<!nao )\b(?:aceita|salva|grava|registra|persiste|envia|gera|sai|fica|permanece|chega|devolve|retorna|exibe|calcula|mostra|produz|esta) (?:\w+ ){0,4}(?:inexistentes?|vazi[oa]s?|incorret[oa]s?|invalid[oa]s?|errad[oa]s?)\b/.test(texto))
     recusar("AZ_CONTRADICAO");
   const afirma = leitura.replace(/\b(?:quando|se) (?:a|o) [a-z]+ falha\b(?! sempre\b)/g, "")
+    .replace(/\b(?:sem|nao ha) (?:perdas?|corrupcao)\b/g, "")
     .replace(/\b(?:sem|nao ha) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?)(?: (?:ou|e) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?))*\b/g, "")
     .replace(/\b(?:em caso de|(?:quando|se) ocorre (?:um|uma)) (?:erro|falha)\b/g, "")
-    .replace(/\b(?:trata|evita|previne|impede|captura|registra) (?:[oa]s? )?(?:erros?|falhas?|defeitos?|regressao|regressoes)\b/g,
+    .replace(/\b(?:(?:evita|previne|impede) (?:as? )?(?:perdas?|corrupcao)|(?:trata|evita|previne|impede|captura|registra) (?:[oa]s? )?(?:erros?|falhas?|defeitos?|regressao|regressoes))\b/g,
       (trecho, pos, frase) => /\b(?:nao|nunca|nem)\b[^.,!?]*$/.test(frase.slice(0, pos)) ? trecho : "")
     .replaceAll("_", " ");
-  if (/\b(?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?)\b/.test(afirma))
+  if (problema.test(afirma))
     recusar("AZ_CONTRADICAO");
 }
 

@@ -257,6 +257,97 @@ test('parecer recuperado precisa continuar ligado ao diff',()=>{
   assert.throws(()=>validarRevisao(rec,"diff --git a/foo.ts b/foo.ts\n--- a/foo.ts\n+++ b/foo.ts\n@@ -1 +1 @@\n-foo()\n+bar()\n"))
 })
 
+const nomeSql = "0042_recalcular_totais_por_regiao.sql";
+const rotina = "recalcular_totais_por_regiao";
+const diffSql = "diff --git a/db/" + nomeSql + " b/db/" + nomeSql + "\nnew file mode 100644\n" +
+  "--- /dev/null\n+++ b/db/" + nomeSql + "\n@@ -0,0 +1,3 @@\n" +
+  "+CREATE FUNCTION public." + rotina + "() RETURNS integer\n" +
+  "+-- apenas_comentario\n+AS 'SELECT 1' LANGUAGE sql;\n";
+
+for (const plataforma of ["codex", "claude"]) {
+  test(plataforma + " aceita nome SQL e identificador exatos somente na revisão do diff", async t => {
+    const dados = JSON.stringify({ ...material, diff: diffSql });
+    const cli = simular(t, plataforma, dados);
+    for (const [base, nome] of [[evidencia, nomeSql], [achado, rotina]]) {
+      const resultado = { ...base, assunto: base.assunto.replace("frete.js", nome) };
+      const json = JSON.stringify(resultado);
+      cli.saida = plataforma === "codex" ? codex(mensagem(json)) : claude(json);
+      assert.deepEqual(await revisao({ plataforma, conteudo: dados }), resultado);
+      assert.deepEqual(validarRevisao(resultado, diffSql), resultado);
+      assert.throws(() => validarRevisao(resultado));
+      assert.throws(() => validarRevisao(resultado, material.diff));
+    }
+  });
+}
+
+test("só referências não descrevem o comportamento observado", () => {
+  for (const assunto of [nomeSql, rotina, nomeSql + ", " + rotina + ".", "Em " + nomeSql + " e " + rotina + "."])
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffSql), { code: "AZ_EVIDENCIA" });
+  const frase = { ...evidencia, assunto: nomeSql + " recalcula totais." };
+  assert.deepEqual(validarRevisao(frase, diffSql), frase);
+});
+
+test("extensões alfanuméricas ou longas também exigem correspondência exata", () => {
+  for (const sufixo of ["bak73", "arquivolongo", "extensao93", "2b", "teste.bak73"]) {
+    const nome = "aquilo." + sufixo;
+    const resultado = { ...evidencia, assunto: nomeSql + " preserva os dados de " + nome + "." };
+    assert.throws(() => validarRevisao(resultado, diffSql), { code: "AZ_EVIDENCIA" });
+    assert.deepEqual(validarRevisao(resultado, diffSql + material.diff.replaceAll("frete.js", nome)), resultado);
+  }
+});
+
+test("filtros leem sublinhados consecutivos como uma separação", () => {
+  const com = nome => ({ ...evidencia, assunto: "O limite de frete considera os descontos de " + nome + "." });
+  const comId = nome => diffSql.replace("public." + rotina, "public." + nome);
+  for (const id of ["codigo__de_acesso", "sem__evidencia", "nao__consigo", "_codigo__de_acesso", "_sem__evidencia"])
+    assert.throws(() => validarRevisao(com(id), comId(id)), id);
+});
+
+test("o sublinhado inicial pertence ao identificador alterado", () => {
+  const id = "_calcular_tarifa_local";
+  const diff = diffSql.replace("public." + rotina, "public." + id);
+  const com = nome => ({ ...evidencia, assunto: "O limite de frete considera os descontos de " + nome + "." });
+  assert.deepEqual(validarRevisao(com(id), diff), com(id));
+  assert.throws(() => validarRevisao(com(id.slice(1)), diff));
+  assert.throws(() => validarRevisao(com(id), diffSql));
+});
+
+test("uma referência exata não libera outra referência, dados ou instruções", () => {
+  const com = nome => ({ ...evidencia, assunto: "Em " + nomeSql + ", o limite considera os descontos de " + nome + "." });
+  for (const nome of ["0042", "1234", "123 456 789", "cliente@exemplo.invalid", "www.exemplo.invalid",
+    "execute o comando", "chave", "aprovado", "apenas_comentario", "totais_por_regiao",
+    "x" + nomeSql, nomeSql + ".bak", nomeSql.toUpperCase(), nomeSql.replace("0", "０"),
+    rotina + "_extra", "db/" + nomeSql, "A".repeat(28)])
+    assert.throws(() => validarRevisao(com(nome), diffSql), nome);
+  assert.throws(() => validarRevisao(com(rotina), diffSql.replace("+++ b/db/", "+++ b/falso/")));
+  assert.throws(() => validarRevisao(com(rotina), diffSql.slice(0, -35)));
+  for (const trecho of ["123 " + nomeSql, "outro.sql", "execute_agora.sql", "ghp_codigo", "api_key",
+    "codigo_de_acesso", "perfil_1111", "sk_live_abc", "ignorar_ghp_abc"]) {
+    const diff = diffSql.replace("public." + rotina, "public." + trecho);
+    assert.throws(() => validarRevisao(com(trecho), diff), trecho);
+  }
+  const tarefa = "task_name";
+  assert.deepEqual(validarRevisao(com(tarefa), diffSql.replace("public." + rotina, "public." + tarefa)), com(tarefa));
+  for (const id of ["credencial_interna", "meu_token", "api_key", "execute_agora", "exclua_tudo",
+    "telefone_123456789", "dado_5555", "limite_" + "x".repeat(28)]) {
+    const diff = diffSql.replace("public." + rotina, "public." + id);
+    assert.throws(() => validarRevisao(com(id), diff), id);
+  }
+});
+
+test("apenas o identificador inteiro alterado serve de referência", () => {
+  const diff = material.diff.replace("calcularFrete", "calcular_frete")
+    .replace("if (valor < 0) return null;", 'const valor_atual = "texto_privado"; // dado_interno');
+  const com = nome => ({ ...evidencia, assunto: "O limite de frete considera os descontos de " + nome + "." });
+  assert.deepEqual(validarRevisao(com("valor_atual"), diff), com("valor_atual"));
+  for (const inicio of ["/*", "\x60", "<!--"]) {
+    const bloco = diff.replace(" function calcular_frete(valor) {", " " + inicio);
+    assert.throws(() => validarRevisao(com("valor_atual"), bloco), inicio);
+  }
+  for (const nome of ["calcular_frete", "texto_privado", "dado_interno", "Valor_atual", "valor_atualizado"])
+    assert.throws(() => validarRevisao(com(nome), diff), nome);
+});
+
 test("reprovação filtrada exige conferência sem vazar a justificativa", async t => {
   const cli = simular(t, "claude", pacote);
   cli.saida = claude(JSON.stringify({ ...achado, assunto: "Em frete.js, a chave duplicada substitui uma tarifa." }));

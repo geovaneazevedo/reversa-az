@@ -181,11 +181,24 @@ function origem(cwd, repo, local, offline) {
 
 // Lê somente blobs regulares. Nunca importa scripts da fila ou materializa a árvore do projeto.
 function ler(g, anterior) {
+  const atual = () => g.str("ls-remote","--refs","--exit-code",g.url,ref).split("\t")[0];
+  let pai = atual();
+  // Só repita a leitura. Todo avanço precisa preservar o histórico e as reservas
+  // desde a última fotografia validada, inclusive na confirmação de um push.
+  for (let tentativa=0; tentativa<3; tentativa++) {
+    const fila = lerFotografia(g, anterior, pai);
+    const ponta = atual();
+    if (ponta===pai) return fila;
+    anterior=pai;
+    pai=ponta;
+  }
+  demandar(false);
+}
+
+function lerFotografia(g, anterior, pai) {
   const {git,str,url} = g;
-  const atual = () => str("ls-remote","--refs","--exit-code",url,ref).split("\t")[0];
-  const pai = atual();
   demandar(candidato(pai));
-  git(["fetch","-q","--no-tags","--no-write-fetch-head","--no-recurse-submodules","--no-auto-maintenance","--refmap=",url,ref]);
+  git(["fetch","-q","--no-tags","--no-write-fetch-head","--no-recurse-submodules","--no-auto-maintenance","--refmap=",url,pai]);
   if (anterior) {
     git(["merge-base","--is-ancestor",anterior,pai]);
     // Reservas são imutáveis. Uma remoção ou alteração posterior exige conciliação.
@@ -235,7 +248,7 @@ function ler(g, anterior) {
     r.estado=fim.estado;
     if(fim.estado==="bloqueada" && categorias.has(fim.categoria)) r.categoria=fim.categoria;
   }
-  demandar(i===data.length && atual()===pai);
+  demandar(i===data.length);
   if (!itens.size) demandar(str("show",pai+":"+base+"README.md")==="# Central Reversa AZ\n\nCoordenação exclusiva deste projeto.");
   return {pai,itens,reservas,pausa};
 }
@@ -443,7 +456,7 @@ async function drenar(grupos, vagas, ativas, executar) {
   }
   await Promise.all(Object.entries(grupos).flatMap(([cli,f])=>{
     // Devoluções usam o resultado já salvo, sem pedir outra inferência.
-    const livres=Math.max(1,vagas-ativas[cli]);
+    const livres=vagas==="sem-teto" ? f.length : Math.max(1,vagas-ativas[cli]);
     f.sort((a,b)=>Number(b.estado==="devolver")-Number(a.estado==="devolver"));
     return Array.from({length:Math.min(livres,f.length)},()=>via(f));
   }));
@@ -479,14 +492,22 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {pausa:pausado()};
   }
   if (modo!=="ativar") demandar(cfg?.repo===repo && candidato(cfg.base));
-  const vagas=cfg?.vagas===undefined ? 10 : cfg.vagas;
   const validoVagas=n=>Number.isSafeInteger(n) && n>=1 && n<=10;
-  demandar(validoVagas(vagas));
+  function capacidade(dados) {
+    const n=dados?.vagas===undefined ? 10 : dados.vagas;
+    demandar(validoVagas(n) && (dados?.vagasSemTeto===undefined || dados.vagasSemTeto===true));
+    return dados?.vagasSemTeto ? "sem-teto" : n;
+  }
+  const vagas=capacidade(cfg);
   if(modo==="paralelismo") {
     demandar(novoLimite===undefined && ![id,chave,pedido,digest].some(v=>v!==undefined));
     if(novaCapacidade===undefined) return {vagas};
-    demandar(validoVagas(novaCapacidade));
-    salvar({...cfg,vagas:novaCapacidade});
+    // Clientes anteriores continuam lendo o limite numérico da adesão.
+    if(novaCapacidade==="sem-teto") salvar({...cfg,vagas:cfg.vagas??10,vagasSemTeto:true});
+    else {
+      demandar(validoVagas(novaCapacidade));
+      salvar({...cfg,vagas:novaCapacidade,vagasSemTeto:undefined});
+    }
     return {vagas:novaCapacidade};
   }
   const modelos=selecionarModelos(cfg?.modelos,{codex,claude});
@@ -581,7 +602,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   if(modo==="status" || status.pausa) {
     for(const [i,a] of avisos.entries()) {
       const x=novos[i];
-      if(a.estado==="pronta" && x.p.tecnico && ativas[x.trocar?outraCLI(x.p):a.destino]>=vagas)
+      if(a.estado==="pronta" && x.p.tecnico && !cabe(vagas,ativas[x.trocar?outraCLI(x.p):a.destino]))
         a.estado="aguardar-vaga";
     }
     return status;
@@ -605,11 +626,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const x=novos[i];
     if(!x.p.tecnico || !["pronta","devolver"].includes(a.estado)) continue;
     const cli=x.trocar?outraCLI(x.p):a.destino;
-    if(a.estado==="pronta" && ativas[cli]>=vagas) a.estado="aguardar-vaga";
+    if(a.estado==="pronta" && !cabe(vagas,ativas[cli])) a.estado="aguardar-vaga";
     grupos[cli].push(a);
   }
   for(const [cli,grupo] of Object.entries(grupos)) {
-    if(ativas[cli]>=vagas && !grupo.some(a=>a.estado==="devolver")) grupo.length=0;
+    if(!cabe(vagas,ativas[cli]) && !grupo.some(a=>a.estado==="devolver")) grupo.length=0;
   }
   // O aceite imediato continua restrito ao pedido selecionado. A consulta
   // geral redespacha apenas chaves distintas numa fotografia finita da fila.
@@ -644,11 +665,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   if(!retomada) {
     if(pausado()) return {...status,pausa:true};
     const atual=lerLocal();
-    demandar(atual.repo===repo && (atual.vagas??10)===vagas && (atual.limite??3)===limite &&
+    demandar(atual.repo===repo && capacidade(atual)===vagas && (atual.limite??3)===limite &&
       JSON.stringify(atual.aceites[key])===JSON.stringify(cfg.aceites[key]) && cfg.aceites[key].fim>hora() &&
       !fila.reservas.has(rota) && dia(hora())===dia(inicio) && dia(inicio)===dia(contagem));
 
-    if(x.p.tecnico) demandar(ativas[plataforma]<vagas);
+    if(x.p.tecnico) demandar(cabe(vagas,ativas[plataforma]));
     if(trocar) substituir(fila,fila.itens.get(alvo),rota,trocar);
     fila=publicar(g,fila,reserva,trocar?x.t:undefined);
   }
@@ -736,7 +757,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
     const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas"].map(k=>[k,{type:"string"}]))});
-    if(values.vagas!==undefined) {
+    if(values.vagas!==undefined && values.vagas!=="sem-teto") {
       demandar(/^(?:[1-9]|10)$/.test(values.vagas));
       values.vagas=Number(values.vagas);
     }

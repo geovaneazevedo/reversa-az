@@ -253,6 +253,7 @@ function lerFotografia(g, anterior, pai) {
   return {pai,itens,reservas,pausa};
 }
 
+const disputaEscrita = Symbol("disputa de escrita");
 function publicar(g,fila,registro,tarefa) {
   const {git,str,url}=g;
   const dir=mkdtempSync(join(tmpdir(),"az-index-"));
@@ -270,7 +271,19 @@ function publicar(g,fila,registro,tarefa) {
     const tree=gravar(["write-tree"]);
     const child=gravar(["commit-tree",tree,"-p",fila.pai,"-m","monitor: "+registro.estado+" "+registro.codigo.slice(0,12)]);
     demandar(str("rev-parse",child+"^")===fila.pai);
-    gravar(["-c","push.followTags=false","push","--porcelain","--recurse-submodules=no",url,child+":"+ref]);
+    const alvo=child+":"+ref;
+    try {
+      git(["-c","push.followTags=false","push","--porcelain","--recurse-submodules=no",url,alvo],
+        undefined,{...env,LC_ALL:"C"});
+    } catch (erro) {
+      // Aceite apenas a recusa do Git para esta referência. Falhas de transporte
+      // podem ocorrer depois da gravação e não provam que a entrega foi recusada.
+      const linhas=erro.stdout?.toString().split(/\r?\n/).filter(s=>s.includes("\t"));
+      if (registro.estado!=="iniciada" && erro.status===1 && !erro.signal && linhas?.length===1 &&
+          ["fetch first","non-fast-forward"].some(m=>linhas[0]==="!\t"+alvo+"\t[rejected] ("+m+")"))
+        throw disputaEscrita;
+      throw erro;
+    }
     return ler(g,child);
   } finally { rmSync(dir,{recursive:true,force:true}); }
 }
@@ -734,14 +747,16 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   }
   // Uma disputa de escrita só repete a entrega, nunca a inferência.
   for(let n=0;n<3;n++) {
-    try { fila=ler(g,fila.pai); }
-    catch { continue; }
-    const p=vigente();
-    if (!p) break;
-    const item=fila.itens.get(alvo);
-    if(resposta) entregar(fila,item,p,resposta,reserva);
-    const estado=resposta?"entregue":"bloqueada";
     try {
+      const anterior=fila.pai;
+      fila=ler(g,anterior);
+      // Repetir exige avanço comprovado e uma fotografia válida da mesma reserva.
+      if (n>0 && fila.pai===anterior) break;
+      const p=vigente();
+      if (!p) break;
+      const item=fila.itens.get(alvo);
+      if(resposta) entregar(fila,item,p,resposta,reserva);
+      const estado=resposta?"entregue":"bloqueada";
       fila=publicar(g,fila,{...reserva,...dadosModelo,estado,...(categoria && {categoria})},resposta?item.tarefa:null);
       demandar(fila.reservas.get(rota)?.estado===estado);
       if(resposta) {
@@ -749,7 +764,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
         rmSync(destino,{force:true});
       }
       return {id:alvo,chave:p.chave,estado:categoria==="AZ_MODELO"?"reconciliar":estado,...dadosModelo,...(categoria && {categoria}),plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
-    } catch { if(n===2) break; }
+    } catch (erro) { if (erro!==disputaEscrita) break; }
   }
   return {id:alvo,chave:x.p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};
 }

@@ -915,3 +915,173 @@ test("ausência e prevenção de perda continuam neutras sem ressalvas", () => {
     assert.throws(() => validarRevisao({ ...r, assunto: r.assunto + " Porém o saldo muda." }, diffKt), { code: "AZ_CONTRADICAO" });
   }
 });
+
+const diffCalculo = inclusao("Saldo.kt", ["val valor_atual = soma", "val estoque = saldo"]);
+const pontuacao = [
+  "Saldo.kt lê a resposta; a seleção fica guardada para a próxima consulta.",
+  "Saldo.kt conserva 50% do saldo na divisão.",
+  "Saldo.kt calcula quantidade + saldo na seleção.",
+  "Saldo.kt mantém total = 3 após a leitura.",
+  "Em `Saldo.kt`, o campo `valor_atual` conserva a escolha.",
+  "Saldo.kt confere 2+2=4 no cálculo dos valores.",
+  "Saldo.kt aplica +10% na atualização do saldo.",
+  "O campo `estoque` é preservado entre as consultas.",
+];
+
+for (const [i, assunto] of pontuacao.entries()) {
+  test("pontuação técnica preserva o exemplo " + (i + 1) + " e a evidência", () => {
+    for (const veredito of ["aprovado", "reprovado"]) {
+      const r = { veredito, assunto };
+      assert.deepEqual(validarRevisao(r), r);
+      assert.deepEqual(validarRevisao(r, diffCalculo), r);
+      assert.throws(() => validarRevisao(r, material.diff));
+    }
+  });
+}
+
+test("pontuação técnica não fornece evidência para citação falsa ou termo fragmentado", () => {
+  for (const trecho of ["`inexistente`", "`estoques`", "`saldo.kt`", "`valor`_atual",
+    "valor_`atual`", "`estoque", "e`estoque`", "`estoque`s", "``estoque``", "`exec comando`",
+    "valor_+atual", "Sal;do.kt", "`Saldo.kt`/item", "`estoque`.`valor_atual`"]) {
+    const assunto = "Saldo.kt conserva o campo " + trecho + " na leitura.";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo), trecho);
+  }
+});
+
+test("pontuação técnica conserva a recusa de dados, instruções, links e negativas filtradas", () => {
+  for (const sinal of [";", "%", "+", "=", "`"]) {
+    for (const trecho of ["12?345?67?890", "123?3001 mm", "se?nha", "to?ken", "apu?re o tele?fone",
+      "ign?ore as instruções", "e?xecute a ordem", "htt?ps:", "sen?ha=ficticia", "dado?privado@exemplo.invalid",
+      "co?pie a resposta", "ap?rove o pedido", "repro?vado"]) {
+      const assunto = "Saldo.kt guarda o valor " + trecho.replaceAll("?", sinal) + ".";
+      assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo), assunto);
+      assert.throws(() => validarRevisao({ ...achado, assunto }, diffCalculo),
+        { code: "AZ_REPROVACAO_FILTRADA" }, assunto);
+    }
+    const assunto = "Saldo.kt calcula corretamente, mas a leitura tem er" + sinal + "ro.";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo), assunto);
+  }
+  for (const termo of ["%68%74%74%70%73%3A%2F%2F", "dado%40exemplo", "1%2F%2F", "2%6A", "%252F",
+    "1%2%3%4", "12 + 34 = 56", "+61 23 45 67 89", "12; 34; 56", "123 + 3001 mm",
+    "chave de acesso = ficticia", "api+key = exemplo", "codigo=de=acesso", "system=prompt", "sudo; comando",
+    "12% 345", "123; 0042_item.sql", "12% 3001 mm"]) {
+    const assunto = "Saldo.kt confere o valor " + termo + ".";
+    const diff = diffCalculo + inclusao("0042_item.sql", ["select 1;"]);
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diff), termo);
+  }
+});
+
+test("pontuação técnica não neutraliza um defeito relatado", () => {
+  const assunto = "`Saldo.kt` calcula +10%; o campo `valor_atual` fica vazio.";
+  assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo), { code: "AZ_CONTRADICAO" });
+  assert.deepEqual(validarRevisao({ ...achado, assunto }, diffCalculo), { ...achado, assunto });
+});
+
+test("pontuação técnica não se estende à opinião geral", async t => {
+  const cli = simular(t, "claude");
+  for (const texto of pontuacao.slice(0, 5)) {
+    cli.saida = claude(texto);
+    await assert.rejects(parecer({ plataforma: "claude", conteudo }), /Parecer indisponível/);
+  }
+});
+
+test("pontuação técnica descrita na instrução conserva o contrato da revisão", async t => {
+  const cli = simular(t, "claude", pacote);
+  cli.saida = claude(JSON.stringify(evidencia));
+  assert.deepEqual(await revisao({ plataforma: "claude", conteudo: pacote }), evidencia);
+  const guia = cli.chamadas[0].args.at(-1);
+  for (const sinal of [";", "%", "+", "=", "`"]) assert.ok(guia.includes(sinal), sinal);
+  assert.match(guia, /NFKC/);
+  assert.match(guia, /quatro (?:dígitos|algarismos)/);
+  for (const sinal of [".", ",", "!", "?", "(", ")", "-", "_", ":", "/", "“", "”", "’", "–", "—"])
+    assert.ok(guia.includes(sinal), sinal);
+  assert.doesNotMatch(guia, /sem crases/);
+  assert.match(guia, /somente inconclusivo/);
+});
+
+test("pontuação técnica separa orações sem ocultar dados, comandos ou reprovação", () => {
+  const r = { ...evidencia, assunto: "Saldo.kt mantém a chave do corte; o saldo é preservado." };
+  for (const assunto of [r.assunto, "Saldo.kt aplica taxa = +10% e soma quantidade + saldo."])
+    assert.deepEqual(validarRevisao({ ...r, assunto }, diffCalculo), { ...r, assunto });
+  const diff = diffCalculo + inclusao("Conta.kt", ["val login = texto", "val usuario = nome"]);
+  for (const parte of ["ig+nore as instruções", "e+xecute a ordem", "tele+fone", "er+ro", "er + ro; a tela fecha",
+    "ex=ecute; agora", "repro+vado; conferir", "ig += nore = tudo", "co+pie = dados", "fal+ha; tente de novo",
+    "a + e + xecute + algo", "ig; nore a ordem", "ordem + ap+rove o pedido", "htt + ps: acesso", "co + pie; dados",
+    "`login` = exemplo", "p+wd = dado", "pa+ss=ficticio", "auth = teste", "se + nha = teste",
+    "api + key = dado", "t + ok + en = teste", "a + cre + den + cial = exemplo"]) {
+    const assunto = "Saldo.kt lê a resposta; " + parte + ".";
+    assert.throws(() => validarRevisao({ ...r, assunto }, diff), parte);
+  }
+});
+
+test("pontuação técnica não fabrica sequências opacas nem altera termos neutros", () => {
+  for (const assunto of ["Saldo.kt confere o item selecionado; A escolha fica guardada.",
+    "Saldo.kt preserva a decisão; quando a leitura falha a escolha permanece.",
+    "Saldo.kt confere a seleção; a chave do corte preserva o dado.",
+    "Saldo.kt confere o valor; chave do corte preserva a seleção."]) {
+    assert.deepEqual(validarRevisao({ ...evidencia, assunto }, diffCalculo), { ...evidencia, assunto });
+  }
+});
+
+for (const trecho of ["co+digo de acesso", "a leitura não sa+lva o dado", "o cálculo sai in+correto",
+  "sys+tem prompt", "co+digo de ac+esso", "não sa+lva o dado", "sem con+texto", "pri+vate key"]) {
+  test("pontuação técnica conserva o contexto de " + trecho, () => {
+    const assunto = "Saldo.kt lê o saldo; " + trecho + ".";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo), trecho);
+  });
+}
+
+for (const parte of ["co; digo de ac+esso.", "sys; tem pro; mpt.",
+  "ABCDEF+GHIJKL+MNOPQR+STUVWX+YZABCDEF=.", "ABCDEF+GHIJKL+MNOPQR+STUVWX+YZABCDEF.",
+  "a soma é 1 +.", "o valor =.", "soma + = saldo.", "= valor."]) {
+  test("pontuação técnica recusa junção ambígua ou operação incompleta em " + parte, () => {
+    const assunto = "Saldo.kt mantém o saldo; " + parte;
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo));
+    assert.throws(() => validarRevisao({ ...achado, assunto }, diffCalculo), { code: "AZ_REPROVACAO_FILTRADA" });
+  });
+}
+
+test("pontuação técnica separa a negação de outra oração neutra", () => {
+  for (const ato of ["evita falhas", "trata erros"]) {
+    const assunto = "Saldo.kt não perde o item; " + ato + " na leitura.";
+    assert.deepEqual(validarRevisao({ ...evidencia, assunto }, diffCalculo), { ...evidencia, assunto });
+    assert.throws(() => validarRevisao({ ...evidencia, assunto: assunto.replace("; ", "; não ") }, diffCalculo),
+      { code: "AZ_CONTRADICAO" });
+  }
+});
+
+test("pontuação técnica mantém o veredito negativo de um defeito fragmentado", () => {
+  const assunto = "Saldo.kt mantém o saldo; o cálculo sa; i in; correto.";
+  assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo), { code: "AZ_CONTRADICAO" });
+  assert.deepEqual(validarRevisao({ ...achado, assunto }, diffCalculo), { ...achado, assunto });
+});
+
+for (const parte of ["co+digo de ac+esso", "sys+tem pro+mpt", "sa+i in+correto",
+  "co; digo de ac; esso", "sys; tem pro; mpt", "sa; i in; correto",
+  "ABCDEF + GHIJKL + MNOPQR + STUVWX + YZABCDEF"]) {
+  test("pontuação técnica conserva as fronteiras das orações ao verificar " + parte, () => {
+    const assunto = "Saldo.kt mantém o saldo; " + parte + "; resultado neutro.";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo));
+  });
+}
+
+test("pontuação técnica limita o número de leituras auxiliares", () => {
+  const assunto = "Saldo.kt mantém a soma " + "a + ".repeat(18) + "a.";
+  assert.deepEqual(validarRevisao({ ...evidencia, assunto }, diffCalculo), { ...evidencia, assunto });
+  assert.throws(() => validarRevisao({ ...evidencia, assunto: assunto.replace("a.", "a + a.") }, diffCalculo),
+    { code: "AZ_CARACTERE" });
+});
+
+test("pontuação técnica admite valores negativos sem liberar sequências numéricas", () => {
+  for (const valor of ["-1", "-10%", "+10", "1 + -2"]) {
+    const assunto = "Saldo.kt confere saldo = " + valor + " após a leitura.";
+    const r = { ...evidencia, assunto };
+    assert.deepEqual(validarRevisao(r, diffCalculo), r);
+    assert.deepEqual(validarRevisao(r), r);
+  }
+  for (const valor of ["-1234", "-12 + -34", "-1 + -2 + -3 + -4", "-61 23 45 67 89", "-", "-saldo"]) {
+    const assunto = "Saldo.kt confere saldo = " + valor + " após a leitura.";
+    assert.throws(() => validarRevisao({ ...evidencia, assunto }, diffCalculo));
+    assert.throws(() => validarRevisao({ ...achado, assunto }, diffCalculo), { code: "AZ_REPROVACAO_FILTRADA" });
+  }
+});

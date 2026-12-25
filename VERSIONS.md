@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.14.2
+
+O [filtro técnico](payload/.reversa/central/README.md#filtro-do-parecer-técnico) preserva ponto e vírgula entre orações, percentuais, soma, igualdade e crases ao redor de referências exatas. O filtro examina fragmentos separados por operadores e mantém o bloqueio de dados sensíveis, links, ordens e contradições. A opinião geral não muda. Atualize também as cópias externas do monitor e do adaptador. A atualização não reabre pedidos nem repete chamadas. Mantenha o protocolo de conciliação da 8.14.1.
+
 ## v8.14.1
 
 **Substitua a 8.14.0 pela 8.14.1**, inclusive nos monitores externos. Na 8.14.0, a entrega podia reiniciar a leitura depois de esgotar as duas releituras ou encontrar um histórico inválido. Agora, se a leitura falhar antes ou depois do envio da resposta à Central, o monitor interrompe a entrega e indica `reconciliar`. Confira a reserva e a eventual resposta remota antes de prosseguir. Não há migração da fila, novo aceite ou mudança de vagas e orçamento.

@@ -5,9 +5,9 @@ import { join } from "node:path";
 // O relógio monotônico recomeça quando o computador reinicia e não muda com o ajuste da hora.
 // Um dono com marca adiante da atual é de antes da reinicialização, mesmo que o PID já tenha outro uso.
 function vivo(nome) {
-  const [, pid, marca] = nome.match(/^(\d+)-(\d+)-/) ?? [];
+  const [, pid, marca] = nome.match(/^(\d+)-(?:(\d+)-)?/) ?? [];
   if (!pid) return true;
-  if (BigInt(marca) > process.hrtime.bigint()) return false;
+  if (marca && BigInt(marca) > process.hrtime.bigint()) return false;
   return processoVivo(Number(pid));
 }
 

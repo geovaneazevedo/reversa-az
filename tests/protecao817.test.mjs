@@ -199,7 +199,7 @@ test('8.17 registro de pedidos malformado e expresso fora da implementação sã
   const {check}=await import('../payload/.reversa/central/check.mjs'), {conferirFormato}=await import('../payload/.reversa/central/rito.mjs')
   const p={...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(1)}
   check(tarefa('a',{pedidos:[p]}))
-  for(const pedidos of [{},[],[null],[{prova:1}],[{...p,origem:'Outro'}],[{...p,at:'x'}],[{...p,plataforma:undefined}]]) assert.throws(()=>check(tarefa('a',{pedidos})),/pedido/i)
+  for(const pedidos of [{},[],[null],[{prova:1}],[{...p,origem:'Outro'}],[{...p,at:'x'}],[{...p,at:0}],[{...p,at:['2026']}],[{...p,at:'2025-02-31T00:00:00.000Z'}],[{...p,aviso:true}],[{...p,plataforma:undefined}]]) assert.throws(()=>check(tarefa('a',{pedidos})),/pedido/i)
   assert.throws(()=>conferirFormato({rito:3,tipo:'comando',expresso:true}),/expresso/i)
   assert.throws(()=>conferirFormato({rito:4,tipo:'comando',ciclo:true,expresso:true}),/expresso/i)
 })
@@ -218,6 +218,8 @@ test('8.17 trava sobrevive a mudança de relógio e cai com o relógio monotôni
   const trava=join(pasta,'x.lock'), {ocupar}=await import(url('trava.mjs'))
   const soltar=await ocupar([trava],100), dono=join(trava,readdirSync(trava)[0]), d=new Date('2020-01-01T00:00:00Z')
   utimesSync(dono,d,d); assert.equal(await ocupar([trava],300),undefined); soltar()
+  const morto=spawnSync(process.execPath,['-e','0']).pid; mkdirSync(trava); writeFileSync(join(trava,morto+'-abcdef12-3456'),'')
+  const velho=await ocupar([trava],500); assert.ok(velho); velho()
   mkdirSync(trava); writeFileSync(join(trava,process.pid+'-'+(process.hrtime.bigint()*2n)+'-velho'),'')
   const outro=await ocupar([trava],500); assert.ok(outro); outro()
 })
@@ -256,8 +258,44 @@ test('8.17 retomar com revisão reprovada preserva a reprovação e a nova conve
     colaboracao:aberta('a','chat-1').map(e=>({...e,at:haMin(50)}))})])
   b.colaborar('a',{evento:'pedir',autor:nova,chave:'volta',destino:dest,motivo:'Fechada',origem:'Operador',prova:'pedir/1',pedido:pedido('chat-2/x')})
   const o=b.ler('a'); o.colaboracao.at(-1).at=haMin(3); b.salvar(o)
+  assert.match(retomar(b,{executor:'revisor'},1),/revis/i)
   retomar(b)
   assert.equal(b.ler('a').eventos.at(-1).tipo,'transferencia')
   b.mudar('a',{tipo:'retorno',autor:nova,executor:'revisor',acao:'revisao',etapa:'revisao',proxima:'Corrigir',sha,provaEntrega:'p/revisao',prova:'c/revisao'})
   const r=b.run(['check.mjs','a'],{}); assert.notEqual(r.seguinte,'ci'); assert.equal(b.ler('a').eventos.filter(e=>e.veredito==='reprovado').length,1)
+})
+
+test('8.17 aviso recusado não autoriza outra sucessão',t=>{
+  const recusado=()=>{ const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); pedir(b)
+    b.colaborar('a',{evento:'recusar',autor:'chat-1',chave:'volta',motivo:'Em uso',prova:'nao/1'}); return b }
+  const b=recusado()
+  b.colaborar('a',{evento:'sair',autor:'chat-1',chave:'saida',feito:'x',pendencias:'y',referencia:'z',proxima:'w',prova:'sair/1'})
+  const op={evento:'assumir',autor:nova,chave:'saida',executor:exec('a'),autorizacao:'plano/a',prova:'assumir/1'}
+  assert.match(b.colaborar('a',op,1),/pedido/i)
+  b.colaborar('a',{...op,pedido:pedido('chat-2/agora')})
+  const c=recusado()
+  c.colaborar('a',{evento:'pedir',autor:'chat-1',chave:'oferta',destino:dest,motivo:'Passar',prova:'pedir/of'})
+  c.colaborar('a',{evento:'entregar',autor:'chat-1',chave:'oferta',feito:'x',pendencias:'y',referencia:'z',prova:'ent/1'})
+  const conf={evento:'confirmar',autor:nova,chave:'oferta',executor:exec('a'),prova:'conf/1'}
+  assert.match(c.colaborar('a',conf,1),/pedido/i)
+  assert.match(c.colaborar('a',{...conf,pedido:{origem:'Operador',resumo:c.ler('a').pedidos[0].resumo,prova:c.ler('a').pedidos[0].prova}},1),/novo pedido/i)
+  c.colaborar('a',{...conf,pedido:pedido('chat-2/agora')})
+})
+
+test('8.17 quem volta a ser titular mostra o pedido novo, não o antigo',t=>{
+  const b=bancada(t,[]); b.mudar('a',{tipo:'entrada',autor:'chat-1',plataforma:'claude',tarefa:tarefa('a'),pedido:pedido('chat-1/p1',{resumo:'Antigo'})}); b.abrir('a','chat-1')
+  pedir(b); recuar(b); retomar(b)
+  const envelhecer=n=>{ const o=b.ler('a'); const antes=x=>new Date(Date.parse(x)-n*60000).toISOString()
+    for(const e of [...o.eventos,...o.colaboracao]) { e.at=antes(e.at); if(e.sinais) e.sinais.ultima=antes(e.sinais.ultima) }
+    b.salvar(o) }
+  envelhecer(60)
+  pedir(b,'chat-1',{chave:'k2',prova:'pedir/k2',pedido:pedido('chat-1/p2',{resumo:'Novo'})}); envelhecer(3)
+  b.colaborar('a',{evento:'retomar',autor:'chat-1',chave:'k2',executor:exec('a'),sinais:sinais(),prova:'retomar/k2'})
+  assert.equal(b.run(['escopo.mjs','--minhas','chat-1'],{}).tarefas[0].pedido,'Novo')
+})
+
+test('8.17 veredito solto na implementação não impede encerrar a reserva na retomada',t=>{
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); b.reservar('a')
+  b.relatar('a',{veredito:'reprovado'}); pedir(b); recuar(b); retomar(b)
+  assert.equal(b.ler('a').eventos.at(-1).tipo,'cancelamento')
 })

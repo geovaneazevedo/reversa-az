@@ -390,9 +390,11 @@ function encerrarReservas(t, op, atual) {
     .some(x => x !== pedido && autores.has(x.autor.toLowerCase()) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
   exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
   const at = new Date().toISOString();
-  const reprovada = acao => t.eventos.some(x => x.tipo === "relato" && x.acao === acao && x.situacao === "entrega" && x.veredito === "reprovado");
+  const reprovada = acao => t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito === "reprovado");
   for (const [acao, de] of Object.entries(atual.titulares)) {
-    const { etapa } = t.eventos.find(x => x.tipo === "reserva" && x.acao === acao);
+    const { etapa, executor } = t.eventos.find(x => x.tipo === "reserva" && x.acao === acao);
+    exigir(!reprovada(acao) || op.executor === undefined || executor.toLowerCase() !== op.executor.toLowerCase(),
+      "Quem revisou não assume a execução antes do recibo da reprovação");
     const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
     t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },
       // A reprovação não se perde: a nova titular registra o recibo antes de corrigir.

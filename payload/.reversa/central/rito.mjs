@@ -288,11 +288,12 @@ export function conferirTitularLegada(t, op) {
 }
 
 // O pedido prende a tarefa à conversa que o recebeu. Clientes antigos ignoram o campo.
-// O pedido de um aviso só vale para a tarefa quando a sucessão se completa.
+// O pedido de um aviso leva a chave da transferência e só vale quando essa mesma sucessão se completa.
 const chaves = o => Object.keys(o).sort().join();
 const doOperador = p => p?.origem === "Operador" && exigirV8().seguro(p.resumo) && exigirV8().seguro(p.prova);
 export const pedidoValido = p => doOperador(p) && text(p.conversa) && plataformaValida(p.plataforma) &&
-  Number.isFinite(Date.parse(p.at)) && (p.aviso === undefined || p.aviso === true);
+  typeof p.at === "string" && Number.isFinite(Date.parse(p.at)) && new Date(p.at).toISOString() === p.at &&
+  (p.aviso === undefined || text(p.aviso));
 export const comPedido = t => Boolean(t.pedidos?.some(p => !p.aviso));
 export const temPedido = (t, autor) => text(autor) && Boolean(t.pedidos?.some(p => !p.aviso && identidade(p.conversa) === identidade(autor)));
 
@@ -305,17 +306,22 @@ function novoPedido(fila, { pedido: p, autor, plataforma }) {
 
 export function registrarPedido(t, fila, op) {
   const { pedido: p, autor } = op;
+  const aviso = ["confirmar", "retomar"].includes(op.evento) && text(autor) && text(op.chave) &&
+    t.pedidos?.find(x => x.aviso === op.chave && identidade(x.conversa) === identidade(autor));
+  if (aviso) {
+    delete aviso.aviso;
+    if (p === undefined) return;
+  }
   if (p === undefined && text(autor)) {
     // Entrada, abertura e assunção pela mesma conversa usam um só registro.
     if (temPedido(t, autor)) return;
     // A titular de uma tarefa anterior à 8.17 segue sem novo pedido.
     if (op.evento === "abrir" && !comPedido(t) && titularLegada(t)?.autor === autor) return;
   }
-  const aviso = t.pedidos?.findLast(x => x.aviso && identidade(x.conversa) === identidade(autor ?? "") &&
-    (p === undefined || identidade(x.prova) === identidade(p.prova ?? "")));
-  if (aviso) { delete aviso.aviso; return; }
   const novo = novoPedido(fila, op);
-  if (!t.pedidos?.some(x => identidade(x.prova) === identidade(p.prova))) (t.pedidos ??= []).push(novo);
+  const mesmo = t.pedidos?.find(x => identidade(x.prova) === identidade(p.prova));
+  if (mesmo?.aviso) throw Error("Este pedido era de outro aviso. Registre um novo pedido do operador");
+  if (!mesmo) (t.pedidos ??= []).push(novo);
 }
 
 // Quem não é titular interrompe a tarefa só com um pedido inédito do operador nesta conversa.
@@ -324,7 +330,7 @@ export function registrarAviso(t, atual, fila, op) {
   if (titular && text(op.autor) && identidade(titular.autor) === identidade(op.autor)) return;
   const novo = novoPedido(fila, op);
   if (t.pedidos?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
-  (t.pedidos ??= []).push({ ...novo, aviso: true });
+  (t.pedidos ??= []).push({ ...novo, aviso: op.chave });
 }
 
 export function pedidoAlheio(fila, prova, conversa) {

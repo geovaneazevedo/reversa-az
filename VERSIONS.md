@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.15.0
+
+Um parecer técnico inconclusivo agora informa o [motivo](payload/.reversa/central/README.md#motivo-de-uma-inconclusão) por um código de uma lista fechada: `contexto`, `escopo`, `requisito`, `duvida`, `injecao` ou `erro`. O código vem na mesma resposta da CLI, sem outra chamada. Nenhum texto recebido é gravado ou exibido. A resposta antiga continua aceita. Orçamento, vagas, alternativa e conciliação não mudam. Sem migração da fila. Atualize também as cópias externas do monitor e do adaptador, juntas. Tentativas anteriores não recebem motivo.
+
 ## v8.14.2
 
 O [filtro técnico](payload/.reversa/central/README.md#filtro-do-parecer-técnico) preserva ponto e vírgula entre orações, percentuais, soma, igualdade e crases ao redor de referências exatas. O filtro examina fragmentos separados por operadores e mantém o bloqueio de dados sensíveis, links, ordens e contradições. A opinião geral não muda. Atualize também as cópias externas do monitor e do adaptador. A atualização não reabre pedidos nem repete chamadas. Mantenha o protocolo de conciliação da 8.14.1.

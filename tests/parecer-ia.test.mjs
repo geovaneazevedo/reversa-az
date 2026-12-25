@@ -717,6 +717,42 @@ for (const plataforma of ["claude", "codex"]) {
   });
 }
 
+for (const plataforma of ["claude", "codex"]) {
+  test("8.15.0 " + plataforma + " informa só o motivo fechado de uma inconclusão na mesma chamada", async t => {
+    const cli = simular(t, plataforma, pacote);
+    const op = { plataforma, conteudo: pacote };
+    const casos = [
+      ...["contexto", "escopo", "requisito", "duvida", "injecao", "erro"]
+        .map(motivo => [JSON.stringify({ inconclusivo: motivo }), { code: "AZ_INCONCLUSIVO", motivo }]),
+      [' {"inconclusivo": "contexto"}\n', { code: "AZ_INCONCLUSIVO", motivo: "contexto" }],
+      ["inconclusivo", { code: "AZ_INCONCLUSIVO" }],
+      ...["texto reservado", "Contexto", " contexto", "constructor", "__proto__", "", null, 1, true, ["contexto"], { a: "reservado" }]
+        .map(valor => [JSON.stringify({ inconclusivo: valor }), { code: "AZ_INCONCLUSIVO" }]),
+      ['{"inconclusivo":"contexto","detalhe":"texto reservado"}', { code: "AZ_FORMATO" }],
+      ['{"inconclusivo":"contexto","inconclusivo":"erro"}', { code: "AZ_FORMATO" }],
+      ['{"motivo":"contexto"}', { code: "AZ_FORMATO" }],
+      ['["contexto"]', { code: "AZ_FORMATO" }],
+      ["inconclusivo contexto reservado", { code: "AZ_FORMATO" }],
+      [JSON.stringify({ ...evidencia, inconclusivo: "contexto" }), { code: "AZ_FORMATO" }],
+      ['{"inconclusivo":"reprovado"}', { code: "AZ_REPROVACAO_FILTRADA", regra: "AZ_INCONCLUSIVO" }],
+      ['{"inconclusivo":"repro\\u0076ado"}', { code: "AZ_REPROVACAO_FILTRADA", regra: "AZ_INCONCLUSIVO" }],
+      [JSON.stringify({ ...achado, inconclusivo: "contexto" }), { code: "AZ_REPROVACAO_FILTRADA", regra: "AZ_FORMATO" }],
+    ];
+    // Cada caso usa uma chamada. O processo substituto roda em série.
+    for (const [resposta, esperado] of casos) {
+      cli.saida = plataforma === "claude" ? claude(resposta) : codex(mensagem(resposta));
+      await assert.rejects(revisao(op), e => {
+        assert.deepEqual({ ...e }, esperado, resposta);
+        return e.message === "Revisão indisponível.";
+      });
+    }
+    assert.equal(cli.chamadas.length, casos.length);
+    const guia = plataforma === "claude" ? cli.chamadas[0].args.at(-1) : null;
+    if (guia) for (const motivo of ["contexto", "escopo", "requisito", "duvida", "injecao", "erro"])
+      assert.ok(guia.includes('"' + motivo + '"'), motivo);
+  });
+}
+
 test("opinião geral continua recusando exceções técnicas", async t => {
   const cli = simular(t, "claude");
   for (const texto of observacoes.filter(s => !s.includes("leitura falha"))) {
@@ -996,7 +1032,7 @@ test("pontuação técnica descrita na instrução conserva o contrato da revis�
   for (const sinal of [".", ",", "!", "?", "(", ")", "-", "_", ":", "/", "“", "”", "’", "–", "—"])
     assert.ok(guia.includes(sinal), sinal);
   assert.doesNotMatch(guia, /sem crases/);
-  assert.match(guia, /somente inconclusivo/);
+  assert.match(guia, /\{"inconclusivo":"código"\}/);
 });
 
 test("pontuação técnica separa orações sem ocultar dados, comandos ou reprovação", () => {

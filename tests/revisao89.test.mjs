@@ -396,6 +396,57 @@ test('guarda somente a categoria fechada por tentativa sem emitir o erro ou repe
   assert.deepEqual(f.chamadas.map(c=>c.plataforma),['claude','codex'])
 })
 
+test('8.15.0 leva só o motivo fechado ao resultado, ao registro final e ao status',async t=>{
+  const f=await fixture(t)
+  const falhar=(code,motivo)=>async()=>{ throw Object.assign(Error('detalhe privado'),{code,motivo}) }
+  const r=await f.publicar(true,{modelo:falhar('AZ_INCONCLUSIVO','contexto')})
+  const s=await f.run({modo:'status'})
+  const fim=registroFinal(f)
+  assert.equal(r.estado,'bloqueada')
+  assert.deepEqual([r,fim,s.avisos[0]].map(x=>[x.categoria,x.motivo]),Array(3).fill(['AZ_INCONCLUSIVO','contexto']))
+  assert.ok(!JSON.stringify([r,s,fim]).includes('privado'))
+  assert.deepEqual(f.ler(),f.original)
+})
+
+for (const [code,motivo] of [['AZ_INCONCLUSIVO','texto privado'],['AZ_INCONCLUSIVO','constructor'],
+  ['AZ_INCONCLUSIVO',['contexto']],['AZ_CLI','contexto']])
+  test('8.15.0 descarta motivo '+JSON.stringify(motivo)+' em '+code,async t=>{
+    const f=await fixture(t)
+    const r=await f.publicar(true,{modelo:async()=>{ throw Object.assign(Error(),{code,motivo}) }})
+    const s=await f.run({modo:'status'})
+    const fim=registroFinal(f)
+    for(const x of [r,fim,s.avisos[0]]) {
+      assert.equal(x.categoria,code)
+      assert.ok(!('motivo' in x))
+    }
+  })
+
+for (const [fim,esperado] of [
+  [{categoria:'AZ_INCONCLUSIVO',motivo:'escopo'},'escopo'],
+  [{categoria:'AZ_INCONCLUSIVO',motivo:'texto privado'}],
+  [{categoria:'AZ_INCONCLUSIVO'}],
+  [{categoria:'AZ_CLI',motivo:'contexto'}]])
+  test('8.15.0 lê registro final alheio '+JSON.stringify(fim),async t=>{
+    const f=await fixture(t)
+    // Uma negativa filtrada deixa a reserva aberta. Sem o marcador, o final vem de outro cliente.
+    await f.publicar(true,{modelo:async()=>{ throw Object.assign(Error(),{code:'AZ_REPROVACAO_FILTRADA'}) }})
+    const local=join(f.cwd,'.git','az-monitor')
+    rmSync(join(local,readdirSync(local).find(x=>x.endsWith('.conciliacao'))))
+    f.git('fetch','-q','origin',ref)
+    f.git('merge','--ff-only','FETCH_HEAD')
+    const dir=join(f.cwd,'.reversa','monitor')
+    const reserva=JSON.parse(readFileSync(join(dir,readdirSync(dir)[0]),'utf8'))
+    writeFileSync(join(dir,reserva.codigo+'.fim.json'),JSON.stringify({...reserva,estado:'bloqueada',...fim}))
+    f.git('add','.reversa/monitor')
+    f.git('commit','-qm','final de outro cliente')
+    f.git('push','-q','origin','HEAD:'+ref)
+    const s=await f.run({modo:'status'})
+    assert.equal(s.avisos[0].categoria,fim.categoria)
+    assert.equal(s.avisos[0].motivo,esperado)
+    assert.equal('motivo' in s.avisos[0],!!esperado)
+    assert.ok(!JSON.stringify(s).includes('privado'))
+  })
+
 test('8.13.3 preserva categoria técnica no resultado, no ledger e no status',async t=>{
   const f=await fixture(t)
   const categoria='AZ_CONTRADICAO'

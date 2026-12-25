@@ -870,3 +870,42 @@ test('8.12 Claude recebe alerta no ciclo para o parecer negativo sem aceitar, re
   assert.deepEqual(ciclo({resumo:true,pausa:true},2).ciclo.retornos,[])
   assert.deepEqual(readFileSync(file),dados)
 })
+
+// A sucessora avisou a conversa parada enquanto a revisão já estava paga e em curso.
+function avisar(f) {
+  f.git('fetch','-q','origin',ref); f.git('reset','-q','--hard','FETCH_HEAD')
+  const o=f.ler(), sucessora={autor:'chat-sucessora',plataforma:'claude'}
+  o.colaboracao.push({evento:'pedir',...sucessora,chave:'volta',destino:sucessora,motivo:'Fechada',origem:'Operador',prova:'demo/volta',
+    posicao:o.eventos.length,at:new Date(f.agora).toISOString()})
+  writeFileSync(join(f.cwd,arquivo),JSON.stringify(o)); f.git('add',arquivo); f.git('commit','-qm','aviso'); f.git('push','-q','origin','HEAD')
+}
+for (const pausado of [false,true]) test('8.17 aviso de retomada não impede devolver a revisão em curso'+(pausado?' salva no disco':''),async t=>{
+  const f=await fixture(t)
+  const r=await f.publicar(true,{modelo:async()=>{ avisar(f); if(pausado) await f.run({modo:'pausar'}); return {veredito:'aprovado',assunto} }})
+  if(pausado){ assert.equal(r.estado,'reconciliar'); await f.run({modo:'retomar'}); assert.equal((await f.run()).estado,'entregue') }
+  else assert.equal(r.estado,'entregue')
+  f.conferir(); assert.deepEqual(f.chamadas,[])
+})
+test('8.17 aviso de retomada impede iniciar outra revisão',async t=>{
+  const f=await fixture(t); await f.publicar(); avisar(f)
+  for(const agora of [f.agora,f.agora+1000000]) assert.equal((await f.run({agora})).avisos[0].estado,'manual')
+  assert.deepEqual(f.chamadas,[])
+})
+
+test('8.17 aviso publicado entre a reserva e a chamada impede a chamada',async t=>{
+  const f=await fixture(t), script=join(f.remote,'avisar.mjs')
+  // O servidor recebe o aviso assim que a reserva de consumo entra.
+  writeFileSync(script,`import {execFileSync} from 'node:child_process';import {existsSync,writeFileSync} from 'node:fs'
+const g=(a,input,env)=>execFileSync('git',a,{input,encoding:'utf8',env:{...process.env,...env}}).trim(), ref=${JSON.stringify(ref)}, arq=${JSON.stringify(arquivo)}
+if(!existsSync('feito') && g(['ls-tree','-r','--name-only',ref]).includes('.reversa/monitor/')){ writeFileSync('feito','')
+  process.env.GIT_WORK_TREE='.'
+  const o=JSON.parse(g(['show',ref+':'+arq])), d={autor:'chat-sucessora',plataforma:'claude'}
+  o.colaboracao.push({evento:'pedir',...d,chave:'volta',destino:d,motivo:'Fechada',origem:'Operador',prova:'demo/volta',posicao:o.eventos.length,at:new Date(${f.agora}).toISOString()})
+  const env={GIT_INDEX_FILE:'indice-aviso',GIT_AUTHOR_NAME:'x',GIT_AUTHOR_EMAIL:'x@example.invalid',GIT_COMMITTER_NAME:'x',GIT_COMMITTER_EMAIL:'x@example.invalid'}
+  g(['read-tree',ref],'',env); g(['update-index','--cacheinfo','100644,'+g(['hash-object','-w','--stdin'],JSON.stringify(o))+','+arq],'',env)
+  const pai=g(['rev-parse',ref]); g(['update-ref','refs/heads/'+ref,g(['commit-tree',g(['write-tree'],'',env),'-p',pai,'-m','aviso'],'',env),pai]) }`)
+  mkdirSync(join(f.remote,'hooks'),{recursive:true})
+  writeFileSync(join(f.remote,'hooks/post-receive'),'#!/bin/sh\nexec node avisar.mjs\n',{mode:0o755})
+  await assert.rejects(f.publicar(true),/reconfira/i)
+  assert.deepEqual(f.ler().colaboracao.map(e=>e.evento),['abrir','auditar','pedir']); assert.deepEqual(f.chamadas,[])
+})

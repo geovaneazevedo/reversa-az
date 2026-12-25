@@ -51,6 +51,7 @@ const formas = { defeito: "vermelho", regra: "vermelho", refatoracao: "ponte",
   tela: "sem teste", texto: "sem teste", config: "sem teste", cola: "sem teste" };
 
 export function conferirFormato(t) {
+  if (t.expresso !== undefined && (t.rito !== 4 || t.tipo !== "implementacao")) throw Error("O rito expresso serve só para implementação");
   if (t.rito === 4) return;
   if ((t.rito !== undefined && t.rito !== 3) || t.ciclo === true || t.tipo === "implementacao")
     throw Error("Nova implementação ou extração exige rito 4");
@@ -83,6 +84,11 @@ function etapas(t) {
   if (t.tipo !== "implementacao" || typeof t.mudanca !== "string" || !Object.hasOwn(formas, t.mudanca))
     throw Error("Classifique a mudança");
   if (t.mudanca === "tela" && t.tela !== true) throw Error("Mudança de tela exige mockup e aceite");
+  if (t.expresso !== undefined) {
+    if (t.expresso !== true || t.tela || !["defeito", "texto", "config", "cola"].includes(t.mudanca))
+      throw Error("O rito expresso não serve para regra, refatoração ou tela");
+    return ["requirements", "escopo", "tdd", "implementacao", "candidato", "testes", "revisao", "ci", "fecho"];
+  }
   return ["requirements", "qualidade", "esclarecimentos", "escopo", "plano", "acoes", "auditoria",
     ...(t.tela ? ["mockup", "aceite-tela"] : []), "tdd", "implementacao", "impacto", "regressao",
     "adendo", "candidato", "testes", "revisao", "ci", "fecho"];
@@ -103,7 +109,7 @@ export function conferirRito(t) {
   const ordem = etapas(t);
   // A atribuição atual de uma sucessora não altera a autoria das etapas anteriores.
   const autores = new Set();
-  if (!t.colaboracao?.some(e => ["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined))
+  if (!t.colaboracao?.some(e => ["confirmar", "assumir", "retomar"].includes(e.evento) && e.executor !== undefined))
     autores.add(identidade(t.responsavel));
   const provas = new Set();
   const candidatos = new Set();
@@ -261,6 +267,33 @@ export function lerFila(fila, check, escrita = false) {
 }
 
 // Um recibo encerra a ação. Só a colaboração transfere a tarefa inteira.
+// A fila só começa vazia com o marcador exato, sozinho em um commit raiz.
+export const filaInicial = ({ commit, arvore, marcador }) => /^tree [a-f0-9]{40}\n/.test(commit) && !/^parent /m.test(commit.split("\n\n")[0]) &&
+  /^100644 blob [a-f0-9]{40}\t\.reversa\/central\/README\.md\n$/.test(arvore) &&
+  ["AZ", "Pro"].some(edicao => marcador === "# Central Reversa " + edicao + "\n\nCoordenação exclusiva deste projeto.\n");
+
+// Pares [arquivo, registro] da pasta do monitor. Só um desfecho da mesma tentativa a encerra.
+export function conferirTentativas(registros) {
+  const exigir = ok => { if (!ok) throw Error("Registro de tentativa irregular no monitor. Concilie antes de prosseguir"); };
+  const reservas = new Map(), finais = new Map(), nonces = new Set();
+  for (const [nome, r] of registros) {
+    exigir(/^[0-9a-f]{64}$/.test(r?.codigo) && typeof r.nonce === "string" && /^[0-9a-f-]{36}$/.test(r.nonce) && Number.isSafeInteger(r.inicio));
+    if (nome === r.codigo + ".json" && r.estado === "iniciada") {
+      exigir(!nonces.has(r.nonce));
+      nonces.add(r.nonce);
+      reservas.set(r.codigo, r);
+    } else {
+      exigir(nome === r.codigo + ".fim.json" && ["entregue", "bloqueada"].includes(r.estado));
+      finais.set(r.codigo, r);
+    }
+  }
+  for (const [codigo, fim] of finais) {
+    const r = reservas.get(codigo);
+    exigir(r?.nonce === fim.nonce && r.inicio === fim.inicio && r.pedido === fim.pedido);
+  }
+  return { reservas, finais };
+}
+
 export function titularLegada(t) {
   const registro = t.eventos.findLast(e => ["reserva", "impedimento", "operador", "candidato"].includes(e.tipo))
     ?? t.continuidade?.historico.at(-1);
@@ -279,6 +312,80 @@ export function conferirTitularLegada(t, op) {
   if (titular && (op.autor !== titular.autor ||
       (titular.plataforma && op.plataforma !== undefined && op.plataforma !== titular.plataforma)))
     throw Error("Confira a titular anterior antes da próxima etapa");
+}
+
+// O pedido prende a tarefa à conversa que o recebeu. Clientes antigos ignoram o campo.
+// O pedido de um aviso leva a chave da transferência e só vale quando essa mesma sucessão se completa.
+const chaves = o => Object.keys(o).sort().join();
+const doOperador = p => p?.origem === "Operador" && exigirV8().seguro(p.resumo) && exigirV8().seguro(p.prova);
+export const pedidoValido = p => doOperador(p) && text(p.conversa) && plataformaValida(p.plataforma) &&
+  typeof p.at === "string" && Number.isFinite(Date.parse(p.at)) && new Date(p.at).toISOString() === p.at &&
+  (p.aviso === undefined || text(p.aviso));
+export const comPedido = t => Boolean(t.pedidos?.some(p => !p.aviso));
+export const temPedido = (t, autor) => text(autor) && Boolean(t.pedidos?.some(p => !p.aviso && identidade(p.conversa) === identidade(autor)));
+
+const pedidoCompleto = p => Boolean(p) && chaves(p) === "origem,prova,resumo" && doOperador(p);
+
+// A consulta e a gravação aceitam o mesmo pedido.
+export const pedidoServe = (t, fila, p, conversa) => pedidoCompleto(p) && !pedidoAlheio(fila, p.prova, conversa) && !pedidoDeAviso(t, p.prova);
+
+function novoPedido(fila, { pedido: p, autor, plataforma }) {
+  if (!plataformaValida(plataforma) || !text(autor) || !pedidoCompleto(p))
+    throw Error("Registre o pedido do operador feito nesta conversa, com resumo sem dados sensíveis e prova");
+  if (pedidoAlheio(fila, p.prova, autor)) throw Error("Este pedido pertence a outra conversa");
+  return { ...p, conversa: autor, plataforma, at: new Date().toISOString() };
+}
+
+export function registrarPedido(t, fila, op) {
+  const { pedido: p, autor } = op;
+  const aviso = ["confirmar", "retomar"].includes(op.evento) && text(autor) && text(op.chave) &&
+    t.pedidos?.find(x => x.aviso === op.chave && identidade(x.conversa) === identidade(autor));
+  if (aviso) {
+    delete aviso.aviso;
+    if (p === undefined) return;
+  }
+  if (p === undefined && text(autor)) {
+    // Entrada, abertura e assunção pela mesma conversa usam um só registro.
+    if (temPedido(t, autor)) return;
+    // A titular de uma tarefa anterior à 8.17 segue sem novo pedido.
+    if (op.evento === "abrir" && !comPedido(t) && titularLegada(t)?.autor === autor) return;
+  }
+  const novo = novoPedido(fila, op);
+  if (pedidoDeAviso(t, p.prova)) throw Error("Este pedido era de outro aviso. Registre um novo pedido do operador");
+  if (!t.pedidos?.some(x => identidade(x.prova) === identidade(p.prova))) (t.pedidos ??= []).push(novo);
+}
+
+// Quem não é titular interrompe a tarefa só com um pedido inédito do operador nesta conversa.
+export function registrarAviso(t, atual, fila, op) {
+  const titular = atual.colaboracao?.titular ?? titularLegada(t);
+  if (titular && text(op.autor) && identidade(titular.autor) === identidade(op.autor)) return;
+  const novo = novoPedido(fila, op);
+  if (t.pedidos?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
+  (t.pedidos ??= []).push({ ...novo, aviso: op.chave });
+}
+
+export const pedidoDeAviso = (t, prova) => Boolean(t.pedidos?.some(p => p.aviso && identidade(p.prova) === identidade(prova)));
+
+export function pedidoAlheio(fila, prova, conversa) {
+  for (const { tarefa } of fila.itens.values())
+    for (const p of tarefa.pedidos ?? [])
+      if (identidade(p.prova) === identidade(prova) && identidade(p.conversa) !== identidade(conversa)) return true;
+  return false;
+}
+
+export function validarPonto(p) {
+  const { seguro } = exigirV8();
+  if (!p || chaves(p) !== "commit,falta,feito,pasta,ramo" || ![p.feito, p.falta, p.ramo].every(seguro) ||
+      !seguro(p.pasta) || !(p.commit === null || candidato(p.commit)))
+    throw Error("Informe o ponto de retomada: feito, falta, pasta, ramo e commit");
+}
+
+export function validarPendencias(t, lista, fila) {
+  const { seguro } = exigirV8();
+  if (!Array.isArray(lista) || !lista.every(p => p && seguro(p.descricao) &&
+      (chaves(p) === "decisao,descricao" ? seguro(p.decisao)
+        : chaves(p) === "descricao,sucessora" && p.sucessora !== t.id && fila.itens.has(p.sucessora))))
+    throw Error("Declare as pendências do fecho. Use lista vazia se nada resta, ou descrição com sucessora existente ou decisão do operador");
 }
 
 // O nome da CLI identifica uma rota. Cada revisão tem sua própria tarefa, chave e candidato.

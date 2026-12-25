@@ -218,12 +218,12 @@ label.row:hover .badge {box-shadow:0 0 0 1px #879886}
 <div id="toast" role="status"></div>
 
 <script id="modelo">
-const version = '8.16.0'
+const version = '8.17.0'
 const fields = 'git node gh login projeto pacote instalacao politica remoto privado commit central'.split(' ')
 const sessions = ['a', 'b', 'comparacao']
 const labels = {
   git: 'Git', node: 'Node.js', gh: 'GitHub CLI', login: 'Login no GitHub',
-  projeto: 'Raiz Git', origem: 'Origem e SHA', pacote: 'Manifesto 8.16.0', instalacao: 'Instalação', politica: 'Política local',
+  projeto: 'Raiz Git', origem: 'Origem e SHA', pacote: 'Manifesto 8.17.0', instalacao: 'Instalação', politica: 'Política local',
   remoto: 'Origem do projeto', privado: 'Projeto privado', commit: 'Primeiro commit', central: 'Central própria',
   a: 'Sessão A', b: 'Sessão B', comparacao: 'Mesmo projeto e SHA'
 }
@@ -632,7 +632,7 @@ $('#file').addEventListener('change', async event => {
     declared = {}
     firstTime = false
     limited = false
-    $('#source').textContent = 'Relatório 8.16.0'
+    $('#source').textContent = 'Relatório 8.17.0'
     notice.className = ''
     notice.textContent = 'Relatório importado. Confirme que corresponde a esta pasta. ' +
       (parsed.remoto === 'ok' ? 'O projeto já tem um destino configurado.' :
@@ -641,7 +641,7 @@ $('#file').addEventListener('change', async event => {
     go(0)
   } catch {
     notice.className = 'error'
-    notice.textContent = 'Arquivo recusado. Use o JSON do diagnóstico 8.16.0 de até 4 KiB, sem campos extras ou segredos. Os resultados anteriores foram mantidos.'
+    notice.textContent = 'Arquivo recusado. Use o JSON do diagnóstico 8.17.0 de até 4 KiB, sem campos extras ou segredos. Os resultados anteriores foram mantidos.'
   } finally {
     $('#import').disabled = false
   }

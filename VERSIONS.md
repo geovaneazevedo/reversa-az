@@ -2,6 +2,14 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.17.0
+
+Cada conversa fica no [escopo pedido nela](payload/.reversa/central/README.md#escopo-retomada-e-ritmo-817). O pedido e o ponto de retomada ficam gravados, o fecho exige declarar as pendências e a busca é pelo assunto. Uma conversa fechada pode ser retomada por outra após aviso, espera e conferência. `publicar.mjs` junta gravações e resolve disputas, `pesado.mjs` limita os comandos demorados e o rito expresso atende pedidos simples. O monitor roda em prioridade normal e informa o tipo da falha.
+
+Sem reescrita da fila. Tarefas em andamento continuam com a titular atual. **Novas entradas exigem `pedido` e novos fechos exigem `pendencias`.** Clientes anteriores leem esses campos, mas recusam a fila se encontrarem `retomar`, um aviso substituído, `expresso` ou um parecer transcrito com prova diferente da resposta. Atualize o monitor externo e as cópias em uso antes desses recursos. As cópias externas do monitor seguem com os mesmos arquivos. No Windows, a gravação espera até dois segundos quando outro programa segura o arquivo. `publicar.mjs` exige Git 2.36 ou mais novo. Em uma versão anterior ele para antes de enviar e informa o motivo.
+
+Limites conhecidos, anteriores a esta versão: uma tarefa antiga sem titular e sem `pedidos` ainda aceita `reserva` direta de qualquer conversa, embora `--ciclo` responda “Fora do pedido desta conversa”. `check.mjs`, `monitor.mjs` e `vigia.mjs` não executam quando chamados por uma junção de pastas. Use o caminho real. Limites desta versão: se o aviso de retomada chegar logo depois da reserva de consumo, o modelo não é chamado, mas a tentativa conta no dia e pede conciliação. A troca automática para a rota alternativa conta como atividade da titular: repita o `pedir` depois de 15 minutos. Uma aprovação contestada em versão anterior, ainda sem `relato`, só é cancelada na retomada: a própria titular que a contestou ainda pode transcrevê-la e registrar o `retorno`, como antes. Se já havia `relato`, a saída é a retomada por outra conversa. Uma fila editada à mão que repita a chave de uma ação já indicada é recusada na leitura.
+
 ## v8.16.0
 
 O operador pode [autorizar na conversa](payload/.reversa/central/README.md#vagas-autorizadas-na-conversa-816) até 15 subagentes de desenvolvimento. O padrão continua em quatro. O pedido fica registrado na reserva e vale só para aquela conversa. Auditores, revisões pela CLI e conflitos não mudam. Sem migração da fila. Clientes anteriores leem as novas reservas e mantêm o limite de quatro nas suas.

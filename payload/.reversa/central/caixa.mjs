@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { check, versao } from "./check.mjs";
-import { candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
+import { candidato, conferirFormato, filaInicial, idPattern, lerJson } from "./rito.mjs";
 import { plataforma, sessaoValida, validarArtefato } from "./colaboracao.mjs";
 
 const ref = "refs/heads/codex/reversa-central";
@@ -41,12 +41,9 @@ function avisos(pai, destino, filtro, sessao, anterior) {
     registros.push({ id, blob });
   }
   if (!registros.length) {
-    const marcadores = ["AZ", "Pro"].map(edicao => "# Central Reversa " + edicao + "\n\nCoordenação exclusiva deste projeto.\n");
-    const raiz = git("cat-file", "commit", pai).toString().split("\n\n")[0];
-    if (anterior.pai || /^parent /m.test(raiz) ||
-        git("ls-tree", "-r", "--name-only", pai).toString() !== pasta + "/README.md\n" ||
-        !/^100644 blob [a-f0-9]{40}\tREADME\.md$/.test(entradas[0]) ||
-        !marcadores.includes(git("cat-file", "blob", pai + ":" + pasta + "/README.md").toString()))
+    if (anterior.pai || !filaInicial({ commit: git("cat-file", "commit", pai).toString(),
+      arvore: git("ls-tree", "-r", "--full-tree", pai).toString(),
+      marcador: git("cat-file", "blob", pai + ":" + pasta + "/README.md").toString() }))
       throw Error("Nenhuma tarefa conferida");
     return [];
   }

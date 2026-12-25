@@ -2,13 +2,13 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { check, versao } from "./check.mjs";
-import { restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
-import { conflito, registrar, validarArtefato } from "./colaboracao.mjs";
+import { conferirTentativas, restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
+import { alternativa, codigoTentativa as codigo, conflito, registrar, rotaTecnica, validarArtefato } from "./colaboracao.mjs";
 import { autenticado, parecer, revisao, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
 
 const ref = "refs/heads/codex/reversa-central";
@@ -38,7 +38,6 @@ function conciliacao(pasta, nonce) {
 const ledger = ".reversa/monitor/";
 const dia = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 const demandar = ok => { if (!ok) throw Error("Reconfira destino, versão, autorização e estado da Central."); };
-const codigo = (id, chave) => versao(JSON.stringify([id, chave]));
 const identidade = p => versao(JSON.stringify(p));
 const cliente = p => p.destino?.plataforma;
 const outraCLI = p => cliente(p)==="codex" ? "claude" : "codex";
@@ -207,7 +206,7 @@ function lerFotografia(g, anterior, pai) {
     demandar(!str("log","--full-history","-m","--format=%H","--no-renames","--diff-filter=MDT",anterior+".."+pai,"--",ledger));
   }
   const linhas = git(["ls-tree","-r","-z",pai,"--",base,ledger]).toString().split("\0").filter(Boolean);
-  const finais=[], registros = [], itens = new Map(), reservas = new Map();
+  const tentativas=[], registros = [], itens = new Map();
   for (const linha of linhas) {
     const [info,path,...extra] = linha.split("\t");
     demandar(!extra.length && !path.endsWith(".json.tmp") && path !== base+"central.lock");
@@ -216,7 +215,6 @@ function lerFotografia(g, anterior, pai) {
     registros.push([info.slice(-40),path]);
   }
   const data = git(["cat-file","--batch"],Buffer.from(registros.map(([blob])=>blob+"\n").join("")));
-  const nonces=new Set();
   let i=0, pausa=false;
   for (const [blob,path] of registros) {
     const fim = data.indexOf(10,i);
@@ -226,16 +224,7 @@ function lerFotografia(g, anterior, pai) {
     const t=lerJson(data.subarray(fim+1,fim+1+n));
     i=fim+2+n;
     if (path.startsWith(ledger)) {
-      demandar(/^[0-9a-f]{64}$/.test(t.codigo) && typeof t.nonce==="string" && /^[0-9a-f-]{36}$/.test(t.nonce) && Number.isSafeInteger(t.inicio));
-      if (path===ledger+t.codigo+".json" && t.estado==="iniciada") {
-        demandar(!nonces.has(t.nonce));
-        nonces.add(t.nonce);
-        reservas.set(t.codigo,t);
-      }
-      else {
-        demandar(path===ledger+t.codigo+".fim.json" && ["entregue","bloqueada"].includes(t.estado));
-        finais.push(t);
-      }
+      tentativas.push([path.slice(ledger.length),t]);
       continue;
     }
     demandar(typeof t.id==="string" && idPattern.test(t.id) && path===base+t.id+".json");
@@ -244,9 +233,9 @@ function lerFotografia(g, anterior, pai) {
     if (atual.exclusiva) pausa=true;
     itens.set(t.id,{tarefa:t,atual});
   }
-  for (const fim of finais) {
+  const {reservas,finais}=conferirTentativas(tentativas);
+  for (const fim of finais.values()) {
     const r=reservas.get(fim.codigo);
-    demandar(r?.nonce===fim.nonce && r.inicio===fim.inicio && r.pedido===fim.pedido);
     r.estado=fim.estado;
     if(fim.estado==="bloqueada" && categorias.has(fim.categoria))
       Object.assign(r,{categoria:fim.categoria},comMotivo(fim.categoria,fim.motivo));
@@ -306,7 +295,6 @@ function material(g,p) {
 
 // O repositório nunca decide o que enviar. O aceite local vincula os bytes
 // integrais da comparação, a reserva, a revisão e os dois destinos possíveis.
-const alternativa=key=>versao("az89/"+key);
 function pacote(g,s,p) {
   const base=s.colaboracao.analise?.base;
   demandar(candidato(base) && base!==p.sha && !s.colaboracao.analise.reconferir &&
@@ -342,22 +330,18 @@ function pedidos(fila) {
         continue;
       }
       if (v.pedidoTecnico!==p.chave) continue;
-      const interna=p.destino.autor?.startsWith("az89-interno-");
-      let origem=p;
-      if(interna) {
-        origem=v.pedidos.find(q=>q.tecnico && q.destino.autor==="az89-"+cliente(q) &&
-          q.sha===p.sha && q.autor===p.autor && q.assunto===p.assunto &&
-          p.chave==="alternativa-"+alternativa(codigo(id,q.chave)));
-        if(!origem || origem.plataforma===cliente(origem) || cliente(p)!==outraCLI(origem) || p.destino.autor!=="az89-interno-"+p.chave.slice(12,36)) continue;
-      } else if(p.plataforma===cliente(p) || p.destino.autor!=="az89-"+cliente(p)) continue;
+      const rota=rotaTecnica(id,v,p);
+      if(!rota) continue;
+      const {origem,interna}=rota;
       const d=s.retomada.find(x=>x.acao===p.acao);
       const r=t.eventos.find(e=>e.tipo==="reserva" && e.acao===p.acao);
-      const pronto=comum && t.rito===4 && s.seguinte==="revisao" && t.continuidade &&
-        !v.transferencia && !v.saida && !s.bloqueios.length && !s.dependencias.length &&
+      // O aviso de retomada impede outra revisão, mas não a entrega de uma tentativa já paga.
+      const entregavel=comum && t.rito===4 && s.seguinte==="revisao" && t.continuidade &&
+        !v.transferencia?.entrega && !v.saida && !s.bloqueios.length && !s.dependencias.length &&
         d?.executor===p.destino.autor && ["reserva","progresso"].includes(d.situacao) &&
         s.titulares[p.acao]===p.autor && r?.acesso?.leitura===true && r.acesso.escrita===false &&
-        !conflito(fila,id,v,{tipo:"reserva",etapa:"revisao"});
-      lista.push({id,p,key:codigo(id,origem.chave),origem,interna,pronto:!!pronto,t,s,atividade:Math.max(Date.parse(p.at),Date.parse(d?.at))});
+        !conflito(fila,id,{...v,transferencia:undefined},{tipo:"reserva",etapa:"revisao"});
+      lista.push({id,p,key:codigo(id,origem.chave),origem,interna,entregavel:!!entregavel,pronto:!!entregavel && !v.transferencia,t,s,atividade:Math.max(Date.parse(p.at),Date.parse(d?.at))});
     }
   }
   return lista;
@@ -562,11 +546,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   for(const x of novos) {
     x.pedido=identidade(x.origem??x.p);
     x.digest=x.p.artefato?.hash;
-    if (x.p.tecnico && x.pronto) {
+    if (x.p.tecnico && x.entregavel) {
       try {
         x.conteudo=pacote(g,x.s,x.p);
         x.digest=versao(x.conteudo);
-      } catch { x.pronto=false; }
+      } catch { x.pronto=x.entregavel=false; }
     }
   }
   if(modo==="autorizar") {
@@ -602,7 +586,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       if(r?.estado==="bloqueada" && r.categoria!=="AZ_MODELO") x.trocar="falha";
       else if(prazo===15 && !r) x.trocar="sem-progresso";
     }
-    const estado=!pronto ? "manual" : !a ? "aguarda-aceite"
+    const emCurso=x.entregavel && r?.estado==="iniciada" && r.pedido===x.pedido;
+    const estado=!pronto && !emCurso ? "manual" : !a ? "aguarda-aceite"
       : a.fim<=hora() || a.pedido!==x.pedido || (p.tecnico && a.digest!==x.digest) ? "rever"
       : pendente || r?.categoria==="AZ_MODELO" ? "reconciliar" : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
         r.estado==="iniciada" && hora()-r.inicio>300000 ? "reconciliar" : r.estado)
@@ -668,9 +653,10 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   const reserva=retomada ? fila.reservas.get(rota) : {codigo:rota,nonce:randomUUID(),estado:"iniciada",inicio,pedido:x.pedido,plataforma,
     ...(x.p.tecnico && {modeloSolicitado:modeloSolicitado??null})};
   const conteudo=x.p.tecnico?x.conteudo:material(g,x.p);
-  function vigente() {
+  // Com aviso de retomada aberto, só a entrega continua valendo. Uma chamada nova, não.
+  function vigente(entrega=false) {
     const c=lerLocal(), a=c.aceites[key];
-    const atual=pedidos(fila).find(y=>y.key===key && y.pronto && cliente(y.p)===plataforma);
+    const atual=pedidos(fila).find(y=>y.key===key && (y.pronto || (entrega && y.entregavel)) && cliente(y.p)===plataforma);
     if(c.repo!==repo || pausado() || a?.pedido!==reserva.pedido || a.fim<=hora() ||
       !atual || identidade(atual.origem??atual.p)!==a.pedido ||
       JSON.stringify(fila.reservas.get(rota))!==JSON.stringify(reserva)) return;
@@ -711,7 +697,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
   }
   if(retomada) {
-    demandar(vigente());
+    demandar(vigente(true));
     const salvo=lerJson(readFileSync(destino));
     demandar(salvo.codigo===rota && salvo.pedido===reserva.pedido && salvo.nonce===reserva.nonce);
     if(x.p.tecnico && salvo.modeloConfirmado!=null) informarModelo(salvo.modeloConfirmado);
@@ -758,7 +744,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       fila=ler(g,anterior);
       // Repetir exige avanço comprovado e uma fotografia válida da mesma reserva.
       if (n>0 && fila.pai===anterior) break;
-      const p=vigente();
+      const p=vigente(true);
       if (!p) break;
       const item=fila.itens.get(alvo);
       if(resposta) entregar(fila,item,p,resposta,reserva);
@@ -775,7 +761,19 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   return {id:alvo,chave:x.p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};
 }
 
+// Só o tipo da falha sai do processo. A mensagem original pode conter caminhos e dados.
+export function codigoFalha(erro) {
+  if(erro?.code==="ETIMEDOUT" || erro?.signal==="SIGTERM") return "AZ_TEMPO";
+  return Number.isInteger(erro?.status) || ["ENOENT","ENOBUFS"].includes(erro?.code) ? "AZ_COMANDO" : "AZ_CONFERENCIA";
+}
+
+// O agendador do Windows inicia abaixo do normal. Com a CPU ocupada, até o git passa do prazo.
+export function prioridadeNormal(sistema=os) {
+  try { if(sistema.getPriority()>0) sistema.setPriority(0); } catch {}
+}
+
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  prioridadeNormal();
   try {
     const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas"].map(k=>[k,{type:"string"}]))});
     if(values.vagas!==undefined && values.vagas!=="sem-teto") {
@@ -784,8 +782,8 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     }
     if(values.limite!==undefined && values.limite!=="sem-teto") values.limite=Number(values.limite);
     console.log(JSON.stringify(await monitor(values)));
-  } catch {
-    console.error("Monitor indisponível. Confira origem privada, adesão, autorização, concorrência e registro antes de repetir.");
+  } catch (erro) {
+    console.error("Monitor indisponível ("+codigoFalha(erro)+"). Confira origem privada, adesão, autorização, concorrência e registro antes de repetir.");
     process.exitCode=1;
   }
 }

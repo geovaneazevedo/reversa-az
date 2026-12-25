@@ -89,7 +89,8 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     continuidade: { ...plan, prioridade: 1, prova: 'fixture/plan', historico: [] },
     eventos: [], decisoes: ['Local exercise'], bloqueios: [], dependencias: [],
   }
-  transition({ tipo: 'entrada', tarefa: task })
+  const pedido = { origem: 'Operador', resumo: 'Local exercise', prova: 'fixture/request-' + plataforma }
+  transition({ tipo: 'entrada', plataforma, pedido, tarefa: task })
   assert.equal(check().versao, versions[id])
   assert.equal(file().politicaSelecao, '8.3')
   const analise = { ...plan, ...analysis }
@@ -97,7 +98,7 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     analise, prova: 'fixture/open' })
   const other = 'other'
   const second = { ...task, id: other, refs: { branch: 'second', worktree: 'other', sha: null } }
-  transition({ tipo: 'entrada', autor: other, tarefa: second }, 0, other)
+  transition({ tipo: 'entrada', plataforma, pedido: { ...pedido, prova: 'fixture/other-request' }, autor: other, tarefa: second }, 0, other)
   const open = { tipo: 'colaboracao', evento: 'abrir', autor: other, plataforma, arquivos: ['stock.ts'], prova: 'fixture/other' }
   assert.match(transition({ ...open, modulos: ['servico-stock'] }, 1, other), /first.*servico-stock/)
   transition({ ...open, modulos: [], analise }, 0, other)
@@ -114,6 +115,7 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     if (etapa === 'implementacao' && task.responsavel !== autor) transition({ ...action, executor: 'another' }, 1)
     transition(action)
     transition({ ...action, autor: executor, tipo: 'relato', situacao: 'entrega', prova, base: sha, sha,
+      ponto: { feito: etapa, falta: 'Next step', pasta: 'sandbox', ramo: 'demo', commit: sha },
       ...(etapa === 'testes' && { comando: 'node --test', total: 1 }) }, 2)
     transition({ ...action, tipo: 'retorno', sha, provaEntrega: prova, prova: 'checked/' + etapa })
   }

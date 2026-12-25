@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "
 import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, impedimentoExecutor, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
-import { conferirModo, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
+import { conferirModo, comPedido, registrarAviso, registrarPedido, temPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, titularLegada, lerFila, lerJson } from "./rito.mjs";
 
 function diagnosticar(acesso, area, leitura) {
   const faltas = [];
@@ -102,13 +102,14 @@ function registrar(tarefa, op, atual) {
 
 function entrada(id, op, arquivo) {
   const t = op.tarefa;
-  lerFila(op.fila, check, true);
-  if (t?.colaboracao !== undefined || op.tipo !== "entrada" || !text(op.autor) || id === "--fila" || t?.id !== id ||
+  const fila = lerFila(op.fila, check, true);
+  if (t?.colaboracao !== undefined || t?.pedidos !== undefined || t?.pendencias !== undefined || op.tipo !== "entrada" || !text(op.autor) || id === "--fila" || t?.id !== id ||
       lstatSync(arquivo, { throwIfNoEntry: false }) || t.estado !== "aberta" ||
       !Array.isArray(t.continuidade?.historico) || t.continuidade.historico.length || t.eventos.length ||
       !(t.refs.sha === null || candidato(t.refs.sha)) || t.dependencias.includes(id) ||
       t.etapa !== (t.ciclo ? "drenagem" : t.tipo === "implementacao" ? "requirements" : "resultado") ||
       t.rito !== (t.ciclo || t.tipo === "implementacao" ? 4 : 3)) throw Error("Confira a entrada inédita do plano");
+  registrarPedido(t, fila, op);
   t.politicaSelecao = t.tipo === "implementacao" ? "8.3" : "7.2";
   return t;
 }
@@ -119,8 +120,15 @@ function transicao(tarefa, op) {
   if (tipo !== "colaboracao" || op.evento === "abrir") conferirTitularLegada(tarefa, op);
   if (tipo === "colaboracao") {
     if (atual.continuidade) conferirPlano(atual.continuidade, op);
-    return exigirV8().registrar(tarefa, op, atual, lerFila(op.fila, check, true));
+    const fila = lerFila(op.fila, check, true);
+    if (["abrir", "assumir", "confirmar", "retomar"].includes(op.evento)) registrarPedido(tarefa, fila, op);
+    if (op.evento === "pedir") registrarAviso(tarefa, atual, fila, op);
+    return exigirV8().registrar(tarefa, op, atual, fila);
   }
+  // Antes da abertura não há titular a conferir. Depois dela, só a sucessão com pedido troca a titular.
+  if (!atual.colaboracao && comPedido(tarefa) && ["reserva", "operador", "candidato", "fechar", "continuidade"].includes(tipo) &&
+      !temPedido(tarefa, autor) && titularLegada(tarefa)?.autor !== autor)
+    throw Error("Fora do pedido desta conversa");
   if (atual.colaboracao) exigirV8().autorizar(atual.colaboracao, op);
   if (tipo === "continuidade") return registrar(tarefa, op, atual);
   if (tipo === "retorno" && (atual.espera || op.pausa === true)) throw Error("Resolva a espera antes do retorno");
@@ -151,8 +159,9 @@ function transicao(tarefa, op) {
   if (tipo === "relato") {
     if (!origem || op.base !== tarefa.refs.sha || !text(prova)) throw Error("Confira a reserva, base e prova");
     conferirExecutor(tarefa, { autor: origem.autor, executor: autor, etapa }, sha, origem);
+    if (comPedido(tarefa) && op.situacao === "entrega" && etapa !== "revisao" || op.ponto !== undefined) validarPonto(op.ponto);
     eventos.push({ at, tipo, autor, etapa, acao, base: op.base, sha, situacao: op.situacao, prova: prova.trim(),
-      ...observacao, ...(v4 && { skill, unidade, versaoTela, comando, total, veredito }) });
+      ...observacao, ponto: op.ponto, ...(v4 && { skill, unidade, versaoTela, comando, total, veredito }) });
     return { conferir: true };
   }
   if (atual.estado === "concluida" || ![autor, etapa, proxima].every(text)) throw Error("Transição inválida");
@@ -161,7 +170,11 @@ function transicao(tarefa, op) {
     if (atual.aguardar) throw Error("Conferir pendências antes de avançar");
     eventos.push({ ...base, tipo, origem: op.origem, plano: op.plano, versaoTela, prova,
       ...(etapa === "drenagem" && { plataforma }) });
-    if (tipo === "fechar") tarefa.estado = "concluida";
+    if (tipo === "fechar") {
+      validarPendencias(tarefa, op.pendencias, lerFila(op.fila, check, true));
+      tarefa.pendencias = op.pendencias;
+      tarefa.estado = "concluida";
+    }
   } else if (tipo === "reserva") {
     conferirExecutor(tarefa, op, tarefa.refs.sha);
     const bloqueada = tarefa.bloqueios.includes(impedimento);
@@ -226,6 +239,9 @@ function transicao(tarefa, op) {
     if (atual.bloqueios.length || atual.dependencias.length || (atual.estado === "aguardando" && !pendencia))
       throw Error("Resolva a espera antes de avançar");
     if (tipo === "pendencia") {
+      // A resposta técnica não pode ser refeita. Contestá-la aqui deixaria a ação sem saída.
+      if (origem?.pedido !== undefined && tarefa.colaboracao?.some(e => e.evento === "responder" && e.chave === origem.pedido))
+        throw Error("O revisor já respondeu. Transcreva a resposta, se faltar, e registre o retorno. Se discordar, leve um novo candidato à revisão");
       tarefa.estado = "aguardando";
       eventos.push({ ...base, tipo, acao, prova });
     } else {
@@ -274,13 +290,24 @@ function entregarDireto(t, op) {
   return transicao(t, { ...op, tipo: "retorno" });
 }
 
+// No Windows, antivírus e indexadores seguram um arquivo por instantes. A troca é atômica e a trava já é desta gravação.
+function insistir(acao) {
+  for (const fim = Date.now() + 2000; ;) {
+    try { return acao(); }
+    catch (erro) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(erro.code) || Date.now() >= fim) throw erro;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+}
+
 function aplicar(id, esperado, op) {
   if (!id || !idPattern.test(id)) throw Error("Informe ID e versão da leitura");
   const arquivo = new URL("./" + id + ".json", import.meta.url);
   const temp = new URL("./" + id + ".json.tmp", import.meta.url);
   // A fila participa da mesma decisão de reserva. A trava local cobre todos os IDs.
   const trava = new URL("./central.lock", import.meta.url);
-  writeFileSync(trava, "", { flag: "wx" });
+  insistir(() => writeFileSync(trava, "", { flag: "wx" }));
   let criado = false;
   try {
     const nova = esperado === "nova";
@@ -294,23 +321,25 @@ function aplicar(id, esperado, op) {
     }
     if (tarefa.id !== id) throw Error("Identificador divergente");
     conferirFormato(tarefa);
+    // Quem publica confere a fila inteira uma vez por lote.
+    if (op.fila?.conferir) lerFila(op.fila, check, true);
     if (op.tipo === "reserva" || (op.tipo === "operador" && op.etapa === "drenagem")) {
       const fila = conferirFila(id, op, check);
       if (op.tipo === "reserva") conferirDelegacao(op, fila);
     }
     const resultado = nova ? {} : op.tipo === "entrega-direta" ? entregarDireto(tarefa, op) : transicao(tarefa, op);
-    writeFileSync(temp, "", { flag: "wx" });
+    insistir(() => writeFileSync(temp, "", { flag: "wx" }));
     criado = true;
     const estado = check(tarefa);
     if (resultado.repetido) return { ...estado, ...resultado, versao: esperado };
     const dados = JSON.stringify(tarefa, null, 2) + "\n";
-    writeFileSync(temp, dados, { flush: true });
-    renameSync(temp, arquivo);
+    insistir(() => writeFileSync(temp, dados, { flush: true }));
+    insistir(() => renameSync(temp, arquivo));
     criado = false;
     return { ...estado, ...resultado, versao: versao(dados) };
   } finally {
-    if (criado) unlinkSync(temp);
-    unlinkSync(trava);
+    if (criado) insistir(() => unlinkSync(temp));
+    insistir(() => unlinkSync(trava));
   }
 }
 
@@ -320,6 +349,6 @@ try {
   if (resultado.conferir || resultado.avisar !== undefined || resultado.estado === "aguardando") process.exitCode = 2;
 } catch (erro) {
   console.error(erro.code === "EEXIST" ? "Escrita em curso ou interrompida. Reconcilie." :
-    erro.constructor === Error && !erro.code ? erro.message : "Falha local. Releia a tarefa antes de prosseguir.");
+    erro.constructor === Error && !erro.code ? erro.message : "Falha local (" + (erro.code ?? erro.name) + "). Releia a tarefa antes de prosseguir.");
   process.exitCode = 1;
 }

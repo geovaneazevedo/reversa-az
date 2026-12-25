@@ -870,3 +870,24 @@ test('8.12 Claude recebe alerta no ciclo para o parecer negativo sem aceitar, re
   assert.deepEqual(ciclo({resumo:true,pausa:true},2).ciclo.retornos,[])
   assert.deepEqual(readFileSync(file),dados)
 })
+
+// A sucessora avisou a conversa parada enquanto a revisão já estava paga e em curso.
+function avisar(f) {
+  f.git('fetch','-q','origin',ref); f.git('reset','-q','--hard','FETCH_HEAD')
+  const o=f.ler(), sucessora={autor:'chat-sucessora',plataforma:'claude'}
+  o.colaboracao.push({evento:'pedir',...sucessora,chave:'volta',destino:sucessora,motivo:'Fechada',origem:'Operador',prova:'demo/volta',
+    posicao:o.eventos.length,at:new Date(f.agora).toISOString()})
+  writeFileSync(join(f.cwd,arquivo),JSON.stringify(o)); f.git('add',arquivo); f.git('commit','-qm','aviso'); f.git('push','-q','origin','HEAD')
+}
+for (const pausado of [false,true]) test('8.17 aviso de retomada não impede devolver a revisão em curso'+(pausado?' salva no disco':''),async t=>{
+  const f=await fixture(t)
+  const r=await f.publicar(true,{modelo:async()=>{ avisar(f); if(pausado) await f.run({modo:'pausar'}); return {veredito:'aprovado',assunto} }})
+  if(pausado){ assert.equal(r.estado,'reconciliar'); await f.run({modo:'retomar'}); assert.equal((await f.run()).estado,'entregue') }
+  else assert.equal(r.estado,'entregue')
+  f.conferir(); assert.deepEqual(f.chamadas,[])
+})
+test('8.17 aviso de retomada impede iniciar outra revisão',async t=>{
+  const f=await fixture(t); await f.publicar(); avisar(f)
+  for(const agora of [f.agora,f.agora+1000000]) assert.equal((await f.run({agora})).avisos[0].estado,'manual')
+  assert.deepEqual(f.chamadas,[])
+})

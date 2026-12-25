@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpa
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { lerJson } from "./rito.mjs";
+import { conferirTentativas, filaInicial, lerJson } from "./rito.mjs";
 import { ocupar } from "./trava.mjs";
 
 const REF = "refs/heads/codex/reversa-central", BASE = ".reversa/central/", MONITOR = ".reversa/monitor/";
@@ -67,20 +67,30 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
     }
     // Fila vazia só vale com o marcador do primeiro acesso, num único commit raiz.
     async function conferirInicio(pai) {
-      const conteudo = await str(["show", pai + ":" + BASE + "README.md"]).catch(() => "");
-      if (!/^# Central Reversa (AZ|Pro)\n\nCoordenação exclusiva deste projeto\.$/.test(conteudo) ||
-          await str(["ls-tree", "-r", "--name-only", pai]) !== BASE + "README.md" || await str(["rev-list", "--count", pai]) !== "1")
+      const ler = async (...args) => (await git(args).catch(() => "")).toString();
+      if (!filaInicial({ commit: await ler("cat-file", "commit", pai), arvore: await ler("ls-tree", "-r", "--full-tree", pai),
+        marcador: await ler("cat-file", "blob", pai + ":" + BASE + "README.md") }))
         throw Error("Fila vazia sem o marcador inicial da Central. Concilie antes de gravar");
+    }
+    async function lerBlobs(linhas) {
+      const dados = await git(["cat-file", "--batch"], { input: linhas.map(l => l[0] + "\n").join("") });
+      let i = 0;
+      return linhas.map(([, nome]) => {
+        const fim = dados.indexOf(10, i), n = Number(dados.toString("ascii", i, fim).split(" ")[2]);
+        const bytes = dados.subarray(fim + 1, fim + 1 + n);
+        i = fim + 2 + n;
+        return [nome, bytes];
+      });
     }
     // Tentativas da CLI de revisão ainda sem desfecho, com o horário de início.
     async function revisoesAbertas(pai) {
-      const nomes = (await str(["ls-tree", "--name-only", pai, MONITOR])).split("\n").map(n => n.slice(MONITOR.length));
-      const abertas = {};
-      for (const nome of nomes) {
-        const codigo = /^([0-9a-f]{64})\.json$/.exec(nome)?.[1];
-        if (codigo && !nomes.includes(codigo + ".fim.json")) abertas[codigo] = lerJson(await git(["show", pai + ":" + MONITOR + nome])).inicio;
-      }
-      return abertas;
+      const linhas = (await git(["ls-tree", "-r", "-z", "--full-tree", pai, MONITOR])).toString().split("\0").filter(Boolean).map(linha => {
+        const [, sha, nome] = /^100644 blob ([0-9a-f]{40})\t\.reversa\/monitor\/(.+)$/s.exec(linha) ?? [];
+        if (!sha) throw Error("Registro de tentativa irregular no monitor. Concilie antes de prosseguir");
+        return [sha, nome];
+      });
+      const { reservas, finais } = conferirTentativas((await lerBlobs(linhas)).map(([nome, bytes]) => [nome, lerJson(bytes)]));
+      return Object.fromEntries([...reservas].filter(([codigo]) => !finais.has(codigo)).map(([codigo, r]) => [codigo, r.inicio]));
     }
     const caminho = BASE + id + ".json";
     let original;
@@ -91,7 +101,7 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
         const linhas = [], vistos = new Set();
         // Código só da distribuição instalada. Da fila, apenas registros JSON regulares.
         for (const nome of readdirSync(MODULOS)) if (/^[\w-]+\.mjs$/.test(nome)) copyFileSync(join(MODULOS, nome), join(pasta, nome));
-        for (const linha of (await git(["ls-tree", "-z", pai, BASE])).toString().split("\0")) {
+        for (const linha of (await git(["ls-tree", "-z", "--full-tree", pai, BASE])).toString().split("\0")) {
           const [, tipo, sha, nome] = linha.match(/^(\d+ \w+) ([0-9a-f]{40})\t\.reversa\/central\/(.+)$/s) ?? [];
           if (!/\.(json|tmp|lock)$/i.test(nome ?? "")) continue;
           if (tipo !== "100644 blob" || !/^[\w-]+\.json$/.test(nome) || vistos.has(nome.toLowerCase()))
@@ -101,35 +111,29 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
         }
         if (!linhas.length) await conferirInicio(pai);
         const revisoes = ops.some(o => o.evento === "retomar") ? await revisoesAbertas(pai) : undefined;
-        const dados = await git(["cat-file", "--batch"], { input: linhas.map(l => l[0] + "\n").join("") });
-        const arquivos = {};
-        let i = 0;
-        for (const [sha, nome] of linhas) {
-          const fim = dados.indexOf(10, i), n = Number(dados.toString("ascii", i, fim).split(" ")[2]);
-          writeFileSync(join(pasta, nome), dados.subarray(fim + 1, fim + 1 + n));
-          arquivos[nome.slice(0, -5)] = sha;
-          i = fim + 2 + n;
-        }
+        const arquivos = Object.fromEntries(linhas.map(([sha, nome]) => [nome.slice(0, -5), sha]));
+        for (const [nome, bytes] of await lerBlobs(linhas)) writeFileSync(join(pasta, nome), bytes);
         if (!arquivos[id] && vistos.has(id.toLowerCase() + ".json")) throw Error("Identificador irregular: difere de outro só por maiúsculas");
         if (tentativas === 1) original = arquivos[id];
         else if (arquivos[id] !== original) throw Error("A própria tarefa mudou. Releia e confira antes de gravar");
         const registro = join(pasta, id + ".json");
         const atual = () => arquivos[id] ? versao(readFileSync(registro)) : "nova";
         if (lida !== undefined && atual() !== lida) throw Error("A própria tarefa mudou. Releia e confira antes de gravar");
-        let estado;
+        let estado, impedida = false;
         for (const op of ops) {
           const esperado = atual();
           try {
             const r = await executar(process.execPath, [join(pasta, "transition.mjs"), id, esperado],
               { cwd: pasta, input: JSON.stringify({ ...op, ...comum, fila: { pai, arquivos, revisoes, conferir: op === ops[0] } }) });
-            estado = r.saida;
+            estado = JSON.parse(r.saida);
           } catch (erro) {
             if (erro.code !== 2) throw Error("Operação " + (op.evento ?? op.tipo) + " recusada: " + String(erro.erros ?? "").trim());
-            estado = erro.saida;
+            estado = JSON.parse(erro.saida);
           }
+          impedida ||= estado.avisar !== undefined;
           arquivos[id] = blob(readFileSync(registro));
         }
-        if (arquivos[id] === original) return { sha: pai, tentativas, repetido: true, vigente: true };
+        if (arquivos[id] === original) return { sha: pai, tentativas, repetido: true, vigente: true, impedida, versao: atual(), estado };
         const indice = { GIT_INDEX_FILE: join(pasta, "indice"), GIT_AUTHOR_NAME: "Reversa AZ", GIT_COMMITTER_NAME: "Reversa AZ",
           GIT_AUTHOR_EMAIL: "central@example.invalid", GIT_COMMITTER_EMAIL: "central@example.invalid" };
         const novo = await str(["hash-object", "-w", "--no-filters", registro]);
@@ -141,7 +145,11 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
         const ganchos = join(pasta, "ganchos");
         mkdirSync(ganchos);
         writeFileSync(join(ganchos, "pre-push"), '#!/bin/sh\nread -r a b c d\n[ "$d" = "' + pai + '" ] || { echo "az-ponta-mudou" >&2; exit 1; }\n', { mode: 0o755 });
-        await antesDeEnviar?.();
+        await antesDeEnviar?.(ganchos);
+        // O Git ignora em silêncio um gancho que não consegue executar. Sem entrada, este precisa recusar.
+        const ensaio = await git(["-c", "core.hooksPath=" + ganchos, "hook", "run", "pre-push"]).then(() => "", erro => String(erro.erros ?? ""));
+        if (!ensaio.includes("az-ponta-mudou"))
+          throw Error("O Git não executou o gancho de conferência. Nada foi enviado. Use Git 2.36 ou mais novo e uma pasta temporária que permita execução");
         let recusa;
         try {
           await git(["-c", "core.hooksPath=" + ganchos, "-c", "push.followTags=false", "push", "--porcelain", "--recurse-submodules=no", "origin", filho + ":" + REF]);
@@ -151,7 +159,7 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
         const ponta = await buscar();
         const entrou = await git(["merge-base", "--is-ancestor", filho, ponta]).then(() => true, () => false);
         if (entrou) return { sha: filho, tentativas,
-          vigente: await str(["rev-parse", ponta + ":" + caminho]) === novo, versao: versao(readFileSync(registro)), estado: JSON.parse(estado) };
+          vigente: await str(["rev-parse", ponta + ":" + caminho]) === novo, versao: atual(), impedida, estado };
         if (!recusa || !/az-ponta-mudou|fetch first|non-fast-forward|cannot lock ref|failed to update ref/.test(recusa))
           throw Error("Gravação não confirmada. Confira o acesso e o registro remoto antes de repetir");
       } finally { rmSync(pasta, { recursive: true, force: true, maxRetries: 3 }); }
@@ -167,7 +175,7 @@ if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.nat
     const { estado, ...r } = await publicar({ id: process.argv[2], ops, comum, esperado });
     console.log(JSON.stringify({ ...r, seguinte: estado?.seguinte, pendentes: estado?.pendentes, cartao: estado?.cartao,
       estado: estado?.estado, avisar: estado?.avisar, conferir: estado?.conferir, solicitacao: estado?.solicitacao }, null, 2));
-    if (estado?.avisar !== undefined) {
+    if (r.impedida) {
       console.error("Impedimento de acesso registrado. Nenhuma reserva foi criada. Não inicie o executor.");
       process.exitCode = 2;
     }

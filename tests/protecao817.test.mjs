@@ -352,7 +352,7 @@ test('8.17 retomar exige declarar os recursos antes da nova reserva',t=>{
 test('8.17 segunda retomada troca a indicação de executor que ninguém usou',t=>{
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); b.reservar('a'); pedir(b); recuar(b); retomar(b)
   const troca=(autor,executor,acao,rc=0)=>b.mudar('a',{tipo:'continuidade',evento:'substituir-executor',autor,plataforma:'claude',executor,etapa:'requirements',
-    anterior:'req-a',acao,proxima:'Refazer',motivo:'Conversa anterior parada',origem:'Operador',prova:'sub/'+acao},rc)
+    anterior:'req-a',acao,proxima:'Refazer',motivo:'Conversa anterior parada',origem:'Operador',prova:'sub/'+executor+acao},rc)
   const recursos=autor=>b.colaborar('a',{evento:'recursos',autor,arquivos:['docs/a'],modulos:['a'],prova:'rec/'+autor})
   recursos(nova); troca(nova,'exec-b','req-b'); assert.equal(typeof troca(nova,'exec-x','req-x',1),'string')
   const o=b.ler('a'), antes=x=>new Date(Date.parse(x)-60*60000).toISOString()
@@ -360,7 +360,7 @@ test('8.17 segunda retomada troca a indicação de executor que ninguém usou',t
   b.salvar(o); const d3={autor:'chat-3',plataforma:'claude'}
   pedir(b,'chat-3',{chave:'v3',destino:d3,prova:'pedir/3'}); const q=b.ler('a'); q.colaboracao.at(-1).at=haMin(3); b.salvar(q)
   b.colaborar('a',{evento:'retomar',autor:'chat-3',chave:'v3',executor:'exec-c',sinais:sinais(),prova:'retomar/3'})
-  recursos('chat-3'); troca('chat-3','exec-c','req-c')
+  recursos('chat-3'); assert.match(troca('chat-3','exec-c','req-b',1),/nova chave/i); troca('chat-3','exec-c','req-c')
   b.reservar('a','chat-3',{acao:'req-c',executor:'exec-c',acesso:{turno:'t3',area:'copia-a',escrita:true,git:true,testes:true,prova:'acesso/3'}})
   assert.equal(b.ler('a').continuidade.historico.length,2)
 })
@@ -380,4 +380,15 @@ test('8.17 quem registrou saída deixa de responder pela tarefa',t=>{
   b.colaborar('a',{evento:'sair',autor:'chat-1',chave:'saida',feito:'x',pendencias:'y',referencia:'z',proxima:'w',prova:'sair/1'})
   assert.deepEqual(b.run(['escopo.mjs','--minhas','chat-1'],{}).tarefas,[])
   assert.deepEqual(b.run(['escopo.mjs','--projeto'],{}).livres.map(x=>x.id),['a'])
+})
+
+test('8.17 parecer da CLI entregue durante o aviso não conta como atividade da titular',t=>{
+  const {tarefa:o}=tarefaEmRevisao(false,'az89-codex','codex'), resposta=o.colaboracao.pop(), b=bancada(t,[o])
+  pedir(b); recuar(b); const x=b.ler('a'); x.colaboracao.push({...resposta,at:haMin(1)}); b.salvar(x)
+  retomar(b); assert.equal(b.ler('a').colaboracao.at(-1).evento,'retomar')
+})
+
+test('8.17 falha do sistema traz só o código, sem caminho nem dado',t=>{
+  const b=bancada(t,[tarefa('a')])
+  assert.equal(b.run(['transition.mjs','sumiu','0'.repeat(64)],{tipo:'relato'},1),'Falha local (ENOENT). Releia a tarefa antes de prosseguir.\n')
 })

@@ -335,6 +335,6 @@ try {
   if (resultado.conferir || resultado.avisar !== undefined || resultado.estado === "aguardando") process.exitCode = 2;
 } catch (erro) {
   console.error(erro.code === "EEXIST" ? "Escrita em curso ou interrompida. Reconcilie." :
-    erro.constructor === Error && !erro.code ? erro.message : "Falha local. Releia a tarefa antes de prosseguir.");
+    erro.constructor === Error && !erro.code ? erro.message : "Falha local (" + (erro.code ?? erro.name) + "). Releia a tarefa antes de prosseguir.");
   process.exitCode = 1;
 }

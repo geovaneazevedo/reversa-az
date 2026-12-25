@@ -267,6 +267,33 @@ export function lerFila(fila, check, escrita = false) {
 }
 
 // Um recibo encerra a ação. Só a colaboração transfere a tarefa inteira.
+// A fila só começa vazia com o marcador exato, sozinho em um commit raiz.
+export const filaInicial = ({ commit, arvore, marcador }) => !/^parent /m.test(commit.split("\n\n")[0]) &&
+  /^100644 blob [a-f0-9]{40}\t\.reversa\/central\/README\.md\n$/.test(arvore) &&
+  ["AZ", "Pro"].some(edicao => marcador === "# Central Reversa " + edicao + "\n\nCoordenação exclusiva deste projeto.\n");
+
+// Pares [arquivo, registro] da pasta do monitor. Só um desfecho da mesma tentativa a encerra.
+export function conferirTentativas(registros) {
+  const exigir = ok => { if (!ok) throw Error("Registro de tentativa irregular no monitor. Concilie antes de prosseguir"); };
+  const reservas = new Map(), finais = new Map(), nonces = new Set();
+  for (const [nome, r] of registros) {
+    exigir(/^[0-9a-f]{64}$/.test(r?.codigo) && typeof r.nonce === "string" && /^[0-9a-f-]{36}$/.test(r.nonce) && Number.isSafeInteger(r.inicio));
+    if (nome === r.codigo + ".json" && r.estado === "iniciada") {
+      exigir(!nonces.has(r.nonce));
+      nonces.add(r.nonce);
+      reservas.set(r.codigo, r);
+    } else {
+      exigir(nome === r.codigo + ".fim.json" && ["entregue", "bloqueada"].includes(r.estado));
+      finais.set(r.codigo, r);
+    }
+  }
+  for (const [codigo, fim] of finais) {
+    const r = reservas.get(codigo);
+    exigir(r?.nonce === fim.nonce && r.inicio === fim.inicio && r.pedido === fim.pedido);
+  }
+  return { reservas, finais };
+}
+
 export function titularLegada(t) {
   const registro = t.eventos.findLast(e => ["reserva", "impedimento", "operador", "candidato"].includes(e.tipo))
     ?? t.continuidade?.historico.at(-1);

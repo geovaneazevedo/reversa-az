@@ -64,7 +64,7 @@ function conferirContinuidade(t, canceladas) {
   }
   const provas = new Set([c.prova.trim()]);
   const perguntas = new Set();
-  const trocas = new Set();
+  const trocas = new Set(), indicadas = new Set();
   let pendente, substituida, troca, pausa = false, anterior = 0;
   function conferirProva(ref) {
     if (!text(ref) || provas.has(ref.trim())) throw Error("Exija prova inédita da decisão");
@@ -122,7 +122,9 @@ function conferirContinuidade(t, canceladas) {
       if (!canceladas.has(e.anterior) || (trocas.has(e.anterior) && !livre) || !text(e.executor) ||
           !text(e.acao) || !idPattern.test(e.acao) || e.acao === e.anterior)
         throw Error("Reconcilie a reserva anterior e use nova chave");
+      if (trocas.has(e.anterior) && indicadas.has(e.acao)) throw Error("Ação já indicada. Use nova chave");
       trocas.add(e.anterior);
+      indicadas.add(e.acao);
       troca = e;
     } else if (e.evento === "baixa") {
       if (!text(e.dependencia) || t.dependencias.includes(e.dependencia)) throw Error("Baixa inválida");

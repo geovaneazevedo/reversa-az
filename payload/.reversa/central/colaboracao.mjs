@@ -394,6 +394,8 @@ function encerrarReservas(t, op, atual) {
   const pedido = atual.colaboracao?.transferencia;
   exigir(pedido && atual.colaboracao.integracao?.evento !== "integrar", "Avise a titular e concilie a integração antes de retomar");
   const autores = new Set([atual.colaboracao.titular.autor, ...atual.retomada.map(r => r.executor)].map(quem));
+  // O parecer da CLI de revisão não é atividade da conversa.
+  for (const a of autores) if (a.startsWith("az89-")) autores.delete(a);
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
     .some(x => x !== pedido && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
   exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
@@ -401,9 +403,10 @@ function encerrarReservas(t, op, atual) {
   for (const p of atual.colaboracao.pedidos) {
     if (!p.acao || p.resposta || !Object.hasOwn(atual.titulares, p.acao) || !/^az89-/.test(p.executor)) continue;
     exigir(op.fila?.revisoes, "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI");
-    const codigo = p.chave.startsWith("alternativa-") ? p.chave.slice(12)
-      : createHash("sha256").update(JSON.stringify([t.id, p.chave])).digest("hex");
-    if (!Object.hasOwn(op.fila.revisoes, codigo)) continue;
+    // A rota alternativa leva o código na chave. Uma chave comum pode ter o mesmo prefixo, então os dois são conferidos.
+    const codigo = [createHash("sha256").update(JSON.stringify([t.id, p.chave])).digest("hex"), p.chave.replace(/^alternativa-/, "")]
+      .find(c => Object.hasOwn(op.fila.revisoes, c));
+    if (!codigo) continue;
     exigir(Date.now() - op.fila.revisoes[codigo] >= 900000 && op.sinais.revisao !== undefined,
       "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador");
   }

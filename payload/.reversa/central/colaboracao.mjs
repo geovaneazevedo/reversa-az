@@ -252,7 +252,9 @@ export function reconstruir(t) {
       }
       if (x.tipo === "relato" && x.situacao === "entrega") {
         const p = v.pedidos.find(p => p.acao && p.acao === x.acao);
-        if (p) exigir(p.resposta && p.resposta.autor === x.autor && p.resposta.prova === x.prova &&
+        // Um relato não repete prova. Se a da resposta já foi usada em outro, a transcrição leva uma nova.
+        const usada = t.eventos.slice(0, posicao - 1).some(y => y.tipo === "relato" && y.prova.trim() === p?.resposta?.prova.trim());
+        if (p) exigir(p.resposta && p.resposta.autor === x.autor && (usada || p.resposta.prova === x.prova) &&
           p.resposta.veredito === x.veredito && p.sha === x.sha, "Confira a resposta da revisão reservada");
       }
       if (["recibo", "cancelamento"].includes(x.tipo) && v.pedidos.some(p => p.acao && p.acao === x.acao))
@@ -430,9 +432,12 @@ function encerrarReservas(t, op, atual) {
   }
   const at = new Date().toISOString();
   // Um parecer já dado segue para o recibo da nova titular. A pendência posterior à última entrega a invalida, mesmo com relatos depois.
+  // Sem relato de entrega, conta a partir da resposta aprovada. A reprovação sempre segue.
   const contestada = acao => {
     const entrega = t.eventos.findLastIndex(x => x.tipo === "relato" && x.acao === acao && x.situacao === "entrega");
-    return entrega >= 0 && t.eventos.slice(entrega).some(x => x.tipo === "pendencia" && x.acao === acao);
+    const resposta = atual.colaboracao.pedidos.find(p => p.tecnico && p.acao === acao)?.resposta;
+    const inicio = entrega >= 0 ? entrega : resposta?.veredito === "aprovado" ? resposta.posicao : t.eventos.length;
+    return t.eventos.slice(inicio).some(x => x.tipo === "pendencia" && x.acao === acao);
   };
   const avaliada = acao => !contestada(acao) && (atual.colaboracao.pedidos.some(p => p.tecnico && p.acao === acao && p.resposta) ||
     t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito));

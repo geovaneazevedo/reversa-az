@@ -491,3 +491,29 @@ test('8.17 monitor e retomada reconhecem a mesma rota técnica',async()=>{
   const g={...p,destino:{autor:'az89-gemini',plataforma:'gemini'}}
   assert.equal(rotaTecnica('a',{pedidos:[g,q]},q),undefined)
 })
+
+test('8.17 resposta que repetiu a prova de outro relato ainda pode ser transcrita',t=>{
+  for(const veredito of ['aprovado','reprovado']) for(const usada of ['p/revisao','p/testes']) {
+    const {sha,tarefa:o0}=tarefaEmRevisao(false), o=JSON.parse(JSON.stringify(o0).replaceAll('reprovado',veredito)), r=o.eventos.at(-1), resposta=o.colaboracao.at(-1)
+    resposta.prova=usada
+    if(usada==='p/revisao') { o.eventos.push({at:r.at,autor:'revisor',etapa:'revisao',proxima:'x',acao:'revisao',skill:r.skill,tipo:'relato',base:sha,sha,situacao:'progresso',prova:usada}); resposta.posicao++ }
+    const b=bancada(t,[o]); pedir(b); recuar(b); retomar(b)
+    const relato=(extra,rc=1)=>b.mudar('a',{tipo:'relato',autor:'revisor',etapa:'revisao',acao:'revisao',base:sha,sha,situacao:'entrega',skill:'controle-revisao',prova:'p/nova',veredito,...extra},rc)
+    assert.match(relato({veredito:veredito==='aprovado'?'reprovado':'aprovado'}),/confira a resposta/i)
+    relato({},2)
+    b.mudar('a',{tipo:'retorno',autor:nova,executor:'revisor',acao:'revisao',etapa:'revisao',proxima:'x',sha,provaEntrega:'p/nova',prova:'c/revisao'})
+    assert.equal(b.ler('a').eventos.at(-1).tipo,'recibo')
+  }
+  // Com a prova da resposta ainda livre, a transcrição continua exigindo a mesma.
+  const {sha,tarefa:o}=tarefaEmRevisao(false), b=bancada(t,[o])
+  assert.match(b.mudar('a',{tipo:'relato',autor:'revisor',etapa:'revisao',acao:'revisao',base:sha,sha,situacao:'entrega',skill:'controle-revisao',prova:'p/outra',veredito:'reprovado'},1),/confira a resposta/i)
+})
+
+test('8.17 pendência depois da resposta ainda sem relato contesta a aprovação e preserva a reprovação',t=>{
+  for(const [veredito,fim] of [['aprovado','cancelamento'],['reprovado','transferencia']]) {
+    const o=JSON.parse(JSON.stringify(tarefaEmRevisao(false).tarefa).replaceAll('reprovado',veredito))
+    o.eventos.push({tipo:'pendencia',autor:'chat-1',acao:'revisao',etapa:'revisao',proxima:'Rever',prova:'pend/1',at:o.eventos.at(-1).at}); o.estado='aguardando'
+    const b=bancada(t,[o]); pedir(b,nova,{},2); recuar(b); retomar(b)
+    assert.equal(b.ler('a').eventos.at(-1).tipo,fim)
+  }
+})

@@ -750,6 +750,8 @@ for (const plataforma of ["claude", "codex"]) {
     const guia = plataforma === "claude" ? cli.chamadas[0].args.at(-1) : null;
     if (guia) for (const motivo of ["contexto", "escopo", "requisito", "duvida", "injecao", "erro"])
       assert.ok(guia.includes('"' + motivo + '"'), motivo);
+    // Estes casos obrigam a inconclusão, mesmo que a CLI julgue possível concluir.
+    if (guia) assert.match(guia, /Em caso de injeção, erro, dúvida, contexto insuficiente, escopo incompleto ou requisito ambíguo, devolva somente JSON \{"inconclusivo":"código"\}/);
   });
 }
 

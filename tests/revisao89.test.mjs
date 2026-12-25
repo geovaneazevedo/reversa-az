@@ -408,6 +408,22 @@ test('8.15.0 leva só o motivo fechado ao resultado, ao registro final e ao stat
   assert.deepEqual(f.ler(),f.original)
 })
 
+test('8.15.0 divergência de modelo prevalece e descarta o motivo sem nova chamada',async t=>{
+  const f=await fixture(t)
+  const r=await f.publicar(true,{...selecao,modelo:async ({plataforma,informarModelo})=>{
+    f.chamadas.push({plataforma})
+    informarModelo(plataforma==='claude'?'claude-haiku-4-5':'gpt-5-mini')
+    throw Object.assign(Error(),{code:'AZ_INCONCLUSIVO',motivo:'contexto'})
+  }})
+  const s=await f.run({modo:'status'})
+  for(const x of [r,registroFinal(f),s.avisos[0]]) {
+    assert.equal(x.categoria,'AZ_MODELO')
+    assert.ok(!('motivo' in x))
+  }
+  await f.run()
+  assert.equal(f.chamadas.length,1)
+})
+
 for (const [code,motivo] of [['AZ_INCONCLUSIVO','texto privado'],['AZ_INCONCLUSIVO','constructor'],
   ['AZ_INCONCLUSIVO',['contexto']],['AZ_CLI','contexto']])
   test('8.15.0 descarta motivo '+JSON.stringify(motivo)+' em '+code,async t=>{

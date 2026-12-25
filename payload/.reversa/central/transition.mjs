@@ -290,13 +290,24 @@ function entregarDireto(t, op) {
   return transicao(t, { ...op, tipo: "retorno" });
 }
 
+// No Windows, antivírus e indexadores seguram um arquivo por instantes. A troca é atômica e a trava já é desta gravação.
+function insistir(acao) {
+  for (const fim = Date.now() + 2000; ;) {
+    try { return acao(); }
+    catch (erro) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(erro.code) || Date.now() >= fim) throw erro;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+}
+
 function aplicar(id, esperado, op) {
   if (!id || !idPattern.test(id)) throw Error("Informe ID e versão da leitura");
   const arquivo = new URL("./" + id + ".json", import.meta.url);
   const temp = new URL("./" + id + ".json.tmp", import.meta.url);
   // A fila participa da mesma decisão de reserva. A trava local cobre todos os IDs.
   const trava = new URL("./central.lock", import.meta.url);
-  writeFileSync(trava, "", { flag: "wx" });
+  insistir(() => writeFileSync(trava, "", { flag: "wx" }));
   let criado = false;
   try {
     const nova = esperado === "nova";
@@ -317,18 +328,18 @@ function aplicar(id, esperado, op) {
       if (op.tipo === "reserva") conferirDelegacao(op, fila);
     }
     const resultado = nova ? {} : op.tipo === "entrega-direta" ? entregarDireto(tarefa, op) : transicao(tarefa, op);
-    writeFileSync(temp, "", { flag: "wx" });
+    insistir(() => writeFileSync(temp, "", { flag: "wx" }));
     criado = true;
     const estado = check(tarefa);
     if (resultado.repetido) return { ...estado, ...resultado, versao: esperado };
     const dados = JSON.stringify(tarefa, null, 2) + "\n";
-    writeFileSync(temp, dados, { flush: true });
-    renameSync(temp, arquivo);
+    insistir(() => writeFileSync(temp, dados, { flush: true }));
+    insistir(() => renameSync(temp, arquivo));
     criado = false;
     return { ...estado, ...resultado, versao: versao(dados) };
   } finally {
-    if (criado) unlinkSync(temp);
-    unlinkSync(trava);
+    if (criado) insistir(() => unlinkSync(temp));
+    insistir(() => unlinkSync(trava));
   }
 }
 

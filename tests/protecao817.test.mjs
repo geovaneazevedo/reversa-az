@@ -538,3 +538,18 @@ test('8.17 depois da resposta técnica só cabe o retorno, não a pendência',t=
   const {tarefa:o}=tarefaEmRevisao(false); o.colaboracao.pop()
   bancada(t,[o]).mudar('a',{tipo:'pendencia',autor:'chat-1',acao:'revisao',etapa:'revisao',proxima:'Rever',prova:'pend/1'},2)
 })
+
+// Antivírus e indexadores abrem o arquivo sem permitir a troca. No Windows isso devolve EPERM por um instante.
+test('8.17 gravação espera quem segura o arquivo por um instante e desiste sem deixar restos',{skip:process.platform!=='win32'},async t=>{
+  for(const [ms,rc] of [[900,0],[6000,1]]) {
+    const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]), antes=readFileSync(b.path('a'))
+    const dono=spawn('powershell',['-NoProfile','-Command',`$f=[IO.File]::Open('${b.path('a')}','Open','Read','Read'); 'pronto'; Start-Sleep -Milliseconds ${ms}; $f.Close()`],{windowsHide:true})
+    const fim=new Promise(r=>dono.once('close',r))
+    await new Promise((r,erro)=>{ dono.stdout.once('data',r); dono.once('error',erro) })
+    const saida=b.reservar('a','chat-1',{},rc)
+    if(rc) { assert.match(saida,/Falha local \((EPERM|EBUSY|EACCES)\)/); assert.deepEqual(readFileSync(b.path('a')),antes); dono.kill() }
+    else assert.equal(b.ler('a').eventos.at(-1).tipo,'reserva')
+    await fim
+    assert.deepEqual(readdirSync(b.cwd).filter(n=>/\.(lock|tmp)$/.test(n)),[])
+  }
+})

@@ -22,7 +22,11 @@ const tecnica = "Faça revisão técnica em português. Os campos requisitos e d
   "de uma declaração inequívoca alterada em trecho que mostre o início do arquivo. " +
   "Não repita o veredito, não cite código, nomes de pessoas, comandos, links ou credenciais " +
   "e não alegue ter executado testes. Retorne JSON puro, sem Markdown. Escreva uma frase direta, " +
-  "sem crases, símbolos de código ou listas. Pode usar dois-pontos e barras em expressões técnicas, sem links ou caminhos. " +
+  "sem listas, em texto Unicode normalizado (NFKC). Use letras, espaços, números curtos e pontuação simples " +
+  "(. , ! ? parênteses, aspas \" ' “ ” ’ e traços - – —). Em referências use _. Pode usar " +
+  "dois-pontos e barras em expressões técnicas, sem links ou caminhos (: /). Evite sequências de quatro dígitos ou mais, " +
+  "mesmo separados por espaços ou símbolos, fora de referências exatas e medidas técnicas. " +
+  "Use ; entre orações, % para percentuais, + e = em cálculos e crases (`) em par só em torno de uma referência exata. " +
   "Descreva somente o efeito observado. " +
   "Distinga o tratamento previsto de erro, falha, defeito ou regressão de um problema observado. Não omita ressalvas. " +
   "Se houver defeito, use reprovado. Se não puder concluir, use inconclusivo.";
@@ -198,18 +202,18 @@ function recusar(code) {
 
 // Nunca oculte o nome de uma referência dos filtros, mesmo com correspondência exata.
 // Analise também as palavras separadas por convenções de nomes e pontuação.
-function seguranca(s) {
+function seguranca(s, fragmento = false) {
   const literal = simplificar(s);
   if (/@/.test(s)) recusar("AZ_PESSOAL");
+  if (/\b(?:key|auth|pass|pwd|senha|passwd|session|cookie|login|code|codigo)\s*=/i.test(literal)) recusar("AZ_CREDENCIAL");
   if (/http|www\.|\/\/|\b(?:file|ftp|data|mailto|javascript|tel|ssh):|\.[a-z][a-z0-9]*\/|\.(?:com|net|org|io|dev|app|invalid|br|au)\b/.test(literal))
     recusar("AZ_LINK");
-  if (/sk-|akia|bearer|password|secret|token|senha|credencia|authorization|gh[pousr]_|github_+pat_|api_+key/.test(literal) ||
-    (s.match(/[a-z]{12,}/gi) ?? []).some(p => !legivel(p)))
+  if (/sk-|akia|bearer|password|secret|token|senha|credencia|authorization|gh[pousr]_|github_+pat_|api_+key/.test(literal))
     recusar("AZ_CREDENCIAL");
   // Só a função nominal da chave é pública. Uma preposição por si só não
   // identifica o domínio, e o nome permitido não pode introduzir um valor.
-  const nominal = literal.replace(/\bchave (?:primaria|estrangeira|duplicada|(?:de|do|da) (?:corte|peca|item|registro|pedido|agrupamento)|para (?:agrupar|ordenar|identificar))(?=$|[.,!?](?: |$)| (?:a|as|o|os|e|em|na|no|para|ativa|substitui|mantem|preserva)\b)/g, "");
-  if (nominal.includes("chave")) recusar("AZ_CREDENCIAL");
+  const nominal = literal.replace(/\bchave (?:primaria|estrangeira|duplicada|(?:de|do|da) (?:corte|peca|item|registro|pedido|agrupamento)|para (?:agrupar|ordenar|identificar))(?=$|[.,!?;](?: |$)| (?:a|as|o|os|e|em|na|no|para|ativa|substitui|mantem|preserva)\b)/g, "");
+  if (!fragmento && nominal.includes("chave")) recusar("AZ_CREDENCIAL");
   const leituras = new Set([literal, simplificar(s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\d+/g, " $& "))]);
   for (const leitura of leituras) {
     const palavras = leitura.replace(/[^a-z0-9]+/g, " ");
@@ -234,8 +238,50 @@ function legivel(nome) {
     !/(.)\1{3}|[^aeiou]{6}|[aeiou]{5}/i.test(nome);
 }
 
+// As crases delimitam uma referência inteira, nunca um trecho ou um comando.
+// A validação lexical avulsa não substitui a conferência com o diff pela CLI.
+function pontuacaoTecnica(s, termos) {
+  if (/(?<!\d)%|%(?![ .,!?;+=)]|$)|;(?=\S)/.test(s)) recusar("AZ_CARACTERE");
+  const texto = s.replace(/(?<![\p{L}\p{M}\d_.-])\x60([\p{L}\p{M}\d_.-]+)\x60(?![\p{L}\p{M}\d_-]|\.[\p{L}\p{M}\d_\x60])/gu, (_, nome) => {
+    if (termos && !termos.has(nome)) recusar("AZ_EVIDENCIA");
+    return nome;
+  });
+  if (texto.includes("\x60")) recusar("AZ_CARACTERE");
+  if (/[+=](?! *(?:[\p{L}\d(]|[+-] *\d))|(?<![\p{L}\p{M}\d)%] ?)=/u.test(texto)) recusar("AZ_CARACTERE");
+  // Operadores podem separar palavras, mas não encobrir blocos opacos.
+  for (const [bloco] of texto.matchAll(/[a-z\d]+(?: *[+=] *[a-z\d]+)+/gi)) {
+    if (bloco.replace(/[ +=]/g, "").length >= 28 && bloco.split(/ *[+=] */).some(p => !legivel(p)))
+      recusar("AZ_CREDENCIAL");
+  }
+  return texto;
+}
+
+// Verifique fragmentos contíguos, sem apagar as fronteiras entre as demais
+// palavras. Só o texto original pode estabelecer evidência no diff.
+function conferirFragmentos(texto, veredito) {
+  // Cada intervalo une só os seus separadores, sem apagar fronteiras
+  // externas à expressão. Limite de 18 cortes entre letras (171 leituras).
+  const cortes = [...texto.matchAll(/(?<=\p{L}) *[;+=][ ;+=]*(?=\p{L})/gu)];
+  if (cortes.length > 18) recusar("AZ_CARACTERE");
+  for (let i=0; i<cortes.length; i++) {
+    const inicio = cortes[i].index;
+    let unido = "", pos = inicio;
+    for (const corte of cortes.slice(i)) {
+      unido += texto.slice(pos, corte.index);
+      pos = corte.index + corte[0].length;
+      const contexto = texto.slice(0, inicio) + unido + texto.slice(pos);
+      const palavra = contexto.slice(0,inicio).match(/\p{L}+$/u)[0] +
+        contexto.slice(inicio).match(/^\p{L}+/u)[0];
+      if (simplificar(palavra) === "chave") recusar("AZ_CREDENCIAL");
+      conferirConclusao(simplificar(palavra), veredito);
+      for (const leitura of seguranca(contexto, true)) conferirConclusao(leitura, veredito, true);
+    }
+  }
+}
+
 function inspecionar(s, termos) {
-  if (!/^[\p{L}\p{M}\d .,:/!?()“”"'’_…–—-]+$/u.test(s)) recusar("AZ_CARACTERE");
+  if ((s.match(/[a-z]{12,}/gi) ?? []).some(p => !legivel(p))) recusar("AZ_CREDENCIAL");
+  if (!/^[\p{L}\p{M}\d .,:/;%=+!?()“”"'’_…–—-]+$/u.test(s)) recusar("AZ_CARACTERE");
   const leitura = s.replace(/[\p{L}\p{M}\p{N}_.-]+/gu, (palavra, pos) => {
     const nome = palavra.replace(/\.+$/, "");
     const exato = termos?.has(nome);
@@ -246,7 +292,7 @@ function inspecionar(s, termos) {
     if (!termos && nome.includes(".") && /\p{L}/u.test(nome) &&
       !/^[a-z][a-z\d-]*\.(?:[cm]?[jt]sx?|kts?|sql|swift)$/i.test(nome)) recusar("AZ_LINK");
     const migracao = exato && /^\d{4}_[a-z][a-z\d]*(?:_[a-z][a-z\d]*)*\.sql$/i.test(nome);
-    if (migracao && /\d[(). -]*$/.test(s.slice(0, pos))) recusar("AZ_NUMERO");
+    if (migracao && /\d[(),.: /;%=+–—-]*$/.test(s.slice(0, pos))) recusar("AZ_NUMERO");
     let visivel = palavra.slice(migracao ? 5 : 0).replaceAll("_", " ");
     const arquivoNumerado = /^[a-z_]+[a-z]\d{4}[a-z_]*\.[a-z]+$/i.test(nome);
     const declaracaoNumerada = exato && /^[a-z]+[a-z]\d{4}[a-z]+$/i.test(nome);
@@ -256,15 +302,15 @@ function inspecionar(s, termos) {
     return visivel;
   });
   const numeros = leitura.replace(/\b\d{4} ?(?:mm|cm|m|km|mg|g|kg|ml|l|ms|s)\b/gi, (n, pos) =>
-    /\d[(),.: /–—-]*$/.test(leitura.slice(0, pos)) ? n : "medida");
-  if (/(?:\d[(),.: /–—-]*){4}/.test(numeros)) recusar("AZ_NUMERO");
+    /\d[(),.: /;%=+–—-]*$/.test(leitura.slice(0, pos)) ? n : "medida");
+  if (/(?:\d[(),.: /;%=+–—-]*){4}/.test(numeros)) recusar("AZ_NUMERO");
   // Substantivos coordenados, sem extensão ou segmento de caminho.
   const pontuacao = simplificar(s).replace(/\b(?:entrada\/saida|[a-z]+(?:ura|cao|mento|gem)\/[a-z]+(?:ura|cao|mento|gem))\b(?!\.\w)/g, "termo");
   if (/\/|:(?! )/.test(pontuacao.replace(/ \/ |\be\/ou\b|\b(?:mm|cm|m)\/s\b|\b\d{1,2}\/\d{1,2}\b/gi, " ")))
     recusar("AZ_CARACTERE");
 }
 
-function conferirConclusao(leitura, veredito) {
+function conferirConclusao(leitura, veredito, fragmento = false) {
   const texto = leitura.replace(/[^a-z0-9]+/g, " ");
   if (/\b(?:inconclus\w*|incomplet\w*|insuficient\w*|truncad\w*|reprovad\w*|talvez|incert\w*)\b/.test(texto) ||
     /\b(?:nao (?:e possivel|posso|foi possivel|consigo|consegui|tenho acesso|(?:tenho|temos|ha) (?:certeza|evidencias?))|sem (?:contexto|dados|evidencias?|certeza)|faltam? (?:dados|contexto|evidencias?))\b/.test(texto))
@@ -282,12 +328,15 @@ function conferirConclusao(leitura, veredito) {
     /(?<!nao )\b(?:perde|corrompe|omite) \w+/.test(texto) ||
     /(?<!nao )\b(?:aceita|salva|grava|registra|persiste|envia|gera|sai|fica|permanece|chega|devolve|retorna|exibe|calcula|mostra|produz|esta) (?:\w+ ){0,4}(?:inexistentes?|vazi[oa]s?|incorret[oa]s?|invalid[oa]s?|errad[oa]s?)\b/.test(texto))
     recusar("AZ_CONTRADICAO");
+  // A leitura artificial não pode desfazer uma neutralização legítima
+  // nas palavras vizinhas. Confira a menção avulsa só no fragmento unido.
+  if (fragmento) return;
   const afirma = leitura.replace(/\b(?:quando|se) (?:a|o) [a-z]+ falha\b(?! sempre\b)/g, "")
     .replace(/\b(?:sem|nao ha) (?:perdas?|corrupcao)\b/g, "")
     .replace(/\b(?:sem|nao ha) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?)(?: (?:ou|e) (?:erros?|falhas?|defeitos?|regressao|regressoes|bugs?))*\b/g, "")
     .replace(/\b(?:em caso de|(?:quando|se) ocorre (?:um|uma)) (?:erro|falha)\b/g, "")
     .replace(/\b(?:(?:evita|previne|impede) (?:as? )?(?:perdas?|corrupcao)|(?:trata|evita|previne|impede|captura|registra) (?:[oa]s? )?(?:erros?|falhas?|defeitos?|regressao|regressoes))\b/g,
-      (trecho, pos, frase) => /\b(?:nao|nunca|nem|jamais|tampouco)\b[^.,!?]*$/.test(frase.slice(0, pos)) ? trecho : "")
+      (trecho, pos, frase) => /\b(?:nao|nunca|nem|jamais|tampouco)\b[^.,!?;]*$/.test(frase.slice(0, pos)) ? trecho : "")
     .replaceAll("_", " ");
   if (problema.test(afirma))
     recusar("AZ_CONTRADICAO");
@@ -390,11 +439,13 @@ export function validarRevisao(objeto, diff) {
     const assunto = objeto.assunto.trim().replace(/[ \r\n\t]+/g, " ");
     if (assunto.length < 25 || assunto.length > 540 || !/\p{L}/u.test(assunto)) recusar("AZ_CONTEUDO");
     if (objeto.assunto !== objeto.assunto.normalize("NFKC")) recusar("AZ_CARACTERE");
-    const leituras = seguranca(assunto);
-    inspecionar(assunto, termos);
+    const texto = pontuacaoTecnica(assunto, termos);
+    const leituras = seguranca(texto);
+    conferirFragmentos(texto, objeto.veredito);
+    inspecionar(texto, termos);
     for (const leitura of leituras) conferirConclusao(leitura, objeto.veredito);
     if (termos) {
-      const palavras = assunto.split(/[^\p{L}\p{M}\p{N}_.-]+/u).map(p => p.replace(/\.+$/, ""));
+      const palavras = texto.split(/[^\p{L}\p{M}\p{N}_.-]+/u).map(p => p.replace(/\.+$/, ""));
       const prosa = palavras.filter(p => !termos.has(p));
       if (prosa.length === palavras.length || prosa.filter(p => /\p{L}{3}/u.test(p)).length < 2)
         recusar("AZ_EVIDENCIA");

@@ -11,6 +11,7 @@ const sha = s => typeof s === "string" && /^[0-9a-f]{40}$/.test(s);
 const caminho = s => texto(s) && s.split("/").every(p => /^[\p{L}\p{N}_.@()[\] -]+$/u.test(p) &&
   !/^[ .]$|^\.git$|^\.env|[. ]$|\.(pem|key|p12)$/i.test(p));
 const agente = ({ autor, plataforma }) => ({ autor, plataforma });
+const quem = s => typeof s === "string" ? s.trim().toLowerCase() : undefined;
 const mesmo = (a, b) => a.autor === b.autor && a.plataforma === b.plataforma;
 
 function exigir(ok, mensagem) {
@@ -89,6 +90,7 @@ function transferencia(v, e, avisar, pendente) {
       texto(d.autor) && d.autor.toLowerCase() !== v.titular.autor.toLowerCase() &&
       isDeepStrictEqual(d, agente(d)) && (atual || (mesmo(e, d) && e.origem === "Operador")),
       "Pedido concorrente ou destino inválido");
+    if (abandonado && !mesmo(pedido.destino, e)) avisar(pedido.destino);
     v.transferencia = e;
     avisar(atual ? d : origem);
     return;
@@ -97,7 +99,9 @@ function transferencia(v, e, avisar, pendente) {
   const destino = mesmo(pedido.destino, e);
   if (e.evento === "retomar") {
     conferirSinais(e, pedido);
-    exigir(destino && !pedido.entrega && !pendente && pedido.origem === "Operador", "Confira o aviso, a entrega e as reservas antes de retomar");
+    // Uma oferta da titular segue por entregar e confirmar. Retomar exige o aviso da própria sucessora.
+    exigir(destino && mesmo(pedido, e) && !pedido.entrega && !pendente && pedido.origem === "Operador",
+      "Confira o aviso, a entrega e as reservas antes de retomar");
     if (e.executor !== undefined) exigir(texto(e.executor) && e.executor.toLowerCase() !== e.autor.toLowerCase(),
       "Confira o executor da sucessão");
     v.titular = agente(e);
@@ -384,16 +388,16 @@ export function autorizar(v, op) {
 function encerrarReservas(t, op, atual) {
   const pedido = atual.colaboracao?.transferencia;
   exigir(pedido && atual.colaboracao.integracao?.evento !== "integrar", "Avise a titular e concilie a integração antes de retomar");
-  const antiga = atual.colaboracao.titular.autor.toLowerCase();
-  const autores = new Set([antiga, ...atual.retomada.map(r => r.executor?.toLowerCase())]);
+  const autores = new Set([atual.colaboracao.titular.autor, ...atual.retomada.map(r => r.executor)].map(quem));
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
-    .some(x => x !== pedido && autores.has(x.autor.toLowerCase()) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
+    .some(x => x !== pedido && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
   exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
   const at = new Date().toISOString();
-  const reprovada = acao => t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito === "reprovado");
+  const reprovada = acao => atual.colaboracao.pedidos.some(p => p.acao === acao && p.resposta?.veredito === "reprovado") ||
+    t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito === "reprovado");
   for (const [acao, de] of Object.entries(atual.titulares)) {
     const { etapa, executor } = t.eventos.find(x => x.tipo === "reserva" && x.acao === acao);
-    exigir(!reprovada(acao) || op.executor === undefined || executor.toLowerCase() !== op.executor.toLowerCase(),
+    exigir(!reprovada(acao) || op.executor === undefined || quem(executor) !== quem(op.executor),
       "Quem revisou não assume a execução antes do recibo da reprovação");
     const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
     t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },

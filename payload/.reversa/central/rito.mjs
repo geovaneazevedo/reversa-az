@@ -319,9 +319,8 @@ export function registrarPedido(t, fila, op) {
     if (op.evento === "abrir" && !comPedido(t) && titularLegada(t)?.autor === autor) return;
   }
   const novo = novoPedido(fila, op);
-  const mesmo = t.pedidos?.find(x => identidade(x.prova) === identidade(p.prova));
-  if (mesmo?.aviso) throw Error("Este pedido era de outro aviso. Registre um novo pedido do operador");
-  if (!mesmo) (t.pedidos ??= []).push(novo);
+  if (pedidoDeAviso(t, p.prova)) throw Error("Este pedido era de outro aviso. Registre um novo pedido do operador");
+  if (!t.pedidos?.some(x => identidade(x.prova) === identidade(p.prova))) (t.pedidos ??= []).push(novo);
 }
 
 // Quem não é titular interrompe a tarefa só com um pedido inédito do operador nesta conversa.
@@ -332,6 +331,8 @@ export function registrarAviso(t, atual, fila, op) {
   if (t.pedidos?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
   (t.pedidos ??= []).push({ ...novo, aviso: op.chave });
 }
+
+export const pedidoDeAviso = (t, prova) => Boolean(t.pedidos?.some(p => p.aviso && identidade(p.prova) === identidade(prova)));
 
 export function pedidoAlheio(fila, prova, conversa) {
   for (const { tarefa } of fila.itens.values())

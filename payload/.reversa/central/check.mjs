@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 export const versao = bytes => createHash("sha256").update(bytes).digest("hex");
-import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, comPedido, pedidoAlheio, pedidoValido, restricaoFila, temPedido, viaCLI, text, titularLegada } from "./rito.mjs";
+import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, comPedido, pedidoAlheio, pedidoDeAviso, pedidoValido, restricaoFila, temPedido, viaCLI, text, titularLegada } from "./rito.mjs";
 export { candidato, identidade, idPattern, text };
 
 export const impedimento = "Acesso da sessão pendente";
@@ -156,7 +156,7 @@ function semPedido(fila, t, sessao) {
   const eu = identidade(sessao.autor);
   if (comPedido(t) ? temPedido(t, eu) : titularLegada(t)?.autor === sessao.autor) return;
   const p = sessao.provas.get(t.id)?.pedido;
-  if (p?.origem !== "Operador" || !text(p.prova) || pedidoAlheio(fila, p.prova, sessao.autor))
+  if (p?.origem !== "Operador" || !text(p.prova) || pedidoAlheio(fila, p.prova, sessao.autor) || pedidoDeAviso(t, p.prova))
     return "Fora do pedido desta conversa";
 }
 

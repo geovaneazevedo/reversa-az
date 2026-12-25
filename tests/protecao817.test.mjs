@@ -218,10 +218,15 @@ test('8.17 trava sobrevive a mudança de relógio e cai com o relógio monotôni
   const trava=join(pasta,'x.lock'), {ocupar}=await import(url('trava.mjs'))
   const soltar=await ocupar([trava],100), dono=join(trava,readdirSync(trava)[0]), d=new Date('2020-01-01T00:00:00Z')
   utimesSync(dono,d,d); assert.equal(await ocupar([trava],300),undefined); soltar()
-  const morto=spawnSync(process.execPath,['-e','0']).pid; mkdirSync(trava); writeFileSync(join(trava,morto+'-abcdef12-3456'),'')
+  const morto=spawnSync(process.execPath,['-e','0']).pid; mkdirSync(trava); writeFileSync(join(trava,morto+'-'+crypto.randomUUID()),'')
   const velho=await ocupar([trava],500); assert.ok(velho); velho()
-  mkdirSync(trava); writeFileSync(join(trava,process.pid+'-'+(process.hrtime.bigint()*2n)+'-velho'),'')
+  mkdirSync(trava); writeFileSync(join(trava,process.pid+'-'+(process.hrtime.bigint()*2n)+'-'+crypto.randomUUID()),'')
   const outro=await ocupar([trava],500); assert.ok(outro); outro()
+  // O sistema pode dar a este processo o PID de um dono morto.
+  mkdirSync(trava); writeFileSync(join(trava,process.pid+'-1-'+crypto.randomUUID()),'')
+  const reuso=await ocupar([trava],500); assert.ok(reuso); reuso()
+  mkdirSync(trava); writeFileSync(join(trava,morto+'-anotacoes'),'')
+  assert.equal(await ocupar([trava],300),undefined); assert.deepEqual(readdirSync(trava),[morto+'-anotacoes'])
 })
 
 test('8.17 aviso recusado não prende a titular antiga nem troca o pedido mostrado',t=>{
@@ -240,7 +245,7 @@ test('8.17 titular comprovada segue mesmo sem estar nos pedidos, gravada por ver
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),pedidos:[p]})]); b.reservar('a')
 })
 
-test('8.17 retomar com revisão reprovada preserva a reprovação e a nova conversa registra o recibo',t=>{
+function emRevisao(t,relatado) {
   const at=haMin(40), sha='b'.repeat(40), etapas=['requirements','escopo','tdd','implementacao','candidato','testes','revisao']
   let base=null; const eventos=[]
   for(const etapa of etapas) {
@@ -250,14 +255,30 @@ test('8.17 retomar com revisão reprovada preserva a reprovação e a nova conve
     const skill=({requirements:'reversa-requirements',tdd:'reversa-tdd',implementacao:'reversa-coding'})[etapa]??'controle-'+etapa
     const q={...c,acao:etapa,skill}, executor=etapa==='revisao'?'revisor':exec('a'), prova=etapa==='tdd'?'vermelho: x':'p/'+etapa
     eventos.push({...q,tipo:'reserva',base,executor,plataforma:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',
-      acesso:{turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'ac/'+etapa}},
-      {...q,tipo:'relato',autor:executor,base,sha:base,situacao:'entrega',prova,...(etapa==='testes'&&{comando:'x',total:1}),...(etapa==='revisao'&&{veredito:'reprovado'})})
+      ...(etapa==='revisao'&&!relatado&&{pedido:'rev'}),acesso:{turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'ac/'+etapa}})
+    if(etapa!=='revisao'||relatado) eventos.push({...q,tipo:'relato',autor:executor,base,sha:base,situacao:'entrega',prova,...(etapa==='testes'&&{comando:'x',total:1}),...(etapa==='revisao'&&{veredito:'reprovado'})})
     if(etapa!=='revisao') eventos.push({...q,tipo:'recibo',sha:base,provaEntrega:prova,prova:'c/'+etapa})
   }
+  const n=eventos.length, tecnico=relatado?[]:[
+    {evento:'auditar',autor:'chat-1',plataforma:'claude',chave:'rev',tecnico:true,assunto:'Revisar',sha,destino:{autor:'revisor',plataforma:'claude'},prova:'rev/1',posicao:n-1,at},
+    {evento:'responder',autor:'revisor',plataforma:'claude',chave:'rev',assunto:'Corrigir',sha,veredito:'reprovado',prova:'p/revisao',posicao:n,at}]
   const b=bancada(t,[tarefa('a',{mudanca:'defeito',expresso:true,etapa:'revisao',refs:{branch:'ramo-a',worktree:'copia-a',sha},eventos,
-    colaboracao:aberta('a','chat-1').map(e=>({...e,at:haMin(50)}))})])
+    colaboracao:[...aberta('a','chat-1').map(e=>({...e,at:haMin(50)})),...tecnico]})])
   b.colaborar('a',{evento:'pedir',autor:nova,chave:'volta',destino:dest,motivo:'Fechada',origem:'Operador',prova:'pedir/1',pedido:pedido('chat-2/x')})
   const o=b.ler('a'); o.colaboracao.at(-1).at=haMin(3); b.salvar(o)
+  return {b,sha}
+}
+
+test('8.17 reprovação respondida e ainda não relatada também sobrevive à retomada',t=>{
+  const {b,sha}=emRevisao(t,false)
+  assert.match(retomar(b,{executor:'revisor'},1),/revis/i)
+  retomar(b); assert.equal(b.ler('a').eventos.at(-1).tipo,'transferencia')
+  b.mudar('a',{tipo:'relato',autor:'revisor',etapa:'revisao',acao:'revisao',base:sha,sha,situacao:'entrega',skill:'controle-revisao',prova:'p/revisao',veredito:'reprovado'},2)
+  b.mudar('a',{tipo:'retorno',autor:nova,executor:'revisor',acao:'revisao',etapa:'revisao',proxima:'Corrigir',sha,provaEntrega:'p/revisao',prova:'c/revisao'})
+})
+
+test('8.17 retomar com revisão reprovada preserva a reprovação e a nova conversa registra o recibo',t=>{
+  const {b,sha}=emRevisao(t,true)
   assert.match(retomar(b,{executor:'revisor'},1),/revis/i)
   retomar(b)
   assert.equal(b.ler('a').eventos.at(-1).tipo,'transferencia')
@@ -271,6 +292,9 @@ test('8.17 aviso recusado não autoriza outra sucessão',t=>{
   const b=recusado()
   b.colaborar('a',{evento:'sair',autor:'chat-1',chave:'saida',feito:'x',pendencias:'y',referencia:'z',proxima:'w',prova:'sair/1'})
   const op={evento:'assumir',autor:nova,chave:'saida',executor:exec('a'),autorizacao:'plano/a',prova:'assumir/1'}
+  const ciclo=(prova,rc)=>JSON.stringify(b.run(['check.mjs','--fila'],{plano:undefined,versao:undefined,planos:[plano],
+    sessao:{autor:nova,plataforma:'claude',intencao:'continuar',autorizadas:[{id:'a',...plano,prova:'plano/a',pedido:pedido(prova)}]}},rc))
+  assert.match(ciclo('chat-2/aviso',2),/Fora do pedido/); assert.doesNotMatch(ciclo('chat-2/agora',0),/Fora do pedido/)
   assert.match(b.colaborar('a',op,1),/pedido/i)
   b.colaborar('a',{...op,pedido:pedido('chat-2/agora')})
   const c=recusado()
@@ -298,4 +322,25 @@ test('8.17 veredito solto na implementação não impede encerrar a reserva na r
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); b.reservar('a')
   b.relatar('a',{veredito:'reprovado'}); pedir(b); recuar(b); retomar(b)
   assert.equal(b.ler('a').eventos.at(-1).tipo,'cancelamento')
+})
+
+test('8.17 oferta da própria titular segue por entrega e não serve para retomar',t=>{
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); b.reservar('a')
+  b.colaborar('a',{evento:'pedir',autor:'chat-1',chave:'volta',destino:dest,motivo:'Passar',origem:'Operador',prova:'pedir/of'}); recuar(b)
+  assert.match(retomar(b,{sinais:sinais({maquina:'outra',ultima:null,confirmacao:'chat-2/ok'})},1),/aviso/i)
+})
+
+test('8.17 atividade do executor conta mesmo com caixa e espaços diferentes no nome',t=>{
+  for(const autor of [' exec-a ','EXEC-A']) {
+    const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); b.reservar('a'); pedir(b); recuar(b)
+    b.relatar('a',{autor,situacao:'progresso',prova:'anda/1'})
+    assert.match(retomar(b,{},1),/atividade recente/i)
+  }
+})
+
+test('8.17 quem perde a vez em uma troca de aviso também é avisado',t=>{
+  const outro={chave:'volta-3',destino:{autor:'chat-3',plataforma:'claude'},prova:'pedir/3'}
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); pedir(b); recuar(b,20); pedir(b,'chat-3',outro)
+  const sessoes=b.run(['check.mjs','a'],{},2).colaboracao.avisos.filter(a=>a.autor==='chat-3').map(a=>a.sessao)
+  assert.deepEqual(sessoes.sort(),['chat-1','chat-2'])
 })

@@ -54,7 +54,7 @@ test('8.17 conversas simultâneas gravam em fila, sem perda nem trava esquecida'
 test('8.17 trava de processo encerrado não prende e histórico reescrito é recusado',async t=>{
   const {publicar}=await carregar(), r=remoto(t)
   const morto=spawnSync(process.execPath,['-e','0']).pid
-  mkdirSync(join(r.cwd,'.git/az-gravar.lock')); writeFileSync(join(r.cwd,'.git/az-gravar.lock',morto+'-1-x'),'')
+  mkdirSync(join(r.cwd,'.git/az-gravar.lock')); writeFileSync(join(r.cwd,'.git/az-gravar.lock',morto+'-1-'+crypto.randomUUID()),'')
   await publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum})
   const raiz=r.git('rev-list','--max-parents=0',r.ponta()).split('\n')[0]
   r.git('--git-dir='+r.bare,'update-ref',REF,raiz)

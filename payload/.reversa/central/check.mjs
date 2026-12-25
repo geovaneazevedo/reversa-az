@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 export const versao = bytes => createHash("sha256").update(bytes).digest("hex");
-import { conferirModo, plataformaValida, exigirV8, candidato, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, restricaoFila, viaCLI, text, titularLegada } from "./rito.mjs";
+import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, restricaoFila, viaCLI, text, titularLegada } from "./rito.mjs";
 export { candidato, identidade, idPattern, text };
 
 export const impedimento = "Acesso da sessão pendente";
@@ -185,7 +185,7 @@ export function impedimentoExecutor(fila, autor, executor) {
 }
 
 // Projeta ocupação sem criar agentes, atribuições ou uma segunda lista de conflitos.
-function planejar(fila, sessao, prontas, capacidade) {
+function planejar(fila, sessao, prontas, capacidade, vagasAutorizadas) {
   const vagas = { ...capacidade };
   const projecao = { ...fila, abertas: [...fila.abertas] };
   const despachos = [];
@@ -196,7 +196,8 @@ function planejar(fila, sessao, prontas, capacidade) {
     if (!vagas[grupo]) continue;
     const { tarefa } = fila.itens.get(id);
     const executor = troca?.executor ?? (identidade(tarefa.responsavel) === identidade(sessao.autor) ? undefined : tarefa.responsavel);
-    const reserva = { tipo: "reserva", etapa, autor: sessao.autor, executor, auditoriaProduto, refs: tarefa.refs };
+    const reserva = { tipo: "reserva", etapa, autor: sessao.autor, executor, auditoriaProduto, refs: tarefa.refs,
+      ...(!auditoriaProduto && { vagasAutorizadas }) };
     if (restricaoFila(projecao, tarefa, reserva)) continue;
     const simples = !tarefa.tela && !tarefa.ciclo && ["qualidade", "esclarecimentos", "acoes", "adendo"].includes(etapa);
     const modeloSugerido = sessao.plataforma === "claude"
@@ -270,6 +271,8 @@ function consultarFila(op, ciclo) {
   const { capacidade } = op;
   if (![capacidade?.desenvolvimento, capacidade?.auditoria].every(n => Number.isSafeInteger(n) && n >= 0))
     throw Error("Informe as vagas locais disponíveis");
+  const { vagasAutorizadas } = op;
+  limiteDesenvolvimento(vagasAutorizadas);
   const tarefas = [];
   for (const { tarefa: t, atual } of fila.itens.values()) {
     const c = atual.continuidade;
@@ -294,7 +297,7 @@ function consultarFila(op, ciclo) {
     else {
       const auditoriaProduto = c.auditoriaProduto;
       const executor = atual.troca?.executor ?? (etapa === "revisao" ? undefined : t.responsavel);
-      const reserva = { tipo: "reserva", etapa, executor, auditoriaProduto,
+      const reserva = { tipo: "reserva", etapa, executor, auditoriaProduto, ...(!auditoriaProduto && { vagasAutorizadas }),
         autor: assumir ? "" : sessao?.autor ?? op.autor ?? "", ...(assumir && { evento: "assumir" }) };
       const v = atual.colaboracao;
       const p = v?.pedidos.find(x => x.chave === v.pedidoTecnico);
@@ -320,7 +323,7 @@ function consultarFila(op, ciclo) {
   const prontas = tarefas.filter(t => !t.motivo);
   const elegiveis = prontas.map(t => t.id);
   const andamento = ciclo && orientar(fila, sessao, tarefas, elegiveis[0] ?? null, op.pausa);
-  if (ciclo && delega(sessao.plataforma)) andamento.despachos = planejar(fila, sessao, prontas, capacidade);
+  if (ciclo && delega(sessao.plataforma)) andamento.despachos = planejar(fila, sessao, prontas, capacidade, vagasAutorizadas);
   if (op.resumo === true && ciclo) {
     const resumir = ({ id, etapa, motivo, operacao }) => ({ id, etapa, motivo, operacao });
     return { recomendacao: prontas.length ? resumir(prontas[0]) : null, elegiveis,
@@ -431,6 +434,7 @@ export function check(task) {
       if (task.rito === 4 || dados.modo !== undefined) conferirModo(dados, e);
       if (dados.pedido !== undefined && (task.rito !== 4 || !task.colaboracao || e.etapa !== "revisao"))
         throw Error("Pedido exige reserva de revisão V4 com colaboração");
+      limiteDesenvolvimento(dados.vagasAutorizadas, dados.auditoriaProduto !== undefined);
       const completa = conferirSelecao(dados, e.etapa, task.politicaSelecao !== undefined);
       if (e.tipo === "reserva") execucoes.set(e.acao, iniciarExecucao(e, completa));
       const auditoriaProduto = dados.auditoriaProduto;

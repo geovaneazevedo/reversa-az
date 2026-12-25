@@ -42,7 +42,7 @@ Na distribuição verificada, substitua o caminho pela raiz Git real do projeto.
 node bin/diagnostico.mjs --target "../meu-projeto"
 ```
 
-O comando escreve um objeto JSON na saída padrão. Para importá-lo, salve somente o JSON como um arquivo novo `.json` em UTF-8 fora do projeto e da distribuição. Use **Importar relatório**. Não inclua a linha de comando, caminhos, nomes, URLs, logs, códigos ou credenciais. A página aceita até 4 KiB com `schema` igual a `reversa-az/1`, `versao` igual a `8.15.0` e os doze campos abaixo, sem extras ou duplicatas.
+O comando escreve um objeto JSON na saída padrão. Para importá-lo, salve somente o JSON como um arquivo novo `.json` em UTF-8 fora do projeto e da distribuição. Use **Importar relatório**. Não inclua a linha de comando, caminhos, nomes, URLs, logs, códigos ou credenciais. A página aceita até 4 KiB com `schema` igual a `reversa-az/1`, `versao` igual a `8.16.0` e os doze campos abaixo, sem extras ou duplicatas.
 
 | Campos | O que conferir |
 |---|---|
@@ -82,7 +82,7 @@ O instalador não altera essa configuração nem transfere estado, fila, credenc
 
 ## Atualização e conflitos
 
-Substitua a 8.14.0 pela 8.15.0. Atualize os guias e scripts da Central juntos, inclusive o monitor externo de cada máquina. Se uma entrega ficou sem confirmação, confira o registro remoto e preserve qualquer retorno local. A atualização não autoriza reenviar o pedido. As adesões conservam o limite numérico. Use o monitor atualizado para novas revisões e para escolher o [paralelismo sem teto](../payload/.reversa/central/README.md#revisões-técnicas-em-paralelo-811). Na próxima transição segura de cada sessão aberta, releia as instruções instaladas e confira a [coordenação](../payload/.reversa/central/README.md#coordenação-813). Preserve reservas em andamento. No Codex e no Claude Code, delegue as novas etapas a subagentes reais. Se a ferramenta não puder delegar, informe o impedimento. Não assuma a tarefa de outro executor.
+Substitua a 8.14.0 pela 8.16.0. Atualize os guias e scripts da Central juntos, inclusive o monitor externo de cada máquina. Se uma entrega ficou sem confirmação, confira o registro remoto e preserve qualquer retorno local. A atualização não autoriza reenviar o pedido. As adesões conservam o limite numérico. Use o monitor atualizado para novas revisões e para escolher o [paralelismo sem teto](../payload/.reversa/central/README.md#revisões-técnicas-em-paralelo-811). Na próxima transição segura de cada sessão aberta, releia as instruções instaladas e confira a [coordenação](../payload/.reversa/central/README.md#coordenação-813). Preserve reservas em andamento. No Codex e no Claude Code, delegue as novas etapas a subagentes reais. Se a ferramenta não puder delegar, informe o impedimento. Não assuma a tarefa de outro executor.
 
 A partir da nova distribuição, simule e revise antes de aplicar.
 

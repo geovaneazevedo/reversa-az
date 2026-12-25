@@ -2,6 +2,10 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.16.0
+
+O operador pode [autorizar na conversa](payload/.reversa/central/README.md#vagas-autorizadas-na-conversa-816) até 15 subagentes de desenvolvimento. O padrão continua em quatro. O pedido fica registrado na reserva e vale só para aquela conversa. Auditores, revisões pela CLI e conflitos não mudam. Sem migração da fila. Clientes anteriores leem as novas reservas e mantêm o limite de quatro nas suas.
+
 ## v8.15.0
 
 Um parecer técnico inconclusivo agora informa o [motivo](payload/.reversa/central/README.md#motivo-de-uma-inconclusão) por um código de uma lista fechada: `contexto`, `escopo`, `requisito`, `duvida`, `injecao` ou `erro`. O código vem na mesma resposta da CLI, sem outra chamada. Nenhum texto recebido é gravado ou exibido. A resposta antiga continua aceita. Orçamento, vagas, alternativa e conciliação não mudam. Sem migração da fila. Atualize também as cópias externas do monitor e do adaptador, juntas. Tentativas anteriores não recebem motivo.

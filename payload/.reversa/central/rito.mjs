@@ -292,6 +292,15 @@ export function viaCLI(v, refs, op) {
     p.autor === op.autor && p.destino?.autor === op.executor && p.destino.plataforma === op.plataforma;
 }
 
+// Quatro é o padrão. Só o pedido registrado do operador amplia o limite da própria conversa.
+export function limiteDesenvolvimento(v, auditoria = false) {
+  if (v === undefined) return 4;
+  if (auditoria || !v || Object.keys(v).sort().join() !== "desenvolvimento,origem,prova" || v.origem !== "Operador" ||
+      !Number.isSafeInteger(v.desenvolvimento) || v.desenvolvimento < 5 || v.desenvolvimento > 15 || !text(v.prova))
+    throw Error("Confira o pedido de vagas do operador, de 5 a 15 para desenvolvimento, com prova");
+  return v.desenvolvimento;
+}
+
 // A consulta e a reserva aplicam os mesmos limites e conflitos.
 export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   const { abertas, exclusiva } = fila;
@@ -307,6 +316,15 @@ export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   if (exclusiva && (exclusiva !== alvo.id || op.tipo !== "reserva")) return "Extração em curso";
   if (op.tipo !== "reserva") return;
   const auditoria = conferirAuditoria(alvo, op);
+  const pedido = op.vagasAutorizadas;
+  const limite = limiteDesenvolvimento(pedido, auditoria);
+  if (pedido) {
+    if (!text(conversa)) throw Error("Informe a conversa que recebeu o pedido de vagas");
+    for (const { tarefa } of fila.itens?.values() ?? []) for (const { tipo, autor, vagasAutorizadas: v } of tarefa.eventos)
+      if (tipo === "reserva" && v && identidade(v.prova) === identidade(pedido.prova) &&
+          (v.desenvolvimento !== limite || identidade(autor) !== identidade(conversa)))
+        throw Error("Use um pedido de vagas próprio desta conversa e quantidade");
+  }
   // A titular reserva para vários executores. Sem identidade, preserve a contagem conservadora.
   const cli = viaCLI(colaboracao, alvo.refs, op);
   const tecnicas = new Set(abertas.filter(r => {
@@ -315,7 +333,7 @@ export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   }));
   const ocupadas = abertas.filter(r => !tecnicas.has(r) && (r.auditoriaProduto !== undefined) === auditoria &&
     (!text(conversa) || !text(r.autor) || identidade(r.autor) === identidade(conversa))).length;
-  if ((exclusiva && abertas.length) || (!cli && ocupadas >= (auditoria ? 3 : 4))) return "Aguarde os executores ativos";
+  if ((exclusiva && abertas.length) || (!cli && ocupadas >= (auditoria ? 3 : limite))) return "Aguarde os executores ativos";
   for (const r of abertas) {
     if (cli && r.etapa === "revisao" && r.refs.sha === alvo.refs.sha) return "Candidato já em revisão";
     if (!(cli && tecnicas.has(r)) && text(r.executor) && text(op.executor) && identidade(r.executor) === identidade(op.executor))

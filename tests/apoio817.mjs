@@ -21,7 +21,7 @@ export const aberta=(id,autor,at='2026-01-01T00:00:00.000Z')=>[{evento:'abrir',a
   arquivos:['docs/'+id],modulos:[id],prova:'demo/'+id}]
 
 export function bancada(t,tarefas) {
-  const cwd=mkdtempSync(join(tmpdir(),'az817-'))
+  const banca={}, cwd=mkdtempSync(join(tmpdir(),'az817-'))
   t.after(()=>rmSync(cwd,{recursive:true,force:true}))
   for(const m of ['check','transition','rito','colaboracao','escopo'])
     if(existsSync(new URL(m+'.mjs',central))) copyFileSync(new URL(m+'.mjs',central),join(cwd,m+'.mjs'))
@@ -31,7 +31,7 @@ export function bancada(t,tarefas) {
   function run(args,op,rc=0) {
     const arquivos=Object.fromEntries(readdirSync(cwd).filter(n=>n.endsWith('.json')).map(n=>[n.slice(0,-5),blob(readFileSync(join(cwd,n)))]))
     const r=spawnSync(process.execPath,args,{cwd,encoding:'utf8',windowsHide:true,
-      input:JSON.stringify({...plano,pausa:false,capacidade:{desenvolvimento:4,auditoria:3},fila:{pai:'a'.repeat(40),arquivos},...op})})
+      input:JSON.stringify({...plano,pausa:false,capacidade:{desenvolvimento:4,auditoria:3},fila:{pai:'a'.repeat(40),arquivos,revisoes:{},...banca.monitor},...op})})
     assert.equal(r.status,rc,r.stderr||r.stdout)
     return rc===1?r.stderr:r.stdout?JSON.parse(r.stdout):undefined
   }
@@ -43,7 +43,7 @@ export function bancada(t,tarefas) {
     situacao:'entrega',skill:'reversa-requirements',prova:'entrega/'+id,...extra},rc)
   const colaborar=(id,op,rc=0)=>mudar(id,{tipo:'colaboracao',plataforma:'claude',...op},rc)
   const abrir=(id,autor,extra={},rc=0)=>colaborar(id,{evento:'abrir',autor,arquivos:['docs/'+id],modulos:[id],prova:'abrir/'+id+autor,...extra},rc)
-  return {cwd,path,ler,salvar,run,mudar,reservar,relatar,colaborar,abrir}
+  return Object.assign(banca,{cwd,path,ler,salvar,run,mudar,reservar,relatar,colaborar,abrir})
 }
 
 // Tarefa parada na revisão: já relatada, ou só respondida pelo revisor.

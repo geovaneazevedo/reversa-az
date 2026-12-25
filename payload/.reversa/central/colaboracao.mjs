@@ -397,12 +397,12 @@ export const alternativa = codigo => sha256("az89/" + codigo);
 // A rota da revisão pela CLI e o código da tentativa. O monitor e a retomada precisam reconhecer a mesma.
 export function rotaTecnica(id, v, p) {
   const cli = p.destino?.plataforma, executor = p.destino?.autor;
-  if (!p.tecnico || !["claude", "codex"].includes(cli)) return;
-  const principal = q => q.plataforma !== q.destino?.plataforma && q.destino?.autor === "az89-" + q.destino?.plataforma;
+  if (!p.tecnico) return;
+  const principal = q => ["claude", "codex"].includes(q.destino?.plataforma) && q.plataforma !== q.destino?.plataforma && q.destino?.autor === "az89-" + q.destino?.plataforma;
   if (!executor?.startsWith("az89-interno-")) return principal(p) ? { origem: p, interna: false, codigo: codigoTentativa(id, p.chave) } : undefined;
   const origem = v.pedidos.find(q => q.tecnico && principal(q) && q.sha === p.sha && q.autor === p.autor && q.assunto === p.assunto &&
     p.chave === "alternativa-" + alternativa(codigoTentativa(id, q.chave)));
-  if (!origem || cli === origem.destino.plataforma || executor !== "az89-interno-" + p.chave.slice(12, 36)) return;
+  if (!origem || !["claude", "codex"].includes(cli) || cli === origem.destino.plataforma || executor !== "az89-interno-" + p.chave.slice(12, 36)) return;
   return { origem, interna: true, codigo: p.chave.slice(12) };
 }
 
@@ -411,10 +411,10 @@ function encerrarReservas(t, op, atual) {
   const pedido = atual.colaboracao?.transferencia;
   exigir(pedido && atual.colaboracao.integracao?.evento !== "integrar", "Avise a titular e concilie a integração antes de retomar");
   const autores = new Set([atual.colaboracao.titular.autor, ...atual.retomada.map(r => r.executor)].map(quem));
-  // O parecer que o monitor devolveu para a revisão reservada não é atividade da conversa.
+  // O parecer que o monitor devolveu para a revisão reservada não é atividade da conversa. Só o registro de entrega dele comprova a origem.
   const rota = p => rotaTecnica(t.id, atual.colaboracao, p)?.codigo;
   const parecer = x => (x.evento === "responder" || (x.tipo === "relato" && x.situacao === "entrega")) &&
-    atual.colaboracao.pedidos.some(p => rota(p) && x.prova === "monitor/" + rota(p) && p.executor === x.autor && p.resposta?.prova === x.prova &&
+    atual.colaboracao.pedidos.some(p => op.fila?.entregues?.includes(rota(p)) && x.prova === "monitor/" + rota(p) && p.executor === x.autor && p.resposta?.prova === x.prova &&
       p.sha === x.sha && (x.chave === p.chave || x.acao === p.acao));
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
     .some(x => x !== pedido && !parecer(x) && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
@@ -422,16 +422,18 @@ function encerrarReservas(t, op, atual) {
   // A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
   for (const p of atual.colaboracao.pedidos) {
     const codigo = rota(p);
-    if (!codigo || !p.acao || p.resposta || !Object.hasOwn(atual.titulares, p.acao)) continue;
+    if (!codigo || !p.acao || !Object.hasOwn(atual.titulares, p.acao)) continue;
     exigir(op.fila?.revisoes, "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI");
     if (!Object.hasOwn(op.fila.revisoes, codigo)) continue;
     exigir(Date.now() - op.fila.revisoes[codigo] >= 900000 && op.sinais.revisao !== undefined,
       "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador");
   }
   const at = new Date().toISOString();
-  // Um parecer já dado segue para o recibo da nova titular. Uma aprovação contestada por pendência não tem mais entrega a confirmar.
-  const contestada = acao => atual.retomada.some(r => r.acao === acao && r.situacao === "pendencia") &&
-    !atual.colaboracao.pedidos.some(p => p.acao === acao && p.resposta?.veredito === "reprovado");
+  // Um parecer já dado segue para o recibo da nova titular. A pendência posterior à última entrega a invalida, mesmo com relatos depois.
+  const contestada = acao => {
+    const entrega = t.eventos.findLastIndex(x => x.tipo === "relato" && x.acao === acao && x.situacao === "entrega");
+    return entrega >= 0 && t.eventos.slice(entrega).some(x => x.tipo === "pendencia" && x.acao === acao);
+  };
   const avaliada = acao => !contestada(acao) && (atual.colaboracao.pedidos.some(p => p.tecnico && p.acao === acao && p.resposta) ||
     t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito));
   for (const [acao, de] of Object.entries(atual.titulares)) {

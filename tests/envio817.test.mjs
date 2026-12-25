@@ -90,4 +90,12 @@ test('8.17 retomada espera a tentativa de revisão que o monitor ainda não conc
   const livre=montar(undefined,undefined,'c'.repeat(64)); livre.gravar('c'.repeat(64),{codigo:'c'.repeat(64),nonce,estado:'iniciada',inicio:Date.now(),pedido:'p',plataforma:'codex'},'100644','.reversa/monitor/')
   assert.equal((await tentar(livre)).vigente,true)
   assert.equal((await tentar(montar())).vigente,true)
+  // O parecer entregue durante o aviso só é do monitor com o registro de entrega dele.
+  const codigo=hash(JSON.stringify(['a','rev'])), prova='monitor/'+codigo, veredito='aprovado', sha=o.refs.sha, at=haMin(1)
+  o.eventos.push({at,autor:'az89-codex',etapa:'revisao',proxima:'x',acao:'revisao',skill:'controle-revisao',tipo:'relato',base:sha,sha,situacao:'entrega',prova,veredito})
+  o.colaboracao.push({evento:'responder',autor:'az89-codex',plataforma:'codex',chave:'rev',assunto:'Aprovar',sha,veredito,prova,posicao:o.eventos.length-1,at})
+  await assert.rejects(tentar(montar()),/atividade recente/i)
+  await assert.rejects(tentar(montar(4)),/atividade recente/i)
+  const entregue=montar(4,{estado:'entregue',categoria:undefined}); assert.equal((await tentar(entregue)).vigente,true)
+  assert.equal(entregue.ler('a').eventos.at(-1).tipo,'transferencia')
 })

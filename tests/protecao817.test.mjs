@@ -389,8 +389,15 @@ test('8.17 quem registrou saída deixa de responder pela tarefa',t=>{
 test('8.17 parecer da CLI entregue durante o aviso não conta como atividade da titular',t=>{
   const {tarefa:o}=tarefaEmRevisao(false,'az89-codex','codex'), resposta=o.colaboracao.pop(), b=bancada(t,[o])
   pedir(b); recuar(b); const x=b.ler('a'); x.colaboracao.push({...resposta,prova:'monitor/'+hash(JSON.stringify(['a','rev'])),at:haMin(1)}); b.salvar(x)
-  // Prova com o formato certo e o código de outra tentativa é atividade comum.
-  const falso=bancada(t,[JSON.parse(JSON.stringify(x).replaceAll(hash(JSON.stringify(['a','rev'])),'a'.repeat(64)))]); assert.match(retomar(falso,{},1),/atividade recente/i)
+  const codigo=hash(JSON.stringify(['a','rev']))
+  // Sem o registro de entrega do monitor, a mesma prova é atividade comum. Com a tentativa aberta, também.
+  assert.match(retomar(b,{},1),/atividade recente/i)
+  b.monitor={revisoes:{[codigo]:Date.now()-180000}}; assert.match(retomar(b,{},1),/atividade recente/i)
+  const velha=JSON.parse(JSON.stringify(x)); velha.colaboracao.push(velha.colaboracao.splice(-2,1)[0]); velha.colaboracao.at(-2).at=haMin(25)
+  const aberta1=bancada(t,[velha]); aberta1.monitor=b.monitor; assert.match(retomar(aberta1,{},1),/ainda não terminou/i)
+  b.monitor={entregues:[codigo]}
+  // O código de outra tentativa não serve.
+  const falso=bancada(t,[JSON.parse(JSON.stringify(x).replaceAll(hash(JSON.stringify(['a','rev'])),'a'.repeat(64)))]); falso.monitor=b.monitor; assert.match(retomar(falso,{},1),/atividade recente/i)
   retomar(b); assert.equal(b.ler('a').colaboracao.at(-1).evento,'retomar')
 })
 
@@ -439,8 +446,10 @@ test('8.17 aprovação contestada por pendência não prende a tarefa na retomad
   assert.match(b.mudar('a',pend,1),/registre o retorno/i)
   // Registro deixado por versão anterior.
   const manual=JSON.parse(JSON.stringify(tarefaEmRevisao(true).tarefa).replaceAll('reprovado','aprovado'))
-  for(const antiga of [o,manual]) {
-    const x=JSON.parse(JSON.stringify(antiga)); x.eventos.push({...pend,at:x.eventos.at(-1).at}); x.estado='aguardando'
+  // Um relato posterior de progresso ou impedimento não desfaz a contestação.
+  for(const antiga of [o,manual]) for(const situacao of [undefined,'progresso','impedimento']) {
+    const x=JSON.parse(JSON.stringify(antiga)), {veredito,...entrega}=x.eventos.at(-1); x.eventos.push({...pend,at:entrega.at}); x.estado='aguardando'
+    if(situacao) x.eventos.push({...entrega,situacao,prova:'p/depois'})
     const c=bancada(t,[x]); pedir(c,nova,{},2); recuar(c); retomar(c)
     assert.equal(c.ler('a').eventos.at(-1).tipo,'cancelamento')
     c.colaborar('a',{evento:'recursos',autor:nova,arquivos:['docs/a'],modulos:['a'],prova:'rec/1'})
@@ -450,6 +459,15 @@ test('8.17 aprovação contestada por pendência não prende a tarefa na retomad
       modelo:'demo',natureza:'rotina',esforco:'medio',proxima:'x',acesso:{turno:'t2',area:'copia-a',leitura:true,escrita:false,git:'dispensado',testes:'dispensado',prova:'ac/2'}})
     assert.equal(c.ler('a').eventos.at(-1).acao,'rev-2')
   }
+})
+
+test('8.17 aprovação dada depois da pendência passa para a nova titular',t=>{
+  const {sha,tarefa:o0}=tarefaEmRevisao(false), o=JSON.parse(JSON.stringify(o0).replaceAll('reprovado','aprovado')), at=o.eventos.at(-1).at
+  o.eventos.push({tipo:'pendencia',autor:'chat-1',acao:'revisao',etapa:'revisao',proxima:'Rever',prova:'pend/1',at}); o.colaboracao.at(-1).posicao++; o.estado='aguardando'
+  const b=bancada(t,[o]); pedir(b,nova,{},2); recuar(b); retomar(b)
+  assert.equal(b.ler('a').eventos.at(-1).tipo,'transferencia')
+  b.mudar('a',{tipo:'relato',autor:'revisor',etapa:'revisao',acao:'revisao',base:sha,sha,situacao:'entrega',skill:'controle-revisao',prova:'p/revisao',veredito:'aprovado'},2)
+  b.mudar('a',{tipo:'retorno',autor:nova,executor:'revisor',acao:'revisao',etapa:'revisao',proxima:'CI',sha,provaEntrega:'p/revisao',prova:'c/revisao'})
 })
 
 test('8.17 parecer transferido não ocupa a CLI de outra tarefa',t=>{
@@ -470,4 +488,6 @@ test('8.17 monitor e retomada reconhecem a mesma rota técnica',async()=>{
   assert.equal(rotaTecnica('a',v,p).codigo,key); assert.equal(rotaTecnica('a',v,q).codigo,rota); assert.equal(rotaTecnica('a',v,q).origem,p)
   for(const x of [{...q,destino:{...q.destino,autor:'az89-interno-outro'}},{...q,chave:'alternativa-'+'a'.repeat(64)},{...p,destino:{autor:'az89-pessoa',plataforma:'codex'}},{...p,plataforma:'codex'}])
     assert.equal(rotaTecnica('a',v,x),undefined)
+  const g={...p,destino:{autor:'az89-gemini',plataforma:'gemini'}}
+  assert.equal(rotaTecnica('a',{pedidos:[g,q]},q),undefined)
 })

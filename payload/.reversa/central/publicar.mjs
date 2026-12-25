@@ -82,15 +82,16 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
         return [nome, bytes];
       });
     }
-    // Tentativas da CLI de revisão ainda sem desfecho, com o horário de início.
-    async function revisoesAbertas(pai) {
+    // Tentativas da CLI de revisão: as ainda sem desfecho, com o horário de início, e as que o monitor entregou.
+    async function revisoesDaCLI(pai) {
       const linhas = (await git(["ls-tree", "-r", "-z", "--full-tree", pai, MONITOR])).toString().split("\0").filter(Boolean).map(linha => {
         const [, sha, nome] = /^100644 blob ([0-9a-f]{40})\t\.reversa\/monitor\/(.+)$/s.exec(linha) ?? [];
         if (!sha) throw Error("Registro de tentativa irregular no monitor. Concilie antes de prosseguir");
         return [sha, nome];
       });
       const { reservas, finais } = conferirTentativas((await lerBlobs(linhas)).map(([nome, bytes]) => [nome, lerJson(bytes)]));
-      return Object.fromEntries([...reservas].filter(([codigo]) => !finais.has(codigo)).map(([codigo, r]) => [codigo, r.inicio]));
+      return { revisoes: Object.fromEntries([...reservas].filter(([codigo]) => !finais.has(codigo)).map(([codigo, r]) => [codigo, r.inicio])),
+        entregues: [...finais.values()].filter(r => r.estado === "entregue").map(r => r.codigo) };
     }
     const caminho = BASE + id + ".json";
     let original;
@@ -110,7 +111,7 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
           linhas.push([sha, nome]);
         }
         if (!linhas.length) await conferirInicio(pai);
-        const revisoes = ops.some(o => o.evento === "retomar") ? await revisoesAbertas(pai) : undefined;
+        const daCLI = ops.some(o => o.evento === "retomar") ? await revisoesDaCLI(pai) : {};
         const arquivos = Object.fromEntries(linhas.map(([sha, nome]) => [nome.slice(0, -5), sha]));
         for (const [nome, bytes] of await lerBlobs(linhas)) writeFileSync(join(pasta, nome), bytes);
         if (!arquivos[id] && vistos.has(id.toLowerCase() + ".json")) throw Error("Identificador irregular: difere de outro só por maiúsculas");
@@ -124,7 +125,7 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
           const esperado = atual();
           try {
             const r = await executar(process.execPath, [join(pasta, "transition.mjs"), id, esperado],
-              { cwd: pasta, input: JSON.stringify({ ...op, ...comum, fila: { pai, arquivos, revisoes, conferir: op === ops[0] } }) });
+              { cwd: pasta, input: JSON.stringify({ ...op, ...comum, fila: { pai, arquivos, ...daCLI, conferir: op === ops[0] } }) });
             estado = JSON.parse(r.saida);
           } catch (erro) {
             if (erro.code !== 2) throw Error("Operação " + (op.evento ?? op.tipo) + " recusada: " + String(erro.erros ?? "").trim());

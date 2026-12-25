@@ -1,13 +1,13 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ocupar } from "./trava.mjs";
 
 const REF = "refs/heads/codex/reversa-central", BASE = ".reversa/central/";
-const LOCAL = "refs/reversa-az/central", MAIN = "refs/reversa-az/main";
+const LOCAL = "refs/reversa-az/central", MODULOS = fileURLToPath(new URL(".", import.meta.url));
 const blob = b => createHash("sha1").update("blob " + b.length + "\0").update(b).digest("hex");
 const versao = b => createHash("sha256").update(b).digest("hex");
 
@@ -36,63 +36,61 @@ function conferirLote(id, ops, comum) {
   }
 }
 
-export async function publicar({ cwd = process.cwd(), id, ops, comum, principal = "main", esperaMs = 180000, antesDeEnviar, depoisDeEnviar }) {
+export async function publicar({ cwd = process.cwd(), id, ops, comum, esperaMs = 180000, antesDeEnviar, depoisDeEnviar }) {
   conferirLote(id, ops, comum);
-  if (!/^[\w./-]+$/.test(principal) || principal.startsWith("-") || principal.includes("..") ||
-      ("refs/heads/" + principal).toLowerCase() === REF) throw Error("Confira o ramo principal");
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_REPLACE_OBJECTS: "1", LC_ALL: "C" };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[k];
   const git = async (args, o = {}) => (await executar("git", ["-c", "core.hooksPath=" + (process.platform === "win32" ? "NUL" : "/dev/null"), ...args],
     { cwd, ...o, env: { ...env, ...o.env } })).saida;
   const str = async (args, o) => (await git(args, o)).toString().trim();
   const comumGit = await str(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  if (await str(["remote", "get-url", "--all", "origin"]) !== await str(["remote", "get-url", "--push", "--all", "origin"]))
-    throw Error("Leitura e envio do origin precisam do mesmo endereço");
+  const url = await str(["remote", "get-url", "--all", "origin"]);
+  if (!url || url.includes("\n") || url !== await str(["remote", "get-url", "--push", "--all", "origin"]))
+    throw Error("Leitura e envio do origin precisam do mesmo endereço, sem repetições");
   const trava = join(comumGit, "az-gravar.lock");
   const liberar = await ocupar([trava], esperaMs);
   if (!liberar) throw Error("Outra gravação ocupa este repositório. Nada foi enviado. Confira " + trava);
   try {
-    // Uma conexão traz a main e a Central. O Git baixa só os objetos novos.
+    // O Git baixa só os objetos novos.
     async function buscar() {
       const anterior = await str(["for-each-ref", "--format=%(objectname)", LOCAL]);
-      await git(["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "origin",
-        "+refs/heads/" + principal + ":" + MAIN, "+" + REF + ":" + LOCAL]);
-      const [pai, main] = (await str(["rev-parse", LOCAL, MAIN])).split(/\s+/);
+      await git(["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "origin", "+" + REF + ":" + LOCAL]);
+      const pai = await str(["rev-parse", LOCAL]);
       if (anterior && anterior !== pai) {
         try { await git(["merge-base", "--is-ancestor", anterior, pai]); } catch {
           await git(["update-ref", LOCAL, anterior]);
           throw Error("O histórico da Central foi reescrito. Concilie antes de gravar");
         }
       }
-      return { pai, main };
+      return pai;
     }
     const caminho = BASE + id + ".json";
     let original;
     for (let tentativas = 1; tentativas <= 8; tentativas++) {
-      const { pai, main } = await buscar();
+      const pai = await buscar();
       const pasta = mkdtempSync(join(tmpdir(), "az-publicar-"));
       try {
         const linhas = [], vistos = new Set();
-        // Código só da main já integrada. Da fila, apenas registros JSON regulares.
-        for (const [origem, extensao] of [[main, ".mjs"], [pai, ".json"]])
-          for (const linha of (await git(["ls-tree", "-z", origem, BASE])).toString().split("\0")) {
-            const [, tipo, sha, nome] = linha.match(/^(\d+ \w+) ([0-9a-f]{40})\t\.reversa\/central\/(.+)$/s) ?? [];
-            if (extensao === ".json" && /\.(json|tmp|lock)$/i.test(nome ?? "")) {
-              if (tipo !== "100644 blob" || !/^[\w-]+\.json$/.test(nome) || vistos.has(nome.toLowerCase()))
-                throw Error("Registro irregular na Central. Concilie antes de gravar");
-              vistos.add(nome.toLowerCase());
-            }
-            if (tipo === "100644 blob" && nome.endsWith(extensao) && /^[\w-]+\.\w+$/.test(nome)) linhas.push([sha, nome]);
-          }
+        // Código só da distribuição instalada. Da fila, apenas registros JSON regulares.
+        for (const nome of readdirSync(MODULOS)) if (/^[\w-]+\.mjs$/.test(nome)) copyFileSync(join(MODULOS, nome), join(pasta, nome));
+        for (const linha of (await git(["ls-tree", "-z", pai, BASE])).toString().split("\0")) {
+          const [, tipo, sha, nome] = linha.match(/^(\d+ \w+) ([0-9a-f]{40})\t\.reversa\/central\/(.+)$/s) ?? [];
+          if (!/\.(json|tmp|lock)$/i.test(nome ?? "")) continue;
+          if (tipo !== "100644 blob" || !/^[\w-]+\.json$/.test(nome) || vistos.has(nome.toLowerCase()))
+            throw Error("Registro irregular na Central. Concilie antes de gravar");
+          vistos.add(nome.toLowerCase());
+          linhas.push([sha, nome]);
+        }
         const dados = await git(["cat-file", "--batch"], { input: linhas.map(l => l[0] + "\n").join("") });
         const arquivos = {};
         let i = 0;
         for (const [sha, nome] of linhas) {
           const fim = dados.indexOf(10, i), n = Number(dados.toString("ascii", i, fim).split(" ")[2]);
           writeFileSync(join(pasta, nome), dados.subarray(fim + 1, fim + 1 + n));
-          if (nome.endsWith(".json")) arquivos[nome.slice(0, -5)] = sha;
+          arquivos[nome.slice(0, -5)] = sha;
           i = fim + 2 + n;
         }
+        if (!arquivos[id] && vistos.has(id.toLowerCase() + ".json")) throw Error("Identificador irregular: difere de outro só por maiúsculas");
         if (tentativas === 1) original = arquivos[id];
         else if (arquivos[id] !== original) throw Error("A própria tarefa mudou. Releia e confira antes de gravar");
         const registro = join(pasta, id + ".json");
@@ -124,7 +122,7 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, principal 
         } catch (erro) { recusa = String(erro.saida ?? "") + String(erro.erros ?? ""); }
         await depoisDeEnviar?.();
         // A releitura decide, inclusive quando a conexão cai depois do envio.
-        const { pai: ponta } = await buscar();
+        const ponta = await buscar();
         const entrou = await git(["merge-base", "--is-ancestor", filho, ponta]).then(() => true, () => false);
         if (entrou) return { sha: filho, tentativas,
           vigente: await str(["rev-parse", ponta + ":" + caminho]) === novo, versao: versao(readFileSync(registro)), estado: JSON.parse(estado) };
@@ -139,8 +137,8 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, principal 
 if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {
   try {
     if (process.argv.length !== 3) throw Error("Uso: node publicar.mjs ID, com ops e comum em JSON na entrada");
-    const { ops, comum, principal } = JSON.parse(readFileSync(0, "utf8"));
-    const { estado, ...r } = await publicar({ id: process.argv[2], ops, comum, principal });
+    const { ops, comum } = JSON.parse(readFileSync(0, "utf8"));
+    const { estado, ...r } = await publicar({ id: process.argv[2], ops, comum });
     console.log(JSON.stringify({ ...r, seguinte: estado?.seguinte, pendentes: estado?.pendentes, cartao: estado?.cartao }, null, 2));
     if (!r.vigente) {
       console.error("Gravado, mas a tarefa já mudou depois. Releia antes de agir e não repita o envio.");

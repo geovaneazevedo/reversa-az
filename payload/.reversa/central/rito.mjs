@@ -288,30 +288,43 @@ export function conferirTitularLegada(t, op) {
 }
 
 // O pedido prende a tarefa à conversa que o recebeu. Clientes antigos ignoram o campo.
-export function registrarPedido(t, fila, op) {
-  const { pedido: p, autor, plataforma } = op;
-  // Entrada, abertura e assunção pela mesma conversa usam um só registro.
-  if (p === undefined && temPedido(t, autor)) return;
-  // A titular de uma tarefa anterior à 8.17 segue sem novo pedido.
-  if (p === undefined && op.evento === "abrir" && !t.pedidos && text(autor) && titularLegada(t)?.autor === autor) return;
-  if (!plataformaValida(plataforma) || !text(autor) || !p || Object.keys(p).sort().join() !== "origem,prova,resumo" || p.origem !== "Operador" ||
-      !exigirV8().seguro(p.resumo) || !exigirV8().seguro(p.prova))
+// O pedido de um aviso só vale para a tarefa quando a sucessão se completa.
+const chaves = o => Object.keys(o).sort().join();
+const doOperador = p => p?.origem === "Operador" && exigirV8().seguro(p.resumo) && exigirV8().seguro(p.prova);
+export const pedidoValido = p => doOperador(p) && text(p.conversa) && plataformaValida(p.plataforma) &&
+  Number.isFinite(Date.parse(p.at)) && (p.aviso === undefined || p.aviso === true);
+export const comPedido = t => Boolean(t.pedidos?.some(p => !p.aviso));
+export const temPedido = (t, autor) => text(autor) && Boolean(t.pedidos?.some(p => !p.aviso && identidade(p.conversa) === identidade(autor)));
+
+function novoPedido(fila, { pedido: p, autor, plataforma }) {
+  if (!plataformaValida(plataforma) || !text(autor) || !p || chaves(p) !== "origem,prova,resumo" || !doOperador(p))
     throw Error("Registre o pedido do operador feito nesta conversa, com resumo sem dados sensíveis e prova");
   if (pedidoAlheio(fila, p.prova, autor)) throw Error("Este pedido pertence a outra conversa");
-  if (t.pedidos?.some(x => identidade(x.prova) === identidade(p.prova))) return;
-  (t.pedidos ??= []).push({ ...p, conversa: autor, plataforma, at: new Date().toISOString() });
+  return { ...p, conversa: autor, plataforma, at: new Date().toISOString() };
 }
 
-export const temPedido = (t, autor) => text(autor) && Boolean(t.pedidos?.some(p => identidade(p.conversa) === identidade(autor)));
+export function registrarPedido(t, fila, op) {
+  const { pedido: p, autor } = op;
+  if (p === undefined && text(autor)) {
+    // Entrada, abertura e assunção pela mesma conversa usam um só registro.
+    if (temPedido(t, autor)) return;
+    // A titular de uma tarefa anterior à 8.17 segue sem novo pedido.
+    if (op.evento === "abrir" && !comPedido(t) && titularLegada(t)?.autor === autor) return;
+  }
+  const aviso = t.pedidos?.findLast(x => x.aviso && identidade(x.conversa) === identidade(autor ?? "") &&
+    (p === undefined || identidade(x.prova) === identidade(p.prova ?? "")));
+  if (aviso) { delete aviso.aviso; return; }
+  const novo = novoPedido(fila, op);
+  if (!t.pedidos?.some(x => identidade(x.prova) === identidade(p.prova))) (t.pedidos ??= []).push(novo);
+}
 
-// Quem já perdeu a titularidade não interrompe a sucessora sem um pedido posterior do operador.
-export function conferirVolta(t, atual, fila, op) {
-  const eu = identidade(op.autor ?? ""), titular = atual.colaboracao?.titular;
-  if (!titular || identidade(titular.autor) === eu ||
-      ![...t.colaboracao, ...t.eventos.filter(e => e.tipo === "reserva")].some(e => identidade(e.autor) === eu)) return;
-  if (!op.pedido || t.pedidos?.some(p => identidade(p.prova) === identidade(op.pedido.prova ?? "")))
-    throw Error("Esta conversa já passou a tarefa adiante. Registre um novo pedido do operador");
-  registrarPedido(t, fila, op);
+// Quem não é titular interrompe a tarefa só com um pedido inédito do operador nesta conversa.
+export function registrarAviso(t, atual, fila, op) {
+  const titular = atual.colaboracao?.titular ?? titularLegada(t);
+  if (titular && text(op.autor) && identidade(titular.autor) === identidade(op.autor)) return;
+  const novo = novoPedido(fila, op);
+  if (t.pedidos?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
+  (t.pedidos ??= []).push({ ...novo, aviso: true });
 }
 
 export function pedidoAlheio(fila, prova, conversa) {
@@ -321,7 +334,6 @@ export function pedidoAlheio(fila, prova, conversa) {
   return false;
 }
 
-const chaves = o => Object.keys(o).sort().join();
 export function validarPonto(p) {
   const { seguro } = exigirV8();
   if (!p || chaves(p) !== "commit,falta,feito,pasta,ramo" || ![p.feito, p.falta, p.ramo].every(seguro) ||

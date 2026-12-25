@@ -13,7 +13,7 @@ const retomar=(b,extra={},rc=0,autor=nova)=>b.colaborar('a',{evento:'retomar',au
 function parada(t,{aviso=3,reserva=true}={}) {
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})])
   if(reserva) b.reservar('a')
-  b.colaborar('a',{evento:'pedir',autor:nova,chave:'volta',destino:dest,motivo:'Conversa fechada',origem:'Operador',prova:'pedir/1'})
+  b.colaborar('a',{evento:'pedir',autor:nova,chave:'volta',destino:dest,motivo:'Conversa fechada',origem:'Operador',prova:'pedir/1',pedido:pedido('chat-2/aviso')})
   const o=b.ler('a')
   for(const e of o.eventos) e.at=haMin(30)
   o.colaboracao.at(-1).at=haMin(aviso)
@@ -49,7 +49,7 @@ for(const [nome,op,caso] of [
   ['outro computador',{sinais:sinais({maquina:'outra'})}],
   ['sinal incerto',{sinais:sinais({ultima:null})}],
   ['sem conferência dos arquivos',{sinais:sinais({conferencia:''})}],
-  ['sem pedido do operador',{pedido:undefined}],
+  ['pedido de outra origem',{pedido:pedido('chat-2/x',{origem:'Agente'})}],
   ['chave de outro aviso',{chave:'outra'}],
 ]) test('8.17 retomada recusada: '+nome,t=>{
   const b=parada(t,caso), antes=b.ler('a')

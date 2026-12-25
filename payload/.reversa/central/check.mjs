@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 export const versao = bytes => createHash("sha256").update(bytes).digest("hex");
-import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, pedidoAlheio, restricaoFila, temPedido, viaCLI, text, titularLegada } from "./rito.mjs";
+import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, comPedido, pedidoAlheio, pedidoValido, restricaoFila, temPedido, viaCLI, text, titularLegada } from "./rito.mjs";
 export { candidato, identidade, idPattern, text };
 
 export const impedimento = "Acesso da sessão pendente";
@@ -154,7 +154,7 @@ function validarSessao(op, planos) {
 // Assumir ou abrir exige um pedido feito nesta conversa. A titular atual já o tem.
 function semPedido(fila, t, sessao) {
   const eu = identidade(sessao.autor);
-  if (t.pedidos ? temPedido(t, eu) : titularLegada(t)?.autor === sessao.autor) return;
+  if (comPedido(t) ? temPedido(t, eu) : titularLegada(t)?.autor === sessao.autor) return;
   const p = sessao.provas.get(t.id)?.pedido;
   if (p?.origem !== "Operador" || !text(p.prova) || pedidoAlheio(fila, p.prova, sessao.autor))
     return "Fora do pedido desta conversa";
@@ -422,7 +422,7 @@ export function check(task) {
     || !idPattern.test(id) || !Array.isArray(eventos)
     || ![bloqueios, decisoes, dependencias].every(values => Array.isArray(values) && values.every(text)))
     throw Error("registro incompleto");
-  if (task.pedidos !== undefined && !(Array.isArray(task.pedidos) && task.pedidos.every(p => [p?.resumo, p?.prova, p?.conversa].every(text))))
+  if (task.pedidos !== undefined && !(Array.isArray(task.pedidos) && task.pedidos.length && task.pedidos.every(pedidoValido)))
     throw Error("Confira os pedidos registrados");
 
   if (task.politicaSelecao !== undefined && !["7.2", "8.3"].includes(task.politicaSelecao)) throw Error("Política de seleção inválida");

@@ -54,14 +54,14 @@ test('8.17 conversas simultâneas gravam em fila, sem perda nem trava esquecida'
 test('8.17 trava de processo encerrado não prende e histórico reescrito é recusado',async t=>{
   const {publicar}=await carregar(), r=remoto(t)
   const morto=spawnSync(process.execPath,['-e','0']).pid
-  mkdirSync(join(r.cwd,'.git/az-gravar.lock')); writeFileSync(join(r.cwd,'.git/az-gravar.lock',morto+'-x'),'')
+  mkdirSync(join(r.cwd,'.git/az-gravar.lock')); writeFileSync(join(r.cwd,'.git/az-gravar.lock',morto+'-1-x'),'')
   await publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum})
   const raiz=r.git('rev-list','--max-parents=0',r.ponta()).split('\n')[0]
   r.git('--git-dir='+r.bare,'update-ref',REF,raiz)
   await assert.rejects(publicar({cwd:r.cwd,id:'b',ops:[reserva('b')],comum}),/histórico/i)
 })
 
-test('8.17 comandos pesados respeitam as vagas, a prioridade baixa e o código de saída',async t=>{
+test('8.17 comandos pesados respeitam as vagas, mantêm a prioridade e devolvem o código de saída',async t=>{
   const pasta=mkdtempSync(join(tmpdir(),'az817-pes-')); t.after(()=>rmSync(pasta,{recursive:true,force:true}))
   const log=join(pasta,'log'), alvo=join(pasta,'alvo.mjs'); writeFileSync(log,'')
   writeFileSync(alvo,"import {appendFileSync} from 'node:fs';import os from 'node:os';const l=process.argv[2];appendFileSync(l,'+'+os.getPriority()+'\\n');setTimeout(()=>{appendFileSync(l,'-\\n');process.exit(+process.argv[3])},300)")
@@ -69,7 +69,7 @@ test('8.17 comandos pesados respeitam as vagas, a prioridade baixa e o código d
   assert.deepEqual(await Promise.all([rodar(0),rodar(7),rodar(0)]),[0,7,0])
   const linhas=readFileSync(log,'utf8').trim().split('\n')
   assert.deepEqual(linhas.map(l=>l[0]),['+','-','+','-','+','-'])
-  for(const l of linhas.filter(l=>l[0]==='+')) assert.ok(Number(l.slice(1))>0)
+  for(const l of linhas.filter(l=>l[0]==='+')) assert.equal(Number(l.slice(1)),os.getPriority())
   assert.deepEqual(readdirSync(pasta).filter(n=>n.endsWith('.lock')),[])
 })
 

@@ -68,9 +68,9 @@ function conferirSinais(e, pedido) {
   exigir(s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao"].includes(k)) &&
     s.agentes === 0 && texto(s.conferencia) && at - aviso >= 120000,
     "Aguarde dois minutos após o aviso, sem agentes ativos, e confira arquivos, commits e PR");
-  const data = typeof s.ultima === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(s.ultima) ? Date.parse(s.ultima) : NaN;
+  const data = typeof s.ultima === "string" ? Date.parse(s.ultima) : NaN;
   // A confirmação resolve a falta de sinal. Atividade recente conhecida sempre impede.
-  const parada = aviso - data >= 900000;
+  const parada = aviso - data >= 900000 && new Date(data).toISOString() === s.ultima;
   exigir(["local", "outra"].includes(s.maquina) && (parada || s.ultima === null) &&
     (parada && s.maquina === "local" || texto(s.confirmacao)),
     "Há atividade recente ou sinal incerto. Pergunte ao operador antes de assumir");
@@ -83,7 +83,8 @@ function transferencia(v, e, avisar, pendente) {
   if (e.evento === "pedir") {
     const d = e.destino;
     // Quem avisou também pode ter fechado. Um novo pedido do operador reinicia a espera.
-    const abandonado = pedido && !pedido.entrega && !atual && e.origem === "Operador" && Date.parse(e.at) - Date.parse(pedido.at) >= 900000;
+    const abandonado = pedido && !atual && e.origem === "Operador" &&
+      Date.parse(e.at) - Date.parse((pedido.entrega ?? pedido).at) >= 900000;
     exigir((!pedido || abandonado) && texto(e.motivo) && plataforma(d?.plataforma) &&
       texto(d.autor) && d.autor.toLowerCase() !== v.titular.autor.toLowerCase() &&
       isDeepStrictEqual(d, agente(d)) && (atual || (mesmo(e, d) && e.origem === "Operador")),
@@ -337,7 +338,7 @@ export function reconstruir(t) {
         usadas.add(e.chave);
       }
       if (["pedir", "recusar", "entregar", "confirmar", "retomar"].includes(e.evento))
-        transferencia(v, e, avisar, abertas.size || (v.acaoImpedida && e.evento !== "retomar") || v.integracao?.evento === "integrar");
+        transferencia(v, e, avisar, (e.evento === "retomar" ? [...abertas.values()].some(a => a !== e.autor) : abertas.size || v.acaoImpedida) || v.integracao?.evento === "integrar");
       else if (["ajuda", "auditar", "responder"].includes(e.evento)) {
         const autores = new Set(implementadores);
         if (responsavel) autores.add(responsavel.trim().toLowerCase());
@@ -389,11 +390,13 @@ function encerrarReservas(t, op, atual) {
     .some(x => x !== pedido && autores.has(x.autor.toLowerCase()) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
   exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
   const at = new Date().toISOString();
+  const reprovada = acao => t.eventos.some(x => x.tipo === "relato" && x.acao === acao && x.situacao === "entrega" && x.veredito === "reprovado");
   for (const [acao, de] of Object.entries(atual.titulares)) {
     const { etapa } = t.eventos.find(x => x.tipo === "reserva" && x.acao === acao);
     const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
     t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },
-      { ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" });
+      // A reprovação não se perde: a nova titular registra o recibo antes de corrigir.
+      ...(reprovada(acao) ? [] : [{ ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" }]));
     // Só o retorno da ação reabriria a tarefa. Ela foi cancelada aqui.
     if (t.eventos.some(x => x.tipo === "pendencia" && x.acao === acao) && !t.bloqueios.length) t.estado = "aberta";
   }
@@ -401,6 +404,7 @@ function encerrarReservas(t, op, atual) {
   if (atual.solicitacao && t.bloqueios.length === 1) {
     t.bloqueios = [];
     t.estado = "aberta";
+    t.proxima = "Declarar os recursos e reservar a etapa com o acesso da nova execução";
   }
 }
 

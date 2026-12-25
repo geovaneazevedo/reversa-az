@@ -13,7 +13,7 @@ const {publicar}=await import('../payload/.reversa/central/publicar.mjs')
 const url=n=>new URL('../payload/.reversa/central/'+n,import.meta.url).href
 const sinais=(extra={})=>({ultima:haMin(20),agentes:0,maquina:'local',conferencia:'Conferido',...extra})
 const pedir=(b,autor=nova,extra={},rc=0)=>b.colaborar('a',{evento:'pedir',autor,chave:'volta',destino:{autor,plataforma:'claude'},
-  motivo:'Conversa fechada',origem:'Operador',prova:'pedir/'+autor,...extra},rc)
+  motivo:'Conversa fechada',origem:'Operador',prova:'pedir/'+autor,pedido:pedido(autor+'/aviso'),...extra},rc)
 function recuar(b,aviso=3) {
   const o=b.ler('a'); for(const e of o.eventos) e.at=haMin(30); for(const e of o.colaboracao) e.at=haMin(30)
   o.colaboracao.at(-1).at=haMin(aviso); b.salvar(o)
@@ -33,13 +33,12 @@ test('8.17 transferência combinada também registra o pedido da sucessora',t=>{
   pedir(b)
   b.colaborar('a',{evento:'entregar',autor:'chat-1',chave:'volta',feito:'x',pendencias:'y',referencia:'z',prova:'ent/1'})
   const op={evento:'confirmar',autor:nova,chave:'volta',executor:exec('a'),prova:'conf/1'}
-  assert.match(b.colaborar('a',op,1),/pedido/i)
-  b.colaborar('a',{...op,pedido:pedido('chat-2/assuma')})
+  b.colaborar('a',op)
   assert.equal(b.ler('a').pedidos.at(-1).conversa,nova)
 })
 
 for(const [nome,s] of [
-  ['data numérica',{ultima:0}],['data sem hora',{ultima:'2026-01-01'}],
+  ['data numérica',{ultima:0}],['data sem hora',{ultima:'2026-01-01'}],['data que não existe',{ultima:'2025-02-31T00:00:00.000Z'}],
   ['atividade recente em outra máquina, mesmo confirmada',{maquina:'outra',ultima:haMin(1),confirmacao:'chat-2/ok'}],
   ['atividade recente local, mesmo confirmada',{ultima:haMin(5),confirmacao:'chat-2/ok'}],
   ['máquina desconhecida',{maquina:'x',confirmacao:'chat-2/ok'}],
@@ -63,7 +62,7 @@ test('8.17 conversa afastada só volta a pedir a tarefa com novo pedido do opera
   const b=bancada(t,[]); b.mudar('a',{tipo:'entrada',autor:'chat-1',plataforma:'claude',tarefa:tarefa('a'),pedido:pedido()}); b.abrir('a','chat-1')
   pedir(b); recuar(b); retomar(b)
   const volta={chave:'de-volta',prova:'pedir/volta'}
-  assert.match(pedir(b,'chat-1',volta,1),/novo pedido/i)
+  assert.match(pedir(b,'chat-1',{...volta,pedido:undefined},1),/pedido/i)
   assert.match(pedir(b,'chat-1',{...volta,pedido:pedido()},1),/novo pedido/i)
   pedir(b,'chat-1',{...volta,pedido:pedido('chat-1/pedido-2')})
 })
@@ -116,20 +115,30 @@ test('8.17 sem a trava a gravação para antes de tocar a Central',async t=>{
   soltar(); assert.equal(r.ponta(),antes)
 })
 
-test('8.17 recusa a Central como fonte de código, contexto extra e envio para outro endereço',async t=>{
+test('8.17 recusa contexto extra e envio para outro endereço',async t=>{
   const r=remoto(t), antes=r.ponta()
   const {acao,...semAcao}=relato('a')
-  for(const extra of [{principal:'codex/reversa-central'},{principal:'Codex/Reversa-Central'},{comum:{...comum,acao},ops:[reserva('a'),semAcao]}])
-    await assert.rejects(publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum,...extra}),/ramo principal|contexto comum/i)
+  for(const extra of [{comum:{...comum,acao},ops:[reserva('a'),semAcao]}])
+    await assert.rejects(publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum,...extra}),/contexto comum/i)
   r.git('remote','set-url','--push','origin',join(r.dir,'outro'))
   await assert.rejects(publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum}),/mesmo endereço/i)
+  r.git('config','--unset-all','remote.origin.pushurl'); r.git('config','--add','remote.origin.url',join(r.dir,'outro'))
+  await assert.rejects(publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum}),/mesmo endereço/i)
   assert.equal(r.ponta(),antes)
+})
+
+test('8.17 usa os validadores instalados junto do publicador, nunca os do remoto',async t=>{
+  const r=remoto(t); r.git('rm','-q','.reversa/central/transition.mjs')
+  writeFileSync(join(r.cwd,'.reversa/central/check.mjs'),'throw Error("codigo do remoto")'); r.git('add','-A'); r.git('commit','-qm','outro'); r.git('push','-q','origin','main')
+  assert.equal((await publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum})).vigente,true)
 })
 
 test('8.17 registro irregular na fila interrompe a gravação',async t=>{
   const r=remoto(t)
   r.gravar('b',r.ler('b'),'100755')
   await assert.rejects(publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum}),/irregular/i)
+  const n=remoto(t)
+  await assert.rejects(publicar({cwd:n.cwd,id:'A',ops:[{tipo:'entrada',autor:'chat-1',plataforma:'claude',tarefa:tarefa('A'),pedido:pedido()}],comum}),/irregular/i)
   const s=remoto(t); s.gravar('A',s.ler('b'))
   await assert.rejects(publicar({cwd:s.cwd,id:'b',ops:[reserva('b')],comum}),/irregular/i)
 })
@@ -147,7 +156,7 @@ test('8.17 comando pesado por script preserva argumentos simples e recusa os que
   writeFileSync(join(pasta,'eco.cmd'),'@"'+process.execPath+'" "%~dp0eco.mjs" %*\r\n')
   const rodar=(...a)=>spawnSync(process.execPath,[fileURLToPath(url('pesado.mjs')),'--',...a],{encoding:'utf8',windowsHide:true,
     env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>k.toUpperCase()!=='PATH')),AZ_PESADO:join(pasta,'v'),AZ_EXEMPLO:'trocado',PATH:pasta+';'+process.env.PATH}})
-  for(const cmd of [join(pasta,'eco.cmd'),'eco']) {
+  for(const cmd of [join(pasta,'eco.cmd'),join(pasta,'eco').replaceAll('\\','/'),'eco']) {
     const r=rodar(cmd,'dois termos','a=b','--x'); assert.equal(r.status,0,r.stderr); assert.deepEqual(JSON.parse(r.stdout),['dois termos','a=b','--x'])
   }
   for(const a of ['%AZ_EXEMPLO%','a"b','a&b','a^b']) { const r=rodar('eco',a); assert.equal(r.status,1); assert.match(r.stderr,/argumento/i); assert.equal(r.stdout,'') }
@@ -159,7 +168,7 @@ test('8.17 retomar conversa fechada com impedimento de acesso libera a nova',t=>
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})])
   b.reservar('a','chat-1',{acesso:{turno:'t',area:'copia-a',escrita:false,git:true,testes:true,prova:'acesso/a'}},2)
   assert.equal(b.ler('a').eventos.at(-1).tipo,'impedimento')
-  pedir(b,nova,{},2); recuar(b); retomar(b)
+  pedir(b,nova,{},2); recuar(b); retomar(b); assert.doesNotMatch(b.ler('a').proxima,/autorizar/i)
   b.colaborar('a',{evento:'recursos',autor:nova,arquivos:['docs/a'],modulos:['a'],prova:'rec/1'})
   b.reservar('a',nova,{acao:'req-2',executor:'exec-novo',acesso:{turno:'t2',area:'copia-a',escrita:true,git:true,testes:true,prova:'acesso/2'}})
   assert.equal(b.ler('a').estado,'aberta')
@@ -168,12 +177,14 @@ test('8.17 retomar conversa fechada com impedimento de acesso libera a nova',t=>
 test('8.17 aviso abandonado cede lugar a novo pedido do operador, aviso recente ou entregue não',t=>{
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); b.reservar('a'); pedir(b); recuar(b,10)
   const outro={chave:'terceira',prova:'pedir/3'}
+  recuar(b,600); assert.match(pedir(b,'chat-3',{...outro,pedido:undefined},1),/pedido/i); recuar(b,10)
   pedir(b,'chat-3',outro,1); recuar(b,600); pedir(b,'chat-3',outro)
   assert.equal(b.run(['check.mjs','a'],{},2).colaboracao.transferencia.chave,'terceira')
   retomar(b,{},1)
   const c=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); pedir(c)
-  c.colaborar('a',{evento:'entregar',autor:'chat-1',chave:'volta',feito:'x',pendencias:'y',referencia:'z',prova:'ent/1'}); recuar(c,600)
-  pedir(c,'chat-3',outro,1)
+  c.colaborar('a',{evento:'entregar',autor:'chat-1',chave:'volta',feito:'x',pendencias:'y',referencia:'z',prova:'ent/1'}); recuar(c,10)
+  pedir(c,'chat-3',outro,1); recuar(c,600); pedir(c,'chat-3',outro)
+  assert.equal(c.run(['check.mjs','a'],{},2).colaboracao.transferencia.entrega,undefined)
 })
 
 test('8.17 tarefa substituída não impede terminar e aponta a substituta aberta',async t=>{
@@ -186,7 +197,9 @@ test('8.17 tarefa substituída não impede terminar e aponta a substituta aberta
 
 test('8.17 registro de pedidos malformado e expresso fora da implementação são recusados',async()=>{
   const {check}=await import('../payload/.reversa/central/check.mjs'), {conferirFormato}=await import('../payload/.reversa/central/rito.mjs')
-  for(const pedidos of [{},[null],[{prova:1}]]) assert.throws(()=>check(tarefa('a',{pedidos})),/pedido/i)
+  const p={...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(1)}
+  check(tarefa('a',{pedidos:[p]}))
+  for(const pedidos of [{},[],[null],[{prova:1}],[{...p,origem:'Outro'}],[{...p,at:'x'}],[{...p,plataforma:undefined}]]) assert.throws(()=>check(tarefa('a',{pedidos})),/pedido/i)
   assert.throws(()=>conferirFormato({rito:3,tipo:'comando',expresso:true}),/expresso/i)
   assert.throws(()=>conferirFormato({rito:4,tipo:'comando',ciclo:true,expresso:true}),/expresso/i)
 })
@@ -200,9 +213,51 @@ test('8.17 comandos funcionam por atalho de pasta em vez de sair sem fazer nada'
   }
 })
 
-test('8.17 trava de antes da última inicialização é abandonada mesmo com o PID em uso',async t=>{
+test('8.17 trava sobrevive a mudança de relógio e cai com o relógio monotônico reiniciado',async t=>{
   const pasta=mkdtempSync(join(tmpdir(),'az817-boot-')); t.after(()=>rmSync(pasta,{recursive:true,force:true}))
-  const trava=join(pasta,'x.lock'), dono=join(trava,process.pid+'-velho'), {ocupar}=await import(url('trava.mjs'))
-  mkdirSync(trava); writeFileSync(dono,''); assert.equal(await ocupar([trava],200),undefined)
-  const d=new Date('2020-01-01T00:00:00Z'); utimesSync(dono,d,d); const soltar=await ocupar([trava],500); assert.ok(soltar); soltar()
+  const trava=join(pasta,'x.lock'), {ocupar}=await import(url('trava.mjs'))
+  const soltar=await ocupar([trava],100), dono=join(trava,readdirSync(trava)[0]), d=new Date('2020-01-01T00:00:00Z')
+  utimesSync(dono,d,d); assert.equal(await ocupar([trava],300),undefined); soltar()
+  mkdirSync(trava); writeFileSync(join(trava,process.pid+'-'+(process.hrtime.bigint()*2n)+'-velho'),'')
+  const outro=await ocupar([trava],500); assert.ok(outro); outro()
+})
+
+test('8.17 aviso recusado não prende a titular antiga nem troca o pedido mostrado',t=>{
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})])
+  for(const n of [1,2]) {
+    pedir(b,nova,{chave:'k'+n,prova:'pedir/'+n,pedido:pedido('chat-2/'+n,{resumo:'Pedido alheio'})})
+    b.colaborar('a',{evento:'recusar',autor:'chat-1',chave:'k'+n,motivo:'Em uso',prova:'nao/'+n})
+  }
+  assert.equal(b.run(['escopo.mjs','--minhas','chat-1'],{}).tarefas[0].pedido,undefined)
+  assert.deepEqual(b.run(['escopo.mjs','--minhas',nova],{}).tarefas,[])
+  assert.equal(typeof b.reservar('a',nova,{},1),'string'); b.reservar('a')
+})
+
+test('8.17 titular comprovada segue mesmo sem estar nos pedidos, gravada por versão anterior',t=>{
+  const p={...pedido('chat-9/x'),conversa:'chat-9',plataforma:'claude',at:haMin(60)}
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),pedidos:[p]})]); b.reservar('a')
+})
+
+test('8.17 retomar com revisão reprovada preserva a reprovação e a nova conversa registra o recibo',t=>{
+  const at=haMin(40), sha='b'.repeat(40), etapas=['requirements','escopo','tdd','implementacao','candidato','testes','revisao']
+  let base=null; const eventos=[]
+  for(const etapa of etapas) {
+    const c={at,autor:'chat-1',etapa,proxima:'x'}
+    if(etapa==='escopo') { eventos.push({...c,tipo:'operador',origem:'Operador',prova:'ok'}); continue }
+    if(etapa==='candidato') { base=sha; eventos.push({...c,tipo:'candidato',sha,prova:'cand'}); continue }
+    const skill=({requirements:'reversa-requirements',tdd:'reversa-tdd',implementacao:'reversa-coding'})[etapa]??'controle-'+etapa
+    const q={...c,acao:etapa,skill}, executor=etapa==='revisao'?'revisor':exec('a'), prova=etapa==='tdd'?'vermelho: x':'p/'+etapa
+    eventos.push({...q,tipo:'reserva',base,executor,plataforma:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',
+      acesso:{turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'ac/'+etapa}},
+      {...q,tipo:'relato',autor:executor,base,sha:base,situacao:'entrega',prova,...(etapa==='testes'&&{comando:'x',total:1}),...(etapa==='revisao'&&{veredito:'reprovado'})})
+    if(etapa!=='revisao') eventos.push({...q,tipo:'recibo',sha:base,provaEntrega:prova,prova:'c/'+etapa})
+  }
+  const b=bancada(t,[tarefa('a',{mudanca:'defeito',expresso:true,etapa:'revisao',refs:{branch:'ramo-a',worktree:'copia-a',sha},eventos,
+    colaboracao:aberta('a','chat-1').map(e=>({...e,at:haMin(50)}))})])
+  b.colaborar('a',{evento:'pedir',autor:nova,chave:'volta',destino:dest,motivo:'Fechada',origem:'Operador',prova:'pedir/1',pedido:pedido('chat-2/x')})
+  const o=b.ler('a'); o.colaboracao.at(-1).at=haMin(3); b.salvar(o)
+  retomar(b)
+  assert.equal(b.ler('a').eventos.at(-1).tipo,'transferencia')
+  b.mudar('a',{tipo:'retorno',autor:nova,executor:'revisor',acao:'revisao',etapa:'revisao',proxima:'Corrigir',sha,provaEntrega:'p/revisao',prova:'c/revisao'})
+  const r=b.run(['check.mjs','a'],{}); assert.notEqual(r.seguinte,'ci'); assert.equal(b.ler('a').eventos.filter(e=>e.veredito==='reprovado').length,1)
 })

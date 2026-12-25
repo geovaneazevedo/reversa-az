@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "
 import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, impedimentoExecutor, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
-import { conferirModo, conferirVolta, registrarPedido, temPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
+import { conferirModo, comPedido, registrarAviso, registrarPedido, temPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, titularLegada, lerFila, lerJson } from "./rito.mjs";
 
 function diagnosticar(acesso, area, leitura) {
   const faltas = [];
@@ -122,10 +122,12 @@ function transicao(tarefa, op) {
     if (atual.continuidade) conferirPlano(atual.continuidade, op);
     const fila = lerFila(op.fila, check, true);
     if (["abrir", "assumir", "confirmar", "retomar"].includes(op.evento)) registrarPedido(tarefa, fila, op);
-    if (op.evento === "pedir") conferirVolta(tarefa, atual, fila, op);
+    if (op.evento === "pedir") registrarAviso(tarefa, atual, fila, op);
     return exigirV8().registrar(tarefa, op, atual, fila);
   }
-  if (tarefa.pedidos && ["reserva", "operador", "candidato", "fechar", "continuidade"].includes(tipo) && !temPedido(tarefa, autor))
+  // Antes da abertura não há titular a conferir. Depois dela, só a sucessão com pedido troca a titular.
+  if (!atual.colaboracao && comPedido(tarefa) && ["reserva", "operador", "candidato", "fechar", "continuidade"].includes(tipo) &&
+      !temPedido(tarefa, autor) && titularLegada(tarefa)?.autor !== autor)
     throw Error("Fora do pedido desta conversa");
   if (atual.colaboracao) exigirV8().autorizar(atual.colaboracao, op);
   if (tipo === "continuidade") return registrar(tarefa, op, atual);
@@ -157,7 +159,7 @@ function transicao(tarefa, op) {
   if (tipo === "relato") {
     if (!origem || op.base !== tarefa.refs.sha || !text(prova)) throw Error("Confira a reserva, base e prova");
     conferirExecutor(tarefa, { autor: origem.autor, executor: autor, etapa }, sha, origem);
-    if (tarefa.pedidos && op.situacao === "entrega" && etapa !== "revisao" || op.ponto !== undefined) validarPonto(op.ponto);
+    if (comPedido(tarefa) && op.situacao === "entrega" && etapa !== "revisao" || op.ponto !== undefined) validarPonto(op.ponto);
     eventos.push({ at, tipo, autor, etapa, acao, base: op.base, sha, situacao: op.situacao, prova: prova.trim(),
       ...observacao, ponto: op.ponto, ...(v4 && { skill, unidade, versaoTela, comando, total, veredito }) });
     return { conferir: true };

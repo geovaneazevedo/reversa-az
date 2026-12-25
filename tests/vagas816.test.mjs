@@ -117,3 +117,27 @@ test('8.16 pedido adulterado no histórico é recusado na leitura',t=>{
     assert.match(run(['check.mjs','t01'],{},1),/pedido de vagas/)
   }
 })
+
+test('8.16 pedido exige a identidade da conversa com mensagem clara',t=>{
+  const {run,reserva}=fila(t), consulta=extra=>run(['check.mjs','--fila'],{vagasAutorizadas:pedido(10),...extra},extra.autor?0:1)
+  assert.match(consulta({}),/Informe a conversa/)
+  reserva('t01',{vagasAutorizadas:pedido(10)})
+  assert.match(consulta({}),/Informe a conversa/)
+  consulta({autor:'chat-1'})
+})
+
+test('8.16 a mesma prova com outra caixa não serve a outra conversa',t=>{
+  const {reserva}=fila(t)
+  reserva('t01',{vagasAutorizadas:pedido(10,'chat/p')})
+  assert.match(reserva('t16',{vagasAutorizadas:pedido(10,' Chat/P ')},1,'chat-2'),/pedido de vagas/)
+})
+
+test('8.16 campo solto em outro evento não trava as conversas com pedido',t=>{
+  const {ler,salvar,reserva}=fila(t)
+  reserva('t01')
+  const a=ler('t01')
+  a.eventos.push({tipo:'relato',autor:'exec-t01',at:new Date().toISOString(),etapa:'requirements',acao:'req-t01',base:null,sha:null,
+    situacao:'progresso',prova:'entrega/1',skill:'reversa-requirements',vagasAutorizadas:{}})
+  salvar(a)
+  reserva('t02',{vagasAutorizadas:pedido(10)})
+})

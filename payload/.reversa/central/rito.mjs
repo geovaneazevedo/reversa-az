@@ -318,10 +318,13 @@ export function restricaoFila(fila, alvo, op, conversa = op.autor) {
   const auditoria = conferirAuditoria(alvo, op);
   const pedido = op.vagasAutorizadas;
   const limite = limiteDesenvolvimento(pedido, auditoria);
-  if (pedido) for (const { tarefa } of fila.itens?.values() ?? []) for (const { autor, vagasAutorizadas: v } of tarefa.eventos)
-    if (v && v.prova.trim() === pedido.prova.trim() &&
-        (v.desenvolvimento !== limite || !text(conversa) || identidade(autor) !== identidade(conversa)))
-      throw Error("Use um pedido de vagas próprio desta conversa e quantidade");
+  if (pedido) {
+    if (!text(conversa)) throw Error("Informe a conversa que recebeu o pedido de vagas");
+    for (const { tarefa } of fila.itens?.values() ?? []) for (const { tipo, autor, vagasAutorizadas: v } of tarefa.eventos)
+      if (tipo === "reserva" && v && identidade(v.prova) === identidade(pedido.prova) &&
+          (v.desenvolvimento !== limite || identidade(autor) !== identidade(conversa)))
+        throw Error("Use um pedido de vagas próprio desta conversa e quantidade");
+  }
   // A titular reserva para vários executores. Sem identidade, preserve a contagem conservadora.
   const cli = viaCLI(colaboracao, alvo.refs, op);
   const tecnicas = new Set(abertas.filter(r => {

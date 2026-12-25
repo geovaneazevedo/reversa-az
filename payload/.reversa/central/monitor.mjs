@@ -660,9 +660,10 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   const reserva=retomada ? fila.reservas.get(rota) : {codigo:rota,nonce:randomUUID(),estado:"iniciada",inicio,pedido:x.pedido,plataforma,
     ...(x.p.tecnico && {modeloSolicitado:modeloSolicitado??null})};
   const conteudo=x.p.tecnico?x.conteudo:material(g,x.p);
-  function vigente() {
+  // Com aviso de retomada aberto, só a entrega continua valendo. Uma chamada nova, não.
+  function vigente(entrega=false) {
     const c=lerLocal(), a=c.aceites[key];
-    const atual=pedidos(fila).find(y=>y.key===key && (y.pronto || y.entregavel) && cliente(y.p)===plataforma);
+    const atual=pedidos(fila).find(y=>y.key===key && (y.pronto || (entrega && y.entregavel)) && cliente(y.p)===plataforma);
     if(c.repo!==repo || pausado() || a?.pedido!==reserva.pedido || a.fim<=hora() ||
       !atual || identidade(atual.origem??atual.p)!==a.pedido ||
       JSON.stringify(fila.reservas.get(rota))!==JSON.stringify(reserva)) return;
@@ -703,7 +704,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
   }
   if(retomada) {
-    demandar(vigente());
+    demandar(vigente(true));
     const salvo=lerJson(readFileSync(destino));
     demandar(salvo.codigo===rota && salvo.pedido===reserva.pedido && salvo.nonce===reserva.nonce);
     if(x.p.tecnico && salvo.modeloConfirmado!=null) informarModelo(salvo.modeloConfirmado);
@@ -750,7 +751,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       fila=ler(g,anterior);
       // Repetir exige avanço comprovado e uma fotografia válida da mesma reserva.
       if (n>0 && fila.pai===anterior) break;
-      const p=vigente();
+      const p=vigente(true);
       if (!p) break;
       const item=fila.itens.get(alvo);
       if(resposta) entregar(fila,item,p,resposta,reserva);

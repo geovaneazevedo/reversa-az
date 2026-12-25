@@ -122,7 +122,7 @@ function conferirContinuidade(t, canceladas) {
       if (!canceladas.has(e.anterior) || (trocas.has(e.anterior) && !livre) || !text(e.executor) ||
           !text(e.acao) || !idPattern.test(e.acao) || e.acao === e.anterior)
         throw Error("Reconcilie a reserva anterior e use nova chave");
-      if (trocas.has(e.anterior) && indicadas.has(e.acao)) throw Error("Ação já indicada. Use nova chave");
+      if (indicadas.has(e.acao)) throw Error("Ação já indicada. Use nova chave");
       trocas.add(e.anterior);
       indicadas.add(e.acao);
       troca = e;

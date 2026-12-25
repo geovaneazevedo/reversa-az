@@ -268,7 +268,7 @@ export function lerFila(fila, check, escrita = false) {
 
 // Um recibo encerra a ação. Só a colaboração transfere a tarefa inteira.
 // A fila só começa vazia com o marcador exato, sozinho em um commit raiz.
-export const filaInicial = ({ commit, arvore, marcador }) => !/^parent /m.test(commit.split("\n\n")[0]) &&
+export const filaInicial = ({ commit, arvore, marcador }) => /^tree [a-f0-9]{40}\n/.test(commit) && !/^parent /m.test(commit.split("\n\n")[0]) &&
   /^100644 blob [a-f0-9]{40}\t\.reversa\/central\/README\.md\n$/.test(arvore) &&
   ["AZ", "Pro"].some(edicao => marcador === "# Central Reversa " + edicao + "\n\nCoordenação exclusiva deste projeto.\n");
 

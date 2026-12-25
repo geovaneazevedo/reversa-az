@@ -363,6 +363,10 @@ test('8.17 segunda retomada troca a indicação de executor que ninguém usou',t
   recursos('chat-3'); assert.match(troca('chat-3','exec-c','req-b',1),/nova chave/i); troca('chat-3','exec-c','req-c')
   b.reservar('a','chat-3',{acao:'req-c',executor:'exec-c',acesso:{turno:'t3',area:'copia-a',escrita:true,git:true,testes:true,prova:'acesso/3'}})
   assert.equal(b.ler('a').continuidade.historico.length,2)
+  // Uma indicação descartada não volta depois de outro cancelamento.
+  const c=b.ler('a'); c.eventos.push({tipo:'cancelamento',autor:'chat-3',acao:'req-c',etapa:'requirements',proxima:'Refazer',prova:'canc/c',at:new Date().toISOString()}); b.salvar(c)
+  assert.match(b.mudar('a',{tipo:'continuidade',evento:'substituir-executor',autor:'chat-3',plataforma:'claude',executor:'exec-d',etapa:'requirements',
+    anterior:'req-c',acao:'req-b',proxima:'Refazer',motivo:'Trocar',origem:'Operador',prova:'sub/d'},1),/nova chave/i)
 })
 
 test('8.17 campos novos recusam dado sensível e pendência malformada na entrada',t=>{
@@ -384,11 +388,38 @@ test('8.17 quem registrou saída deixa de responder pela tarefa',t=>{
 
 test('8.17 parecer da CLI entregue durante o aviso não conta como atividade da titular',t=>{
   const {tarefa:o}=tarefaEmRevisao(false,'az89-codex','codex'), resposta=o.colaboracao.pop(), b=bancada(t,[o])
-  pedir(b); recuar(b); const x=b.ler('a'); x.colaboracao.push({...resposta,at:haMin(1)}); b.salvar(x)
+  pedir(b); recuar(b); const x=b.ler('a'); x.colaboracao.push({...resposta,prova:'monitor/'+'a'.repeat(64),at:haMin(1)}); b.salvar(x)
   retomar(b); assert.equal(b.ler('a').colaboracao.at(-1).evento,'retomar')
 })
 
 test('8.17 falha do sistema traz só o código, sem caminho nem dado',t=>{
   const b=bancada(t,[tarefa('a')])
   assert.equal(b.run(['transition.mjs','sumiu','0'.repeat(64)],{tipo:'relato'},1),'Falha local (ENOENT). Releia a tarefa antes de prosseguir.\n')
+})
+
+test('8.17 nome parecido com o da CLI não dispensa a conferência de atividade',t=>{
+  for(const [titular,executor] of [['az89-chat',exec('a')],['AZ89-lider',exec('a')]]) {
+    const b=bancada(t,[tarefa('a',{colaboracao:aberta('a',titular)})]); b.reservar('a',titular,{executor}); pedir(b)
+    const x=b.ler('a'); x.colaboracao.at(-1).at=haMin(3); x.eventos[0].at=haMin(4); b.salvar(x)
+    assert.match(retomar(b,{},1),/atividade recente/i)
+  }
+})
+
+test('8.17 fila inicial exige o commit legível',async()=>{
+  const {filaInicial}=await import(url('rito.mjs')), arvore='100644 blob '+'a'.repeat(40)+'\t.reversa/central/README.md\n'
+  const marcador='# Central Reversa AZ\n\nCoordenação exclusiva deste projeto.\n', commit='tree '+'b'.repeat(40)+'\nauthor x\n\nraiz\n'
+  assert.equal(filaInicial({commit,arvore,marcador}),true); assert.equal(filaInicial({commit:'',arvore,marcador}),false)
+  assert.equal(filaInicial({commit:commit.replace('\n','\nparent '+'c'.repeat(40)+'\n'),arvore,marcador}),false)
+})
+
+test('8.17 parecer aprovado já entregue passa para a nova titular sem outra revisão',t=>{
+  for(const relatado of [true,false]) {
+    const {sha,tarefa:o0}=tarefaEmRevisao(relatado), o=JSON.parse(JSON.stringify(o0).replaceAll('reprovado','aprovado')), b=bancada(t,[o])
+    pedir(b); recuar(b); retomar(b)
+    assert.equal(b.ler('a').eventos.at(-1).tipo,'transferencia')
+    if(!relatado) b.mudar('a',{tipo:'relato',autor:'revisor',etapa:'revisao',acao:'revisao',base:sha,sha,situacao:'entrega',skill:'controle-revisao',prova:'p/revisao',veredito:'aprovado'},2)
+    b.mudar('a',{tipo:'retorno',autor:nova,executor:'revisor',acao:'revisao',etapa:'revisao',proxima:'CI',sha,provaEntrega:'p/revisao',prova:'c/revisao'})
+    b.colaborar('a',{evento:'recursos',autor:nova,arquivos:['docs/a'],modulos:['a'],prova:'rec/1'})
+    assert.equal(b.run(['check.mjs','a'],{}).seguinte,'ci')
+  }
 })

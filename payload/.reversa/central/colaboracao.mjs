@@ -394,33 +394,36 @@ function encerrarReservas(t, op, atual) {
   const pedido = atual.colaboracao?.transferencia;
   exigir(pedido && atual.colaboracao.integracao?.evento !== "integrar", "Avise a titular e concilie a integração antes de retomar");
   const autores = new Set([atual.colaboracao.titular.autor, ...atual.retomada.map(r => r.executor)].map(quem));
-  // O parecer da CLI de revisão não é atividade da conversa.
-  for (const a of autores) if (a.startsWith("az89-")) autores.delete(a);
+  // O parecer que o monitor devolveu para a revisão reservada não é atividade da conversa.
+  const parecer = x => /^monitor\/[0-9a-f]{64}$/.test(x.prova) && (x.evento === "responder" || (x.tipo === "relato" && x.situacao === "entrega")) &&
+    atual.colaboracao.pedidos.some(p => p.tecnico && /^az89-/.test(p.executor) && p.executor === x.autor && p.resposta?.prova === x.prova &&
+      p.sha === x.sha && (x.chave === p.chave || x.acao === p.acao));
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
-    .some(x => x !== pedido && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
+    .some(x => x !== pedido && !parecer(x) && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
   exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
   // A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
   for (const p of atual.colaboracao.pedidos) {
     if (!p.acao || p.resposta || !Object.hasOwn(atual.titulares, p.acao) || !/^az89-/.test(p.executor)) continue;
     exigir(op.fila?.revisoes, "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI");
-    // A rota alternativa leva o código na chave. Uma chave comum pode ter o mesmo prefixo, então os dois são conferidos.
-    const codigo = [createHash("sha256").update(JSON.stringify([t.id, p.chave])).digest("hex"), p.chave.replace(/^alternativa-/, "")]
-      .find(c => Object.hasOwn(op.fila.revisoes, c));
-    if (!codigo) continue;
+    // Só a rota interna do monitor leva o código na chave. Uma chave comum pode ter o mesmo prefixo.
+    const interna = p.executor.startsWith("az89-interno-") && /^alternativa-([0-9a-f]{64})$/.exec(p.chave);
+    const codigo = interna ? interna[1] : createHash("sha256").update(JSON.stringify([t.id, p.chave])).digest("hex");
+    if (!Object.hasOwn(op.fila.revisoes, codigo)) continue;
     exigir(Date.now() - op.fila.revisoes[codigo] >= 900000 && op.sinais.revisao !== undefined,
       "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador");
   }
   const at = new Date().toISOString();
-  const reprovada = acao => atual.colaboracao.pedidos.some(p => p.acao === acao && p.resposta?.veredito === "reprovado") ||
-    t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito === "reprovado");
+  // Um parecer já dado, aprovado ou não, segue para o recibo da nova titular.
+  const avaliada = acao => atual.colaboracao.pedidos.some(p => p.tecnico && p.acao === acao && p.resposta) ||
+    t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito);
   for (const [acao, de] of Object.entries(atual.titulares)) {
     const { etapa, executor } = t.eventos.find(x => x.tipo === "reserva" && x.acao === acao);
-    exigir(!reprovada(acao) || op.executor === undefined || quem(executor) !== quem(op.executor),
-      "Quem revisou não assume a execução antes do recibo da reprovação");
+    exigir(!avaliada(acao) || op.executor === undefined || quem(executor) !== quem(op.executor),
+      "Quem revisou não assume a execução antes do recibo do parecer");
     const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
     t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },
-      // A reprovação não se perde: a nova titular registra o recibo antes de corrigir.
-      ...(reprovada(acao) ? [] : [{ ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" }]));
+      // O parecer não se perde: a nova titular registra o recibo antes de prosseguir.
+      ...(avaliada(acao) ? [] : [{ ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" }]));
     // Só o retorno da ação reabriria a tarefa. Ela foi cancelada aqui.
     if (t.eventos.some(x => x.tipo === "pendencia" && x.acao === acao) && !t.bloqueios.length) t.estado = "aberta";
   }

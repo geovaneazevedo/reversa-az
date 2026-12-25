@@ -86,5 +86,8 @@ test('8.17 retomada espera a tentativa de revisão que o monitor ainda não conc
   const antiga=montar(60); await assert.rejects(tentar(antiga),/revis/i)
   assert.equal((await tentar(antiga,revisao)).vigente,true)
   assert.equal((await tentar(montar(60,{}))).vigente,true)
+  // A tentativa de outra tarefa não segura esta, mesmo com o código igual à chave.
+  const livre=montar(undefined,undefined,'c'.repeat(64)); livre.gravar('c'.repeat(64),{codigo:'c'.repeat(64),nonce,estado:'iniciada',inicio:Date.now(),pedido:'p',plataforma:'codex'},'100644','.reversa/monitor/')
+  assert.equal((await tentar(livre)).vigente,true)
   assert.equal((await tentar(montar())).vigente,true)
 })

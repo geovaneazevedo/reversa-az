@@ -68,8 +68,11 @@ function conferirSinais(e, pedido) {
   exigir(s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao"].includes(k)) &&
     s.agentes === 0 && texto(s.conferencia) && at - aviso >= 120000,
     "Aguarde dois minutos após o aviso, sem agentes ativos, e confira arquivos, commits e PR");
-  const parada = s.maquina === "local" && Number.isFinite(Date.parse(s.ultima)) && aviso - Date.parse(s.ultima) >= 900000;
-  exigir(parada || (s.ultima === null || s.maquina !== "local") && texto(s.confirmacao),
+  const data = typeof s.ultima === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(s.ultima) ? Date.parse(s.ultima) : NaN;
+  // A confirmação resolve a falta de sinal. Atividade recente conhecida sempre impede.
+  const parada = aviso - data >= 900000;
+  exigir(["local", "outra"].includes(s.maquina) && (parada || s.ultima === null) &&
+    (parada && s.maquina === "local" || texto(s.confirmacao)),
     "Há atividade recente ou sinal incerto. Pergunte ao operador antes de assumir");
 }
 
@@ -79,7 +82,9 @@ function transferencia(v, e, avisar, pendente) {
   const atual = mesmo(origem, e);
   if (e.evento === "pedir") {
     const d = e.destino;
-    exigir(!pedido && texto(e.motivo) && plataforma(d?.plataforma) &&
+    // Quem avisou também pode ter fechado. Um novo pedido do operador reinicia a espera.
+    const abandonado = pedido && !pedido.entrega && !atual && e.origem === "Operador" && Date.parse(e.at) - Date.parse(pedido.at) >= 900000;
+    exigir((!pedido || abandonado) && texto(e.motivo) && plataforma(d?.plataforma) &&
       texto(d.autor) && d.autor.toLowerCase() !== v.titular.autor.toLowerCase() &&
       isDeepStrictEqual(d, agente(d)) && (atual || (mesmo(e, d) && e.origem === "Operador")),
       "Pedido concorrente ou destino inválido");
@@ -265,6 +270,7 @@ export function reconstruir(t) {
     avancar(e.posicao);
     if (["confirmar", "assumir", "retomar"].includes(e.evento)) {
       delete v.pedidoTecnico;
+      if (e.evento === "retomar") delete v.acaoImpedida;
       if (v.analise) v.analise.reconferir = true;
       if (atribuicao(e)) responsavel = e.executor;
     }
@@ -331,7 +337,7 @@ export function reconstruir(t) {
         usadas.add(e.chave);
       }
       if (["pedir", "recusar", "entregar", "confirmar", "retomar"].includes(e.evento))
-        transferencia(v, e, avisar, abertas.size || v.acaoImpedida || v.integracao?.evento === "integrar");
+        transferencia(v, e, avisar, abertas.size || (v.acaoImpedida && e.evento !== "retomar") || v.integracao?.evento === "integrar");
       else if (["ajuda", "auditar", "responder"].includes(e.evento)) {
         const autores = new Set(implementadores);
         if (responsavel) autores.add(responsavel.trim().toLowerCase());
@@ -388,6 +394,13 @@ function encerrarReservas(t, op, atual) {
     const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
     t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },
       { ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" });
+    // Só o retorno da ação reabriria a tarefa. Ela foi cancelada aqui.
+    if (t.eventos.some(x => x.tipo === "pendencia" && x.acao === acao) && !t.bloqueios.length) t.estado = "aberta";
+  }
+  // O impedimento era da ferramenta anterior. A nova reserva comprova o próprio acesso.
+  if (atual.solicitacao && t.bloqueios.length === 1) {
+    t.bloqueios = [];
+    t.estado = "aberta";
   }
 }
 

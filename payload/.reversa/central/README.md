@@ -12,7 +12,7 @@ Cada conversa trabalha no que o operador pediu nela. Continuar, recomendar ou pe
 {"pedido":{"origem":"Operador","resumo":"Corrigir o texto do botão","prova":"chat-a/pedido-1"}}
 ```
 
-2. Em `autorizadas`, inclua só as tarefas pedidas aqui. Leve `pedido` na linha da tarefa que ainda será aberta ou assumida. Sem ele, o ciclo responde “Fora do pedido desta conversa”. A titular de uma tarefa anterior à 8.17 segue sem novo pedido.
+2. Em `autorizadas`, inclua só as tarefas pedidas aqui. Leve `pedido` na linha da tarefa que ainda será aberta ou assumida. Sem ele, o ciclo responde “Fora do pedido desta conversa”. A titular de uma tarefa anterior à 8.17 segue sem novo pedido. A regra vale também na gravação: em tarefa com `pedidos`, só uma conversa registrada neles reserva ou decide, e a sucessora leva `pedido` também em `confirmar`.
 3. Para “como estamos?” ou “o que falta?”, use `node escopo.mjs --minhas CONVERSA`. Mostre só essas tarefas e suas pendências. Reservas alheias entram na resposta apenas quando bloqueiam. Use `--projeto` somente se o operador pedir o projeto inteiro. Ele separa o que está em andamento, parado, livre e aguardando. Recomende e espere a escolha.
 4. O operador não precisa saber números. Localize pelo assunto com `--buscar`. Com mais de um resultado, mostre os nomes e pergunte.
 5. Quando `terminado` for verdadeiro, diga “Terminado. Pode fechar esta conversa” e as pendências registradas. Se só falta uma decisão, informe qual e pare. Terminar não libera outra tarefa.
@@ -32,27 +32,34 @@ O pedido do operador para continuar um trabalho autoriza conferir se a conversa 
 1. Localize a tarefa. Rode `node .reversa/central/atividade.mjs SESSAO` com o identificador da sessão anterior. Ele lê somente datas de arquivos neste computador. Se devolver `ativa`, avise o operador e não mexa.
 2. Com 15 minutos sem atividade, registre `pedir` com origem `Operador` e a própria conversa como destino. Quando houver um meio direto, avise também a conversa anterior. Espere 2 minutos completos.
 3. Se ela responder, combine ou use `entregar`. Sem resposta, confira pasta, commits, ramo, PR e efeitos externos. Repita a leitura de atividade.
-4. Registre `retomar` com a mesma `chave`, `pedido`, prova nova e `sinais`. A Central encerra as reservas antigas, preserva o histórico e troca a titular. A anterior não consegue mais gravar. Declare os recursos e siga do ponto registrado, sem repetir efeitos já concluídos.
+4. Registre `retomar` com a mesma `chave`, `pedido`, prova nova e `sinais`. A Central encerra as reservas antigas e um impedimento de acesso, preserva o histórico e troca a titular. A anterior não consegue mais gravar e só volta a pedir a tarefa com um novo pedido do operador. Declare os recursos com `recursos` e siga do ponto registrado, sem repetir efeitos já concluídos. Se havia uma reserva, registre antes da nova a operação `substituir-executor`, com a ação encerrada em `anterior`.
 
 ```json
 {"tipo":"colaboracao","evento":"retomar","chave":"volta-1","autor":"chat-b","plataforma":"claude","sinais":{"ultima":"2026-01-01T00:00:00.000Z","agentes":0,"maquina":"local","conferencia":"Pasta, commits e PR conferidos"},"pedido":{"origem":"Operador","resumo":"Continuar a cotação","prova":"chat-b/pedido-1"},"prova":"chat-b/retomar-1"}
 ```
 
-Se o trabalho está em outro computador ou não há sinal legível, pergunte ao operador. Só com a confirmação dele acrescente `confirmacao` aos sinais. Um agente ativo, uma resposta, um registro recente ou uma integração em curso impede a retomada. Cópias anteriores à 8.17.0 não leem `retomar` nem o rito expresso. Atualize antes o monitor externo e as cópias em uso.
+```json
+{"tipo":"continuidade","evento":"substituir-executor","autor":"chat-b","plataforma":"claude","executor":"agente-novo","etapa":"requirements","anterior":"req-a","acao":"req-b","proxima":"Refazer a etapa","motivo":"Conversa anterior parada","origem":"Operador","prova":"chat-b/nova-tentativa-1"}
+```
+
+`maquina` é `local` ou `outra`, e `ultima` é a data devolvida por `atividade.mjs` ou `null`. Se o trabalho está em outro computador ou não há sinal legível, pergunte ao operador. Só com a confirmação dele acrescente `confirmacao` aos sinais. Ela nunca vence uma atividade recente conhecida. Se quem avisou também fechou, um novo `pedir` com pedido do operador substitui o aviso sem entrega depois de 15 minutos e reinicia a espera. Um agente ativo, uma resposta, um registro recente ou uma integração em curso impede a retomada. Cópias anteriores à 8.17.0 não leem `retomar`, a troca de aviso nem o rito expresso. Atualize antes o monitor externo e as cópias em uso.
 
 ### Gravar com menos espera
 
 `publicar.mjs` faz o procedimento de comparação e troca. Envie `comum` com plano, versão e `pausa` conferidos e a lista `ops`. Um lote vira um commit filho, com os mesmos validadores.
 
 ```powershell
-'{"comum":{"plano":"demo","versao":"v1","pausa":false},"ops":[]}' | node .reversa/central/publicar.mjs TAREFA
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+'{"comum":{"plano":"demo","versao":"v1","pausa":false},"ops":[{"tipo":"colaboracao","evento":"recursos","autor":"chat-b","plataforma":"claude","arquivos":["docs/cotacao.md"],"modulos":[],"prova":"chat-b/recursos-1"}]}' | node .reversa/central/publicar.mjs TAREFA
 ```
+
+A primeira linha preserva os acentos no Windows PowerShell. `comum` aceita só `plano`, `versao`, `pausa` e `capacidade`. Se o ramo integrado não for `main`, informe o nome em `principal`. Os validadores vêm desse ramo, nunca da Central.
 
 - Junte relato, recibo e a próxima reserva da mesma tarefa. O relato é o texto do executor e o recibo traz a prova da conferência. Não junte uma reserva com a própria entrega. O executor só começa depois da publicação confirmada.
 - Conversas do mesmo computador aguardam uma fila curta. Se outra tarefa avançar, o lote é refeito sobre a nova posição. Se a própria tarefa mudou, ele para sem gravar. Releia antes de repetir.
-- Uma falha de rede é conferida no remoto. “Gravação não confirmada” exige conciliação. O envio é normal, nunca forçado.
+- Uma falha de rede é conferida no remoto. “Gravação não confirmada” exige conciliação. O envio é normal, nunca forçado. Código 3 informa que o lote entrou, mas a tarefa já mudou depois: releia e não reenvie. Se outra gravação ocupar o repositório por três minutos, nada é enviado.
 
-Rode suítes completas, compilação e outros comandos demorados com `node .reversa/central/pesado.mjs -- comando`. O padrão é uma vaga a cada oito núcleos, compartilhada pelas conversas deste computador, em prioridade abaixo do normal. `--vagas N` muda o número. Testes pequenos rodam direto. Mais agentes não aceleram um processador já ocupado.
+Rode suítes completas, compilação e outros comandos demorados com `node .reversa/central/pesado.mjs -- comando`. O padrão é uma vaga a cada oito núcleos, compartilhada pelas conversas deste computador, em prioridade abaixo do normal. `--vagas N` muda o número. No Windows, um script `.cmd` com aspas, `%` ou `&` nos argumentos é recusado. Nesse caso, chame o programa com `node`. Testes pequenos rodam direto. Mais agentes não aceleram um processador já ocupado.
 
 ### Rito expresso
 
@@ -109,7 +116,7 @@ Na sessão ativa, verifique prazos vencidos e depois `ciclo.retornos` antes da p
 Em plataformas que permitem trabalho curto em modo direto, prefira uma única publicação para relato e recibo quando as duas provas já estiverem disponíveis. Mantenha a reserva anterior publicada e relida. Execute a skill, confira o resultado e só então use `transition.mjs ID VERSAO` com a fila completa e os campos habituais do retorno. Informe a base e o SHA atuais, a skill exata, a prova da execução em `provaEntrega` e outra prova da conferência em `prova`. Exemplo de campos a acrescentar ao contexto válido de uma reserva de requisitos:
 
 ```json
-{"tipo":"entrega-direta","etapa":"requirements","acao":"req","skill":"reversa-requirements","situacao":"entrega","autor":"sessao-a","executor":"sessao-a","plataforma":"gemini","base":null,"sha":null,"provaEntrega":"requisitos/1","prova":"conferencia/1","proxima":"Validar qualidade"}
+{"tipo":"entrega-direta","etapa":"requirements","acao":"req","skill":"reversa-requirements","situacao":"entrega","autor":"sessao-a","executor":"sessao-a","plataforma":"gemini","base":null,"sha":null,"provaEntrega":"requisitos/1","prova":"conferencia/1","ponto":{"feito":"Requisitos escritos","falta":"Validar qualidade","pasta":"copia-a","ramo":"demo-a","commit":null},"proxima":"Validar qualidade"}
 ```
 
 Requer rito 4, plano e versão vigentes, pausa falsa, colaboração ativa e reserva direta da própria titular sem progresso anterior. Vale para requirements, qualidade, esclarecimentos, plano, acoes, tdd, implementacao, impacto, regressao, adendo e testes. Preserve campos específicos, incluindo versão de tela na implementação, comando e total real nos testes e prova vermelha quando exigida. No trabalho longo ou com confirmação pendente, envie o relato imediatamente pelo fluxo separado. Conserve o percurso separado para subagentes, auditoria, mockup, CI e revisão. Não agrupe habilidades, decisões, novos candidatos ou reserva com execução. Confira os dois eventos na mesma publicação condicional e releia a confirmação. Após interrupção, reconcilie antes de repetir.
@@ -463,7 +470,7 @@ A ferramenta exige base ancestral e recusa arquivos fora da declaração. Mesmo 
 
 ## Criar e alterar com comparação e troca (CAS)
 
-- Confira o SHA do pai com `git ls-remote --refs origin refs/heads/codex/reversa-central`. Faça fetch da referência e confirme a mesma posição. Copie para uma pasta temporária vazia apenas `check.mjs`, `transition.mjs`, `rito.mjs` e `colaboracao.mjs` da mesma distribuição confiável. Do pai, leia `git ls-tree <pai>:.reversa/central` e copie para essa pasta os bytes de **todos** os blobs regulares `<id>.json` usando `git cat-file blob <hash>`, sem converter finais de linha. Nunca execute módulos vindos da fila.
+- Confira o SHA do pai com `git ls-remote --refs origin refs/heads/codex/reversa-central`. Faça fetch da referência e confirme a mesma posição. Copie para uma pasta temporária vazia apenas `check.mjs`, `transition.mjs`, `rito.mjs`, `colaboracao.mjs` e `escopo.mjs` da mesma distribuição confiável. Do pai, leia `git ls-tree <pai>:.reversa/central` e copie para essa pasta os bytes de **todos** os blobs regulares `<id>.json` usando `git cat-file blob <hash>`, sem converter finais de linha. Nunca execute módulos vindos da fila.
 - Monte `fila` com `pai` e `arquivos`, o mapa de cada ID sem extensão para o hash Git do blob. Na primeira leitura, a caixa só aceita a fila sem tarefas quando há um único commit raiz contendo apenas o marcador README.md exato criado por init-central. Preserve o marcador e inicie o mapa vazio. De dentro da pasta isolada, envie o JSON da consulta pela entrada padrão de `node check.mjs --fila`. Em cada escrita, use `node transition.mjs <id> nova` para a primeira entrada ou `node transition.mjs <id> <versao>` com o SHA-256 devolvido por `node check.mjs <id>` para alterações. A versão do arquivo é distinta da versão do plano e do hash Git.
 - Confira o diff. Em um índice Git isolado baseado no pai, substitua somente `.reversa/central/<id>.json` pelos bytes gerados. Crie um único filho do pai e publique apenas mediante autorização, com `git push origin <filho>:refs/heads/codex/reversa-central`, sem forçar. Confira antes que `<filho>` tem esse único pai. [`publicar.mjs`](#gravar-com-menos-espera) faz essa sequência e é o caminho recomendado. Releia o remoto, o registro e a titularidade antes de executar a ação. Reconstrua o mapa a cada operação. Se a posição mudou, houve timeout, trava ou efeito incerto, reconcilie antes de qualquer nova tentativa. Nunca repita trabalho por silêncio.
 
@@ -527,7 +534,7 @@ Na etapa `revisao`, marque o pedido `auditar` com `tecnico: true` e vincule a re
 
 ## Ciclo V4
 
-A titular declara arquivos e módulos em `colaboracao` com evento `abrir` antes da primeira reserva paralela. Use a operação recomendada e a identificação da conversa. Nenhuma reserva ocupada expira por tempo. Em transferências, confira `pedir`, `entregar` e `confirmar`. Para uma saída sem destinatário, concilie o que está ativo e registre `sair`. Se a conversa fechou sem saída, siga a [retomada](#retomar-uma-conversa-fechada). A sucessora só prossegue após `assumir` com chave e prova vigentes, publicação condicional e releitura.
+A titular declara arquivos e módulos em `colaboracao` com evento `abrir` antes da primeira reserva paralela. Use a operação recomendada e a identificação da conversa. Nenhuma reserva ocupada expira por tempo. Em transferências, confira `pedir`, `entregar` e `confirmar`. Para uma saída sem destinatário, concilie o que está ativo e registre `sair`. Há três caminhos: transferência combinada termina em `confirmar`, conversa interrompida em `retomar` e saída registrada em `assumir`. Neste último, a sucessora só prossegue após `assumir` com chave e prova vigentes, publicação condicional e releitura.
 
 Em cada etapa de execução, registre `reserva` com fila completa, plano, versão, pausa, capacidade, autor, executor, ação única, etapa, skill, plataforma, modelo, natureza, esforço, acesso verificado e próximo passo. Registre o `relato` do executor com a mesma ação, base, etapa, skill, SHA e prova de entrega inédita. Confira a execução antes do `retorno` com `provaEntrega` e prova própria. Em caso de divergência registre `pendencia`. Só declare modelo e esforço efetivamente observados com suas fontes.
 

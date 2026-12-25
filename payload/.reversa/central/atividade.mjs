@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,7 @@ export function atividade(sessao, { casa = homedir(), agora = Date.now() } = {})
   return { estado: agora - ultima < 900000 ? "ativa" : "parada", ultima: new Date(ultima).toISOString(), agentes };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {
   try {
     if (process.argv.length !== 3) throw Error();
     console.log(JSON.stringify(atividade(process.argv[2])));

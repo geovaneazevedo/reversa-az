@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "
 import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, impedimentoExecutor, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
-import { conferirModo, registrarPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
+import { conferirModo, conferirVolta, registrarPedido, temPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
 
 function diagnosticar(acesso, area, leitura) {
   const faltas = [];
@@ -121,9 +121,12 @@ function transicao(tarefa, op) {
   if (tipo === "colaboracao") {
     if (atual.continuidade) conferirPlano(atual.continuidade, op);
     const fila = lerFila(op.fila, check, true);
-    if (["abrir", "assumir", "retomar"].includes(op.evento)) registrarPedido(tarefa, fila, op);
+    if (["abrir", "assumir", "confirmar", "retomar"].includes(op.evento)) registrarPedido(tarefa, fila, op);
+    if (op.evento === "pedir") conferirVolta(tarefa, atual, fila, op);
     return exigirV8().registrar(tarefa, op, atual, fila);
   }
+  if (tarefa.pedidos && ["reserva", "operador", "candidato", "fechar", "continuidade"].includes(tipo) && !temPedido(tarefa, autor))
+    throw Error("Fora do pedido desta conversa");
   if (atual.colaboracao) exigirV8().autorizar(atual.colaboracao, op);
   if (tipo === "continuidade") return registrar(tarefa, op, atual);
   if (tipo === "retorno" && (atual.espera || op.pausa === true)) throw Error("Resolva a espera antes do retorno");

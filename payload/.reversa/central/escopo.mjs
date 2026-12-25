@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { check, identidade } from "./check.mjs";
 import { lerFila, lerJson, titularLegada } from "./rito.mjs";
@@ -10,10 +10,11 @@ function resumir({ tarefa: t, atual }) {
   const v = atual.colaboracao, etapa = atual.seguinte ?? t.etapa;
   const titular = v?.titular ?? titularLegada(t);
   const datas = [...t.eventos, ...(t.colaboracao ?? []), ...(t.continuidade?.historico ?? [])].map(e => e.at);
-  const situacao = atual.estado === "concluida" ? "concluida"
+  const h = t.continuidade?.historico.at(-1), substituta = h?.evento === "substituicao" ? h.por : undefined;
+  const situacao = atual.estado === "concluida" ? "concluida" : substituta ? "substituida"
     : decisao.includes(etapa) || atual.espera === "Aguardar resposta" || atual.espera === "Pausa do operador" ? "aguardando"
     : atual.pendentes.length ? "andamento" : titular && !v?.saida ? "parada" : "livre";
-  return { id: t.id, objetivo: t.objetivo, pedido: t.pedidos?.at(-1)?.resumo, etapa, situacao, conversa: titular?.autor,
+  return { id: t.id, substituta, objetivo: t.objetivo, pedido: t.pedidos?.at(-1)?.resumo, etapa, situacao, conversa: titular?.autor,
     ultima: datas.sort().at(-1), ponto: t.eventos.findLast(e => e.ponto)?.ponto, pendencias: t.pendencias, proxima: t.proxima };
 }
 
@@ -25,9 +26,11 @@ export function minhas(fila, autor) {
     // Quem passou a tarefa adiante não responde mais por ela.
     if (!r.conversa ? !item.tarefa.pedidos?.some(p => identidade(p.conversa) === eu) : identidade(r.conversa) !== eu) continue;
     tarefas.push(r);
+    if (r.substituta && fila.itens.get(r.substituta)?.atual.estado !== "concluida")
+      pendencias.push({ id: r.id, descricao: "Substituída por outra tarefa em aberto", sucessora: r.substituta });
     for (const p of r.pendencias ?? []) pendencias.push({ id: r.id, ...p });
   }
-  return { tarefas, pendencias, terminado: tarefas.length > 0 && tarefas.every(t => t.situacao === "concluida") };
+  return { tarefas, pendencias, terminado: tarefas.length > 0 && tarefas.every(t => ["concluida", "substituida"].includes(t.situacao)) };
 }
 
 export function projeto(fila) {
@@ -35,7 +38,7 @@ export function projeto(fila) {
   const grupo = { andamento: "andamento", parada: "paradas", livre: "livres", aguardando: "aguardando" };
   for (const item of fila.itens.values()) {
     const t = resumir(item);
-    if (t.situacao !== "concluida") r[grupo[t.situacao]].push(t);
+    if (grupo[t.situacao]) r[grupo[t.situacao]].push(t);
   }
   return r;
 }
@@ -50,7 +53,7 @@ export function buscar(fila, assunto) {
   }).map(resumir).sort((a, b) => (a.situacao === "concluida") - (b.situacao === "concluida") || (a.ultima < b.ultima ? 1 : -1));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {
   const [modo, valor, extra] = process.argv.slice(2);
   try {
     if (extra !== undefined || (modo === "--projeto" ? valor !== undefined : !valor?.trim())) throw Error("Confira a consulta");

@@ -1,33 +1,45 @@
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
+import { join } from "node:path";
 
-function vivo(pid) {
-  if (!Number.isSafeInteger(pid) || pid < 1) return false;
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+// Um PID anterior à última inicialização do computador pertence a outro processo.
+function vivo(arquivo, pid) {
+  if (statSync(arquivo).mtimeMs < Date.now() - uptime() * 1000 - 60000) return false;
+  if (!Number.isSafeInteger(pid) || pid < 1) return true;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== "ESRCH"; }
 }
 
-function tentar(arquivo) {
+// A trava é uma pasta com um arquivo de nome único por dono, criada pronta por um rename.
+// Retirar o arquivo de um processo encerrado nunca atinge outro dono, e rmdir só apaga pasta vazia.
+function tentar(trava) {
+  const dono = process.pid + "-" + randomUUID(), pronta = trava + "." + dono;
+  mkdirSync(pronta, { mode: 0o700 });
   try {
-    writeFileSync(arquivo, String(process.pid), { flag: "wx", mode: 0o600 });
-    return true;
+    writeFileSync(join(pronta, dono), "");
+    renameSync(pronta, trava);
+    return () => { try { unlinkSync(join(trava, dono)); rmdirSync(trava); } catch {} };
   } catch (e) {
-    if (!["EEXIST", "EPERM", "EBUSY"].includes(e.code)) throw e;
+    rmSync(pronta, { recursive: true, force: true });
+    if (!["EEXIST", "ENOTEMPTY", "EPERM", "EACCES", "EBUSY"].includes(e.code)) throw e;
   }
   try {
-    const dono = readFileSync(arquivo, "utf8");
-    // Arquivo vazio pode ser uma trava sendo escrita agora.
-    if (dono && !vivo(Number(dono))) unlinkSync(arquivo);
+    for (const nome of readdirSync(trava)) {
+      const dono = join(trava, nome);
+      if (!vivo(dono, Number(nome.split("-")[0]))) unlinkSync(dono);
+    }
+    rmdirSync(trava);
   } catch {}
-  return false;
 }
 
-// Fila de cortesia entre processos do mesmo computador. A proteção dos dados
-// continua no Git, que recusa um commit sem o pai exato.
-export async function ocupar(arquivos, esperaMs) {
+// Devolve a função que libera a trava, ou undefined se a espera terminar.
+export async function ocupar(travas, esperaMs) {
   const fim = Date.now() + esperaMs;
   for (;;) {
-    for (const arquivo of arquivos) if (tentar(arquivo)) return () => {
-      try { if (readFileSync(arquivo, "utf8") === String(process.pid)) unlinkSync(arquivo); } catch {}
-    };
+    for (const trava of travas) {
+      const liberar = tentar(trava);
+      if (liberar) return liberar;
+    }
     if (Date.now() >= fim) return;
     await new Promise(ok => setTimeout(ok, 100 + Math.random() * 150));
   }

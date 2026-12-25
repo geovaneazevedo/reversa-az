@@ -51,6 +51,7 @@ const formas = { defeito: "vermelho", regra: "vermelho", refatoracao: "ponte",
   tela: "sem teste", texto: "sem teste", config: "sem teste", cola: "sem teste" };
 
 export function conferirFormato(t) {
+  if (t.expresso !== undefined && (t.rito !== 4 || t.tipo !== "implementacao")) throw Error("O rito expresso serve só para implementação");
   if (t.rito === 4) return;
   if ((t.rito !== undefined && t.rito !== 3) || t.ciclo === true || t.tipo === "implementacao")
     throw Error("Nova implementação ou extração exige rito 4");
@@ -108,7 +109,7 @@ export function conferirRito(t) {
   const ordem = etapas(t);
   // A atribuição atual de uma sucessora não altera a autoria das etapas anteriores.
   const autores = new Set();
-  if (!t.colaboracao?.some(e => ["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined))
+  if (!t.colaboracao?.some(e => ["confirmar", "assumir", "retomar"].includes(e.evento) && e.executor !== undefined))
     autores.add(identidade(t.responsavel));
   const provas = new Set();
   const candidatos = new Set();
@@ -290,12 +291,27 @@ export function conferirTitularLegada(t, op) {
 export function registrarPedido(t, fila, op) {
   const { pedido: p, autor, plataforma } = op;
   // Entrada, abertura e assunção pela mesma conversa usam um só registro.
-  if (p === undefined && text(autor) && t.pedidos?.some(x => identidade(x.conversa) === identidade(autor))) return;
+  if (p === undefined && temPedido(t, autor)) return;
+  // A titular de uma tarefa anterior à 8.17 segue sem novo pedido.
+  if (p === undefined && op.evento === "abrir" && !t.pedidos && text(autor) && titularLegada(t)?.autor === autor) return;
   if (!plataformaValida(plataforma) || !text(autor) || !p || Object.keys(p).sort().join() !== "origem,prova,resumo" || p.origem !== "Operador" ||
       !exigirV8().seguro(p.resumo) || !exigirV8().seguro(p.prova))
     throw Error("Registre o pedido do operador feito nesta conversa, com resumo sem dados sensíveis e prova");
   if (pedidoAlheio(fila, p.prova, autor)) throw Error("Este pedido pertence a outra conversa");
+  if (t.pedidos?.some(x => identidade(x.prova) === identidade(p.prova))) return;
   (t.pedidos ??= []).push({ ...p, conversa: autor, plataforma, at: new Date().toISOString() });
+}
+
+export const temPedido = (t, autor) => text(autor) && Boolean(t.pedidos?.some(p => identidade(p.conversa) === identidade(autor)));
+
+// Quem já perdeu a titularidade não interrompe a sucessora sem um pedido posterior do operador.
+export function conferirVolta(t, atual, fila, op) {
+  const eu = identidade(op.autor ?? ""), titular = atual.colaboracao?.titular;
+  if (!titular || identidade(titular.autor) === eu ||
+      ![...t.colaboracao, ...t.eventos.filter(e => e.tipo === "reserva")].some(e => identidade(e.autor) === eu)) return;
+  if (!op.pedido || t.pedidos?.some(p => identidade(p.prova) === identidade(op.pedido.prova ?? "")))
+    throw Error("Esta conversa já passou a tarefa adiante. Registre um novo pedido do operador");
+  registrarPedido(t, fila, op);
 }
 
 export function pedidoAlheio(fila, prova, conversa) {

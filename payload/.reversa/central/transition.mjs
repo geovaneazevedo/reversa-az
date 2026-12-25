@@ -239,6 +239,9 @@ function transicao(tarefa, op) {
     if (atual.bloqueios.length || atual.dependencias.length || (atual.estado === "aguardando" && !pendencia))
       throw Error("Resolva a espera antes de avançar");
     if (tipo === "pendencia") {
+      // A entrega da CLI não pode ser refeita. Contestá-la aqui deixaria a ação sem saída.
+      if (origem?.pedido !== undefined && eventos.some(e => e.tipo === "relato" && e.acao === acao && e.situacao === "entrega"))
+        throw Error("O parecer já foi entregue. Registre o retorno. Se discordar, leve um novo candidato à revisão");
       tarefa.estado = "aguardando";
       eventos.push({ ...base, tipo, acao, prova });
     } else {

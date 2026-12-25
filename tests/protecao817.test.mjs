@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { aberta, bancada, exec, haMin, pedido, plano, tarefa, tarefaEmRevisao } from './apoio817.mjs'
+import { aberta, bancada, exec, haMin, hash, pedido, plano, tarefa, tarefaEmRevisao } from './apoio817.mjs'
 import { comum, remoto, reserva, relato } from './remoto817.mjs'
 
 const nova='chat-2', dest={autor:nova,plataforma:'claude'}
@@ -388,7 +388,9 @@ test('8.17 quem registrou saída deixa de responder pela tarefa',t=>{
 
 test('8.17 parecer da CLI entregue durante o aviso não conta como atividade da titular',t=>{
   const {tarefa:o}=tarefaEmRevisao(false,'az89-codex','codex'), resposta=o.colaboracao.pop(), b=bancada(t,[o])
-  pedir(b); recuar(b); const x=b.ler('a'); x.colaboracao.push({...resposta,prova:'monitor/'+'a'.repeat(64),at:haMin(1)}); b.salvar(x)
+  pedir(b); recuar(b); const x=b.ler('a'); x.colaboracao.push({...resposta,prova:'monitor/'+hash(JSON.stringify(['a','rev'])),at:haMin(1)}); b.salvar(x)
+  // Prova com o formato certo e o código de outra tentativa é atividade comum.
+  const falso=bancada(t,[JSON.parse(JSON.stringify(x).replaceAll(hash(JSON.stringify(['a','rev'])),'a'.repeat(64)))]); assert.match(retomar(falso,{},1),/atividade recente/i)
   retomar(b); assert.equal(b.ler('a').colaboracao.at(-1).evento,'retomar')
 })
 
@@ -422,4 +424,50 @@ test('8.17 parecer aprovado já entregue passa para a nova titular sem outra rev
     b.colaborar('a',{evento:'recursos',autor:nova,arquivos:['docs/a'],modulos:['a'],prova:'rec/1'})
     assert.equal(b.run(['check.mjs','a'],{}).seguinte,'ci')
   }
+})
+
+// Revisão da CLI respondida e relatada, com acesso só de leitura.
+function entregue(veredito) {
+  const {sha,tarefa:o}=tarefaEmRevisao(false,'az89-codex','codex'), r=o.eventos.at(-1), resposta=o.colaboracao.at(-1)
+  r.acesso={turno:'t',area:'copia-a',leitura:true,escrita:false,git:'dispensado',testes:'dispensado',prova:'ac/revisao'}; resposta.veredito=veredito
+  o.eventos.push({at:r.at,autor:'az89-codex',etapa:'revisao',proxima:'x',acao:'revisao',skill:'controle-revisao',tipo:'relato',base:sha,sha,situacao:'entrega',prova:resposta.prova,veredito})
+  return {sha,o}
+}
+
+test('8.17 aprovação contestada por pendência não prende a tarefa na retomada',t=>{
+  const {o}=entregue('aprovado'), b=bancada(t,[o]), pend={tipo:'pendencia',autor:'chat-1',acao:'revisao',etapa:'revisao',proxima:'Rever',prova:'pend/1'}
+  assert.match(b.mudar('a',pend,1),/registre o retorno/i)
+  // Registro deixado por versão anterior.
+  const manual=JSON.parse(JSON.stringify(tarefaEmRevisao(true).tarefa).replaceAll('reprovado','aprovado'))
+  for(const antiga of [o,manual]) {
+    const x=JSON.parse(JSON.stringify(antiga)); x.eventos.push({...pend,at:x.eventos.at(-1).at}); x.estado='aguardando'
+    const c=bancada(t,[x]); pedir(c,nova,{},2); recuar(c); retomar(c)
+    assert.equal(c.ler('a').eventos.at(-1).tipo,'cancelamento')
+    c.colaborar('a',{evento:'recursos',autor:nova,arquivos:['docs/a'],modulos:['a'],prova:'rec/1'})
+    c.mudar('a',{tipo:'continuidade',evento:'substituir-executor',autor:nova,plataforma:'claude',executor:'revisor-2',etapa:'revisao',
+      anterior:'revisao',acao:'rev-2',proxima:'Revisar',motivo:'Aprovação contestada',origem:'Operador',prova:'sub/1'})
+    c.mudar('a',{tipo:'reserva',autor:nova,etapa:'revisao',acao:'rev-2',skill:'controle-revisao',executor:'revisor-2',plataforma:'claude',modo:'subagentes',
+      modelo:'demo',natureza:'rotina',esforco:'medio',proxima:'x',acesso:{turno:'t2',area:'copia-a',leitura:true,escrita:false,git:'dispensado',testes:'dispensado',prova:'ac/2'}})
+    assert.equal(c.ler('a').eventos.at(-1).acao,'rev-2')
+  }
+})
+
+test('8.17 parecer transferido não ocupa a CLI de outra tarefa',t=>{
+  for(const veredito of ['aprovado','reprovado']) {
+    const {o}=entregue(veredito), d=JSON.parse(JSON.stringify(entregue(veredito).o).replaceAll('b'.repeat(40),'c'.repeat(40)).replaceAll('ramo-a','ramo-d').replaceAll('copia-a','copia-d').replaceAll('docs/a','docs/d').replace('"modulos":["a"]','"modulos":["d"]'))
+    d.id='d'; const acesso={...d.eventos.at(-2).acesso,prova:'ac/nova'}; d.eventos.splice(-2); d.colaboracao.pop()
+    const b=bancada(t,[o,d]); pedir(b); recuar(b); retomar(b)
+    b.mudar('d',{tipo:'reserva',autor:'chat-1',etapa:'revisao',acao:'rev-d',pedido:'rev',skill:'controle-revisao',executor:'az89-codex',plataforma:'codex',modo:'subagentes',
+      modelo:'demo',natureza:'rotina',esforco:'medio',proxima:'x',acesso})
+    assert.equal(b.ler('d').eventos.at(-1).tipo,'reserva')
+  }
+})
+
+test('8.17 monitor e retomada reconhecem a mesma rota técnica',async()=>{
+  const {rotaTecnica}=await import(url('colaboracao.mjs')), h=x=>hash(x), key=h(JSON.stringify(['a','rev'])), rota=h('az89/'+key)
+  const p={tecnico:true,chave:'rev',autor:'chat-1',plataforma:'claude',assunto:'x',sha:'s',destino:{autor:'az89-codex',plataforma:'codex'}}
+  const q={...p,chave:'alternativa-'+rota,destino:{autor:'az89-interno-'+rota.slice(0,24),plataforma:'claude'}}, v={pedidos:[p,q]}
+  assert.equal(rotaTecnica('a',v,p).codigo,key); assert.equal(rotaTecnica('a',v,q).codigo,rota); assert.equal(rotaTecnica('a',v,q).origem,p)
+  for(const x of [{...q,destino:{...q.destino,autor:'az89-interno-outro'}},{...q,chave:'alternativa-'+'a'.repeat(64)},{...p,destino:{autor:'az89-pessoa',plataforma:'codex'}},{...p,plataforma:'codex'}])
+    assert.equal(rotaTecnica('a',v,x),undefined)
 })

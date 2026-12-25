@@ -8,7 +8,7 @@ Cada conversa fica no [escopo pedido nela](payload/.reversa/central/README.md#es
 
 Sem reescrita da fila. Tarefas em andamento continuam com a titular atual. **Novas entradas exigem `pedido` e novos fechos exigem `pendencias`.** Clientes anteriores leem esses campos, mas recusam a fila se encontrarem `retomar`, um aviso substituído ou `expresso`. Atualize o monitor externo e as cópias em uso antes desses recursos. As cópias externas do monitor seguem com os mesmos arquivos. `publicar.mjs` exige Git 2.36 ou mais novo. Em uma versão anterior ele para antes de enviar e informa o motivo.
 
-Limites conhecidos, anteriores a esta versão: uma tarefa antiga sem titular e sem `pedidos` ainda aceita `reserva` direta de qualquer conversa, embora `--ciclo` responda “Fora do pedido desta conversa”. `check.mjs`, `monitor.mjs` e `vigia.mjs` não executam quando chamados por uma junção de pastas. Use o caminho real.
+Limites conhecidos, anteriores a esta versão: uma tarefa antiga sem titular e sem `pedidos` ainda aceita `reserva` direta de qualquer conversa, embora `--ciclo` responda “Fora do pedido desta conversa”. `check.mjs`, `monitor.mjs` e `vigia.mjs` não executam quando chamados por uma junção de pastas. Use o caminho real. Limites desta versão: se o aviso de retomada chegar logo depois da reserva de consumo, o modelo não é chamado, mas a tentativa conta no dia e pede conciliação. Uma fila editada à mão que repita a chave de uma ação já indicada é recusada na leitura.
 
 ## v8.16.0
 

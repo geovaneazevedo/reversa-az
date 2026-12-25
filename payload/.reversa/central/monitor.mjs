@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { check, versao } from "./check.mjs";
 import { conferirTentativas, restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
-import { conflito, registrar, validarArtefato } from "./colaboracao.mjs";
+import { alternativa, codigoTentativa as codigo, conflito, registrar, rotaTecnica, validarArtefato } from "./colaboracao.mjs";
 import { autenticado, parecer, revisao, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
 
 const ref = "refs/heads/codex/reversa-central";
@@ -38,7 +38,6 @@ function conciliacao(pasta, nonce) {
 const ledger = ".reversa/monitor/";
 const dia = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 const demandar = ok => { if (!ok) throw Error("Reconfira destino, versão, autorização e estado da Central."); };
-const codigo = (id, chave) => versao(JSON.stringify([id, chave]));
 const identidade = p => versao(JSON.stringify(p));
 const cliente = p => p.destino?.plataforma;
 const outraCLI = p => cliente(p)==="codex" ? "claude" : "codex";
@@ -296,7 +295,6 @@ function material(g,p) {
 
 // O repositório nunca decide o que enviar. O aceite local vincula os bytes
 // integrais da comparação, a reserva, a revisão e os dois destinos possíveis.
-const alternativa=key=>versao("az89/"+key);
 function pacote(g,s,p) {
   const base=s.colaboracao.analise?.base;
   demandar(candidato(base) && base!==p.sha && !s.colaboracao.analise.reconferir &&
@@ -332,14 +330,9 @@ function pedidos(fila) {
         continue;
       }
       if (v.pedidoTecnico!==p.chave) continue;
-      const interna=p.destino.autor?.startsWith("az89-interno-");
-      let origem=p;
-      if(interna) {
-        origem=v.pedidos.find(q=>q.tecnico && q.destino.autor==="az89-"+cliente(q) &&
-          q.sha===p.sha && q.autor===p.autor && q.assunto===p.assunto &&
-          p.chave==="alternativa-"+alternativa(codigo(id,q.chave)));
-        if(!origem || origem.plataforma===cliente(origem) || cliente(p)!==outraCLI(origem) || p.destino.autor!=="az89-interno-"+p.chave.slice(12,36)) continue;
-      } else if(p.plataforma===cliente(p) || p.destino.autor!=="az89-"+cliente(p)) continue;
+      const rota=rotaTecnica(id,v,p);
+      if(!rota) continue;
+      const {origem,interna}=rota;
       const d=s.retomada.find(x=>x.acao===p.acao);
       const r=t.eventos.find(e=>e.tipo==="reserva" && e.acao===p.acao);
       // O aviso de retomada impede outra revisão, mas não a entrega de uma tentativa já paga.

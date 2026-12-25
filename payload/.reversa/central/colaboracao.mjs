@@ -252,8 +252,10 @@ export function reconstruir(t) {
       }
       if (x.tipo === "relato" && x.situacao === "entrega") {
         const p = v.pedidos.find(p => p.acao && p.acao === x.acao);
-        // Um relato não repete prova. Se a da resposta já foi usada em outro, a transcrição leva uma nova.
-        const usada = t.eventos.slice(0, posicao - 1).some(y => y.tipo === "relato" && y.prova.trim() === p?.resposta?.prova.trim());
+        // Um relato não repete prova. Se a da resposta já foi usada em outro, a primeira transcrição leva uma nova. Não há segunda.
+        const relatos = t.eventos.slice(0, posicao - 1).filter(y => y.tipo === "relato");
+        const usada = relatos.some(y => y.prova.trim() === p?.resposta?.prova.trim()) &&
+          !relatos.some(y => y.acao === x.acao && y.situacao === "entrega");
         if (p) exigir(p.resposta && p.resposta.autor === x.autor && (usada || p.resposta.prova === x.prova) &&
           p.resposta.veredito === x.veredito && p.sha === x.sha, "Confira a resposta da revisão reservada");
       }
@@ -431,12 +433,13 @@ function encerrarReservas(t, op, atual) {
       "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador");
   }
   const at = new Date().toISOString();
-  // Um parecer já dado segue para o recibo da nova titular. A pendência posterior à última entrega a invalida, mesmo com relatos depois.
-  // Sem relato de entrega, conta a partir da resposta aprovada. A reprovação sempre segue.
+  // Um parecer já dado segue para o recibo da nova titular. A pendência posterior à aprovação a invalida, mesmo com relatos depois.
+  // No pedido técnico conta a partir da resposta do revisor, não da transcrição. A reprovação sempre segue.
   const contestada = acao => {
     const entrega = t.eventos.findLastIndex(x => x.tipo === "relato" && x.acao === acao && x.situacao === "entrega");
     const resposta = atual.colaboracao.pedidos.find(p => p.tecnico && p.acao === acao)?.resposta;
-    const inicio = entrega >= 0 ? entrega : resposta?.veredito === "aprovado" ? resposta.posicao : t.eventos.length;
+    const inicio = resposta ? (resposta.veredito === "aprovado" ? resposta.posicao : t.eventos.length) :
+      entrega >= 0 ? entrega : t.eventos.length;
     return t.eventos.slice(inicio).some(x => x.tipo === "pendencia" && x.acao === acao);
   };
   const avaliada = acao => !contestada(acao) && (atual.colaboracao.pedidos.some(p => p.tecnico && p.acao === acao && p.resposta) ||

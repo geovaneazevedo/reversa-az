@@ -517,3 +517,24 @@ test('8.17 pendência depois da resposta ainda sem relato contesta a aprovação
     assert.equal(b.ler('a').eventos.at(-1).tipo,fim)
   }
 })
+
+test('8.17 aprovação contestada não volta a valer com outra transcrição da mesma resposta',t=>{
+  const {sha,o}=entregue('aprovado'), pend={tipo:'pendencia',autor:'chat-1',acao:'revisao',etapa:'revisao',proxima:'Rever',prova:'pend/1',at:o.eventos.at(-1).at}
+  const relato={tipo:'relato',autor:'az89-codex',etapa:'revisao',acao:'revisao',base:sha,sha,situacao:'entrega',skill:'controle-revisao',prova:'p/nova',veredito:'aprovado'}
+  // Já entregue e contestada em versão anterior: a mesma resposta não gera segunda entrega.
+  const x=JSON.parse(JSON.stringify(o)); x.eventos.push(pend); x.estado='aguardando'
+  assert.match(bancada(t,[x]).mudar('a',relato,1),/confira a resposta/i)
+  // Contestada antes da primeira transcrição: transcrever depois não apaga a contestação.
+  const y=JSON.parse(JSON.stringify(o)), entrega=y.eventos.pop(); y.eventos.push(pend,entrega); y.estado='aguardando'
+  const b=bancada(t,[y]); pedir(b,nova,{},2); recuar(b); retomar(b)
+  assert.equal(b.ler('a').eventos.at(-1).tipo,'cancelamento')
+})
+
+test('8.17 depois da resposta técnica só cabe o retorno, não a pendência',t=>{
+  for(const veredito of ['aprovado','reprovado']) {
+    const o=JSON.parse(JSON.stringify(tarefaEmRevisao(false).tarefa).replaceAll('reprovado',veredito)), b=bancada(t,[o])
+    assert.match(b.mudar('a',{tipo:'pendencia',autor:'chat-1',acao:'revisao',etapa:'revisao',proxima:'Rever',prova:'pend/1'},1),/registre o retorno/i)
+  }
+  const {tarefa:o}=tarefaEmRevisao(false); o.colaboracao.pop()
+  bancada(t,[o]).mudar('a',{tipo:'pendencia',autor:'chat-1',acao:'revisao',etapa:'revisao',proxima:'Rever',prova:'pend/1'},2)
+})

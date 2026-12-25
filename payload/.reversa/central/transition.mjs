@@ -213,7 +213,7 @@ function transicao(tarefa, op) {
     tarefa.estado = "aberta";
     const { turno, area, escrita, git, testes } = acesso;
     eventos.push({ ...base, tipo, acao, base: tarefa.refs.sha, auditoriaProduto: op.auditoriaProduto,
-      ...selecao, executor: executor.trim(), acesso: { turno, area, escrita, git, testes, ...(leitura && { leitura }), prova: evidencia } });
+      vagasAutorizadas: op.vagasAutorizadas, ...selecao, executor: executor.trim(), acesso: { turno, area, escrita, git, testes, ...(leitura && { leitura }), prova: evidencia } });
   } else if (tipo === "candidato") {
     if (atual.aguardar || !candidato(sha) || sha === tarefa.refs.sha || !text(prova))
       throw Error("Conferir o novo candidato e as pendências");

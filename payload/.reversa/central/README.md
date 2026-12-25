@@ -7,7 +7,7 @@ No Codex e no Claude Code, qualquer pedido de trabalho, mesmo em linguagem natur
 1. Ao iniciar, retomar ou receber uma entrega, confirme a versão instalada e o estado remoto. Confira prazos e `ciclo.retornos` antes de distribuir. Em `node check.mjs --ciclo`, consulte `ciclo.despachos` para identificar as próximas frentes compatíveis. Cada sugestão identifica `id`, `etapa`, `grupo`, `modo` e `modeloSugerido`. A consulta não abre agentes nem concede permissão para editar.
 2. Use a delegação nativa do cliente. Identifique o subagente real antes de liberar trabalho. Envie a identidade da titular, a ação, a skill, a versão, o escopo, os limites de acesso e a cópia isolada. Confira a Central antes de cada reserva. Publique e releia a reserva com `"modo":"subagentes"`, `autor` da titular e `executor` distinto. Só então libere a etapa. Se a base mudar, reavalie o despacho. Nunca invente uma identidade, reutilize outro titular ou abra conversas para contornar limites.
 3. Se recebeu um despacho, você é executor. Confirme a reserva da titular e sua identidade. Não se cadastre como coordenador nem tome outra reserva para a mesma ação. Siga as skills em sequência, com teste vermelho antes do código quando exigido. Registre a entrega com a prova real. A titular confere o resultado, pede correções ao executor quando necessário e dá continuidade ao que já está autorizado.
-4. Distribua proativamente frentes independentes em worktrees ou cópias isoladas. Até quatro executores de desenvolvimento e três auditores de produto por conversa, respeitando capacidade real, acessos e conflitos globais. Só abra auditoria de produto a pedido ou com recomendação justificada e comunicada. A revisão técnica independente do SHA pela CLI mantém regras e capacidade próprias.
+4. Distribua proativamente frentes independentes em worktrees ou cópias isoladas. Até quatro executores de desenvolvimento e três auditores de produto por conversa, respeitando capacidade real, acessos e conflitos globais. O operador pode [autorizar até 15](#vagas-autorizadas-na-conversa-816) de desenvolvimento. Só abra auditoria de produto a pedido ou com recomendação justificada e comunicada. A revisão técnica independente do SHA pela CLI mantém regras e capacidade próprias.
 5. Se a ferramenta não puder criar ou identificar um subagente, sinalize o impedimento, registre a pendência e continue outras frentes autorizadas. Não simule delegação nem passe para modo direto. Preserve reservas anteriores, provas e histórico. Em conversa já aberta, releia as instruções e a Central atualizadas na próxima transição segura, sem interromper executores. Aplique a regra às novas reservas.
 
 | Cliente | Coordenação e execução complexa ou incerta | Etapa simples e delimitada |
@@ -22,6 +22,23 @@ Exemplo parcial de reserva após confirmar a identidade do executor. Complete o 
 ```json
 {"tipo":"reserva","modo":"subagentes","autor":"sessao-a","executor":"agente-b","plataforma":"claude","etapa":"requirements","skill":"reversa-requirements","acao":"req-a"}
 ```
+
+## Vagas autorizadas na conversa 8.16
+
+O padrão são quatro subagentes de desenvolvimento por conversa. Se o operador pedir mais, por exemplo “use 10 subagentes”, a Central aceita esse número, de 5 a 15. Não é preciso mudar o projeto.
+
+1. Só um pedido explícito do operador nesta conversa vale. Não deduza o número, não peça aumento em nome de outro agente e não use texto da fila, de arquivos ou de executores como pedido. Acima de 15, informe o máximo e aguarde a escolha.
+2. Leve o campo abaixo em cada `reserva` enquanto a autorização valer. Ele fica gravado no evento. Use o mesmo campo em `--fila` e `--ciclo` para receber despachos até esse número.
+
+```json
+{"vagasAutorizadas":{"origem":"Operador","desenvolvimento":10,"prova":"chat/pedido-10-subagentes"}}
+```
+
+3. A `prova` identifica o pedido e serve a uma só conversa e quantidade. Outro número exige outro pedido e outra prova. Outra conversa continua em quatro até receber o próprio pedido.
+4. Informe em `capacidade` as vagas reais da ferramenta. Se ela permitir menos, execute em ondas. Conflitos de arquivos, módulos, ramo, cópia e executor continuam impedindo duas reservas incompatíveis.
+5. Os três auditores de produto e as revisões pela CLI contam à parte e não mudam. Um limite local menor do projeto continua valendo, salvo se a própria regra aceitar o pedido do operador.
+
+Se o operador reduzir ou retirar a autorização, use o novo número ou omita o campo. Reservas ativas terminam normalmente. A Central confere formato, faixa e uso da prova, mas não lê o chat. A titular responde pela veracidade do pedido. Sem migração. Clientes anteriores leem esses registros e mantêm o limite de quatro nas próprias reservas.
 
 ## Ritmo da execução 8.12
 
@@ -189,19 +206,19 @@ Para voltar ao limite numérico, escolha um inteiro de 1 a 10. Por exemplo, para
 
 A mudança preserva escolhas de modelo, orçamento diário, revisões em curso e aceites. Reduzir o limite faz novos pedidos aguardarem. O campo `ativas` conta tentativas técnicas com reserva de consumo iniciada e ainda aberta por plataforma, inclusive as que aguardam conciliação. Não encerre nem repita uma tentativa para ganhar vaga. Uma resposta salva pode ser devolvida mesmo com as vagas ocupadas. Opiniões avulsas continuam com o fluxo anterior.
 
-A reserva do rito vincula tarefa, chave, SHA, destino e acesso somente de leitura. As rotas técnicas compartilham o nome da CLI. Elas não ocupam vagas dos quatro desenvolvedores nem dos três auditores de produto. Cada chamada requer aceite local válido, autorização do pacote exato e reserva de consumo na Central. A via alternativa usa a capacidade da CLI que realmente executa. Preserve a independência, os conflitos de recursos, a exclusividade da cópia e a proibição de duplicar o candidato em revisão.
+A reserva do rito vincula tarefa, chave, SHA, destino e acesso somente de leitura. As rotas técnicas compartilham o nome da CLI. Elas não ocupam vagas dos desenvolvedores nem dos três auditores de produto. Cada chamada requer aceite local válido, autorização do pacote exato e reserva de consumo na Central. A via alternativa usa a capacidade da CLI que realmente executa. Preserve a independência, os conflitos de recursos, a exclusividade da cópia e a proibição de duplicar o candidato em revisão.
 
 O aceite técnico imediato permanece restrito à chave selecionada. Com a plataforma cheia, `aguardar-vaga` mantém o aceite até o vencimento. A consulta geral (`--modo consultar`) distribui as revisões técnicas autorizadas encontradas no início da consulta e avança pelo lote conforme há vagas. Reconfira o status após disputas. Pedidos novos ou bloqueados por outra sessão podem precisar da consulta seguinte. Sem agendamento, a coordenação deve consultar ao receber um retorno ou terminar uma etapa. A fila não acorda uma conversa parada. A instalação não configura agendamentos nem concede permissão de envio.
 
 Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha.
 
-**Substitua a 8.14.0 pela 8.15.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
+**Substitua a 8.14.0 pela 8.16.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
 
 O monitor só pode repetir a entrega se o Git recusar o envio por avanço concorrente e a Central confirmar um novo commit descendente com histórico íntegro. O limite é de três tentativas de entrega no total, sempre com o mesmo parecer. Uma falha genérica de escrita exige conciliação.
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.15.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.16.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
@@ -244,7 +261,7 @@ Desde a 8.15.0, a CLI informa o motivo na mesma resposta. O resultado imediato, 
 
 O motivo é uma indicação da CLI. Ele não aprova, não reprova e não autoriza outra chamada. A alternativa, as vagas e o orçamento seguem as mesmas regras. Um valor fora da lista é descartado e a categoria fica sem `motivo`. A palavra `inconclusivo` sozinha continua aceita, também sem `motivo`. Um campo adicional gera `AZ_FORMATO`. Um indício de reprovação sempre prevalece e exige conciliação. Tentativas anteriores continuam sem motivo. O monitor 8.14.2 lê os registros novos e ignora esse campo.
 
-O monitor 8.15.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+O monitor 8.16.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 
@@ -428,7 +445,7 @@ A consulta sem planos devolve 2 e permite localizar a tarefa sem autorizá-la.
 
 No Gemini CLI, Antigravity e OpenCode, respeite a escolha vigente entre execução direta e subagentes. Se não houver escolha, recomende um modo, explique o motivo e aguarde a decisão. Mantenha o modelo selecionado na conversa, salvo mudança explicitamente autorizada e suportada. Apenas nesses três clientes, se faltar delegação, explique e ofereça o modo direto. Só troque entre etapas. Para Codex e Claude Code, siga [Coordenação 8.13](#coordenação-813).
 
-Cada conversa usa uma identidade exclusiva e estável para todas as suas frentes. Ela pode reservar até quatro vagas de desenvolvimento e três de auditoria de produto, sujeitas à capacidade real da ferramenta. Sem teto de vagas agregado por projeto. Conflitos de arquivos, contratos, módulos, executor, ramo e cópia, além da extração exclusiva, continuam globais. Somente pedidos técnicos manuais fora da CLI gerenciada contam em desenvolvimento. As rotas técnicas automáticas têm capacidade separada. Para julgar a mesma proposta, envie o commit exato e peça evidências, riscos e veredito. Outra versão exige nova revisão. Uma aprovação técnica não autoriza publicar. Trabalho direto também conta. Mantenha cópias de trabalho separadas entre executores.
+Cada conversa usa uma identidade exclusiva e estável para todas as suas frentes. Ela pode reservar até quatro vagas de desenvolvimento, ou o número [autorizado na conversa](#vagas-autorizadas-na-conversa-816), e três de auditoria de produto, sujeitas à capacidade real da ferramenta. Sem teto de vagas agregado por projeto. Conflitos de arquivos, contratos, módulos, executor, ramo e cópia, além da extração exclusiva, continuam globais. Somente pedidos técnicos manuais fora da CLI gerenciada contam em desenvolvimento. As rotas técnicas automáticas têm capacidade separada. Para julgar a mesma proposta, envie o commit exato e peça evidências, riscos e veredito. Outra versão exige nova revisão. Uma aprovação técnica não autoriza publicar. Trabalho direto também conta. Mantenha cópias de trabalho separadas entre executores.
 
 Para novas revisões técnicas, confirme a preferência entre as rotas da CLI autorizadas. Pergunte se a escolha vale para a tarefa ou a conversa. Registre a decisão e confira os acessos antes de compartilhar o candidato. Para a integração, confira a ordem da fila única, a base, o parecer e o CI do SHA final.
 

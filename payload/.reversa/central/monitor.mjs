@@ -9,13 +9,15 @@ import { parseArgs } from "node:util";
 import { check, versao } from "./check.mjs";
 import { restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
 import { conflito, registrar, validarArtefato } from "./colaboracao.mjs";
-import { autenticado, parecer, revisao, validarRevisao, modeloValido } from "./parecer-ia.mjs";
+import { autenticado, parecer, revisao, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
 
 const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
 const regras = new Set(["AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO",
   "AZ_CONTRADICAO","AZ_INCERTEZA","AZ_CREDENCIAL","AZ_PESSOAL","AZ_ORDEM","AZ_LINK","AZ_NUMERO","AZ_CARACTERE"]);
 const categorias = new Set([...regras,"AZ_ENTRADA","AZ_MODELO"]);
+// O motivo só acompanha uma inconclusão declarada, na escrita e na leitura.
+const comMotivo = (categoria, motivo) => categoria==="AZ_INCONCLUSIVO" && motivosInconclusivos.has(motivo) ? {motivo} : {};
 const motivosLocais = new Set(["AZ_REPROVACAO_FILTRADA","AZ_LIMPEZA"]);
 // A reserva aberta continua sendo a trava. O marcador local só informa a causa.
 function marcador(path) {
@@ -246,7 +248,8 @@ function lerFotografia(g, anterior, pai) {
     const r=reservas.get(fim.codigo);
     demandar(r?.nonce===fim.nonce && r.inicio===fim.inicio && r.pedido===fim.pedido);
     r.estado=fim.estado;
-    if(fim.estado==="bloqueada" && categorias.has(fim.categoria)) r.categoria=fim.categoria;
+    if(fim.estado==="bloqueada" && categorias.has(fim.categoria))
+      Object.assign(r,{categoria:fim.categoria},comMotivo(fim.categoria,fim.motivo));
   }
   demandar(i===data.length);
   if (!itens.size) demandar(str("show",pai+":"+base+"README.md")==="# Central Reversa AZ\n\nCoordenação exclusiva deste projeto.");
@@ -608,7 +611,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
       ...(p.tecnico && {prazo,alternativa:x.trocar,modelos:a?selecionarModelos(a.modelos):modelos}),
       ...pendente,
-      ...(!pendente && p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria})};
+      ...(!pendente && p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria,...comMotivo(r.categoria,r.motivo)})};
   });
   const ativas=ocupacao(fila,lista);
   const status={base:fila.pai,vagas,ativas,pausa:pausado() || fila.pausa,limite,usadas,avisos,modelos,continuidade:alertas(fila,hora())};
@@ -688,7 +691,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   }
   const destino=join(g.pasta,reserva.nonce+".retorno");
   const validar=r=>x.p.tecnico?validarRevisao(r,lerJson(conteudo).diff):validarTexto(r);
-  let resposta, categoria, modeloConfirmado=null;
+  let resposta, categoria, motivo, modeloConfirmado=null;
   const informarModelo=valor=>{ demandar(modeloValido(plataforma,valor)); modeloConfirmado=valor; };
   function reconciliar(erro,bruto) {
     const negativa=bruto?.veredito==="reprovado" || erro?.code==="AZ_REPROVACAO_FILTRADA";
@@ -729,7 +732,10 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     } catch (erro) {
       if(x.p.tecnico && (bruto?.veredito==="reprovado" || motivosLocais.has(erro?.code)))
         return reconciliar(erro,bruto);
-      if(x.p.tecnico) categoria=categorias.has(erro?.code)?erro.code:"AZ_CLI";
+      if(x.p.tecnico) {
+        categoria=categorias.has(erro?.code)?erro.code:"AZ_CLI";
+        motivo=erro?.motivo;
+      }
       resposta=undefined;
     }
   }
@@ -757,13 +763,13 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       const item=fila.itens.get(alvo);
       if(resposta) entregar(fila,item,p,resposta,reserva);
       const estado=resposta?"entregue":"bloqueada";
-      fila=publicar(g,fila,{...reserva,...dadosModelo,estado,...(categoria && {categoria})},resposta?item.tarefa:null);
+      fila=publicar(g,fila,{...reserva,...dadosModelo,estado,...(categoria && {categoria}),...comMotivo(categoria,motivo)},resposta?item.tarefa:null);
       demandar(fila.reservas.get(rota)?.estado===estado);
       if(resposta) {
         demandar(fila.itens.get(alvo).atual.colaboracao.pedidos.some(q=>q.chave===p.chave && q.resposta?.prova==="monitor/"+rota));
         rmSync(destino,{force:true});
       }
-      return {id:alvo,chave:p.chave,estado:categoria==="AZ_MODELO"?"reconciliar":estado,...dadosModelo,...(categoria && {categoria}),plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
+      return {id:alvo,chave:p.chave,estado:categoria==="AZ_MODELO"?"reconciliar":estado,...dadosModelo,...(categoria && {categoria}),...comMotivo(categoria,motivo),plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
     } catch (erro) { if (erro!==disputaEscrita) break; }
   }
   return {id:alvo,chave:x.p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};

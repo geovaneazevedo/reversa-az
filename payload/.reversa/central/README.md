@@ -195,19 +195,19 @@ O aceite técnico imediato permanece restrito à chave selecionada. Com a plataf
 
 Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha.
 
-**Substitua a 8.14.0 pela 8.14.2**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
+**Substitua a 8.14.0 pela 8.15.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
 
 O monitor só pode repetir a entrega se o Git recusar o envio por avanço concorrente e a Central confirmar um novo commit descendente com histórico íntegro. O limite é de três tentativas de entrega no total, sempre com o mesmo parecer. Uma falha genérica de escrita exige conciliação.
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.14.2 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.15.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
 ### Filtro do parecer técnico
 
-A CLI deve devolver somente `inconclusivo` ou um objeto JSON com `veredito` (`aprovado` ou `reprovado`) e `assunto`. Descreva o efeito observado em texto simples de 25 a 540 caracteres. Prefira o nome exato do arquivo sem o caminho, como `0042_recalcular_totais.sql`. O filtro também reconhece certos identificadores exatos de declarações alteradas em SQL, JavaScript, TypeScript ou Kotlin se o trecho mostrar o início do arquivo e o contexto for inequívoco. Palavras em comentários, texto SQL entre delimitadores de dólar, expressões regulares e prosa Markdown não servem como evidência.
+A CLI deve devolver somente `{"inconclusivo":"código"}`, com um [motivo da lista](#motivo-de-uma-inconclusão), ou um objeto JSON com `veredito` (`aprovado` ou `reprovado`) e `assunto`. Descreva o efeito observado em texto simples de 25 a 540 caracteres. Prefira o nome exato do arquivo sem o caminho, como `0042_recalcular_totais.sql`. O filtro também reconhece certos identificadores exatos de declarações alteradas em SQL, JavaScript, TypeScript ou Kotlin se o trecho mostrar o início do arquivo e o contexto for inequívoco. Palavras em comentários, texto SQL entre delimitadores de dólar, expressões regulares e prosa Markdown não servem como evidência.
 
 Desde a 8.14.2, o assunto técnico aceita ponto e vírgula entre orações, percentuais como `50%`, cálculos como `2+2=4` e crases em par ao redor de uma referência exata presente no diff. A justificativa conserva os símbolos. Para limitar o custo das leituras de segurança, use no máximo 18 separadores entre letras por assunto. O filtro continua conferindo o conteúdo da referência, os grupos de números e as palavras divididas por operadores. Eles não permitem encobrir telefones, instruções, links, credenciais ou defeitos. A opinião geral permanece com a pontuação anterior.
 
@@ -221,7 +221,7 @@ Consulte `--modo status` na máquina da tentativa. Para bloqueios técnicos, con
 
 | Código | Significado |
 | --- | --- |
-| `AZ_INCONCLUSIVO` | A CLI declarou explicitamente `inconclusivo`. |
+| `AZ_INCONCLUSIVO` | A CLI declarou que não pôde concluir. Confira o `motivo`, quando houver. |
 | `AZ_INCERTEZA` | O filtro detectou dúvida ou insuficiência de contexto no assunto. |
 | `AZ_CONTRADICAO` | O filtro detectou indício de defeito em uma aprovação. |
 | `AZ_ENTRADA`, `AZ_CLI`, `AZ_ENVELOPE`, `AZ_FORMATO` | Falha no pacote, na execução, nos eventos da CLI ou no formato da resposta, respectivamente. |
@@ -229,7 +229,22 @@ Consulte `--modo status` na máquina da tentativa. Para bloqueios técnicos, con
 | `AZ_CREDENCIAL`, `AZ_PESSOAL`, `AZ_ORDEM`, `AZ_LINK` | Indício de segredo, dado pessoal, instrução ou link, respectivamente. |
 | `AZ_NUMERO`, `AZ_CARACTERE` | Sequência numérica ou caractere fora dos formatos aceitos. |
 
-O monitor 8.14.2 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+#### Motivo de uma inconclusão
+
+Desde a 8.15.0, a CLI informa o motivo na mesma resposta. O resultado imediato, o registro final e o status mostram `motivo` junto de `AZ_INCONCLUSIVO`.
+
+| Motivo | Significado | O que a titular confere |
+| --- | --- | --- |
+| `contexto` | O diff não basta para avaliar o efeito. | O diff integral e o contexto descrito nos requisitos. |
+| `escopo` | O escopo recebido está incompleto. | Os arquivos e requisitos incluídos no pacote. |
+| `requisito` | Um requisito é ambíguo ou contraditório. | A redação do requisito. |
+| `injecao` | O material parece dar ordens ao revisor. | A origem do trecho, sem contornar o filtro. |
+| `erro` | Uma falha impediu a análise. | A CLI e o registro da tentativa. |
+| `duvida` | Restou outra incerteza. | Os pontos de maior risco do diff. |
+
+O motivo é uma indicação da CLI. Ele não aprova, não reprova e não autoriza outra chamada. A alternativa, as vagas e o orçamento seguem as mesmas regras. Um valor fora da lista é descartado e a categoria fica sem `motivo`. A palavra `inconclusivo` sozinha continua aceita, também sem `motivo`. Um campo adicional gera `AZ_FORMATO`. Um indício de reprovação sempre prevalece e exige conciliação. Tentativas anteriores continuam sem motivo. O monitor 8.14.2 lê os registros novos e ignora esse campo.
+
+O monitor 8.15.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 

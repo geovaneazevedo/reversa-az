@@ -1,0 +1,65 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { check, identidade } from "./check.mjs";
+import { lerFila, lerJson, titularLegada } from "./rito.mjs";
+
+const normalizar = s => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const decisao = ["escopo", "aceite-tela", "drenagem"];
+
+function resumir({ tarefa: t, atual }) {
+  const v = atual.colaboracao, etapa = atual.seguinte ?? t.etapa;
+  const titular = v?.titular ?? titularLegada(t);
+  const datas = [...t.eventos, ...(t.colaboracao ?? []), ...(t.continuidade?.historico ?? [])].map(e => e.at);
+  const situacao = atual.estado === "concluida" ? "concluida"
+    : decisao.includes(etapa) || atual.espera === "Aguardar resposta" || atual.espera === "Pausa do operador" ? "aguardando"
+    : atual.pendentes.length ? "andamento" : titular && !v?.saida ? "parada" : "livre";
+  return { id: t.id, objetivo: t.objetivo, pedido: t.pedidos?.at(-1)?.resumo, etapa, situacao, conversa: titular?.autor,
+    ultima: datas.sort().at(-1), ponto: t.eventos.findLast(e => e.ponto)?.ponto, pendencias: t.pendencias, proxima: t.proxima };
+}
+
+export function minhas(fila, autor) {
+  const eu = identidade(autor);
+  const tarefas = [], pendencias = [];
+  for (const item of fila.itens.values()) {
+    const r = resumir(item);
+    // Quem passou a tarefa adiante não responde mais por ela.
+    if (!r.conversa ? !item.tarefa.pedidos?.some(p => identidade(p.conversa) === eu) : identidade(r.conversa) !== eu) continue;
+    tarefas.push(r);
+    for (const p of r.pendencias ?? []) pendencias.push({ id: r.id, ...p });
+  }
+  return { tarefas, pendencias, terminado: tarefas.length > 0 && tarefas.every(t => t.situacao === "concluida") };
+}
+
+export function projeto(fila) {
+  const r = { andamento: [], paradas: [], livres: [], aguardando: [] };
+  const grupo = { andamento: "andamento", parada: "paradas", livre: "livres", aguardando: "aguardando" };
+  for (const item of fila.itens.values()) {
+    const t = resumir(item);
+    if (t.situacao !== "concluida") r[grupo[t.situacao]].push(t);
+  }
+  return r;
+}
+
+export function buscar(fila, assunto) {
+  const termos = normalizar(assunto).split(/[^\p{L}\p{N}]+/u).filter(s => s.length > 1);
+  if (!termos.length) throw Error("Informe o assunto");
+  return [...fila.itens.values()].filter(({ tarefa: t, atual }) => {
+    const texto = normalizar([t.id, t.objetivo, t.continuidade?.plano, ...(t.pedidos ?? []).map(p => p.resumo),
+      ...(atual.colaboracao?.arquivos ?? []), ...(atual.colaboracao?.modulos ?? [])].join(" "));
+    return termos.every(s => texto.includes(s));
+  }).map(resumir).sort((a, b) => (a.situacao === "concluida") - (b.situacao === "concluida") || (a.ultima < b.ultima ? 1 : -1));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [modo, valor, extra] = process.argv.slice(2);
+  try {
+    if (extra !== undefined || (modo === "--projeto" ? valor !== undefined : !valor?.trim())) throw Error("Confira a consulta");
+    const fila = lerFila(lerJson(readFileSync(0, "utf8")).fila, check);
+    const consulta = { "--minhas": () => minhas(fila, valor), "--projeto": () => projeto(fila), "--buscar": () => buscar(fila, valor) }[modo];
+    if (!consulta) throw Error("Use --minhas CONVERSA, --projeto ou --buscar ASSUNTO");
+    console.log(JSON.stringify(consulta(), null, 2));
+  } catch (erro) {
+    console.error(erro.constructor === Error && !erro.code ? erro.message : "Fila ausente ou inválida.");
+    process.exitCode = 1;
+  }
+}

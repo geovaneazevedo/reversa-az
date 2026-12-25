@@ -141,3 +141,11 @@ test('8.16 campo solto em outro evento não trava as conversas com pedido',t=>{
   salvar(a)
   reserva('t02',{vagasAutorizadas:pedido(10)})
 })
+
+test('8.17 fila vazia também recusa pedido de vagas inválido',t=>{
+  const {cwd}=fila(t)
+  for(const id of ids) rmSync(join(cwd,id+'.json'))
+  const r=spawnSync(process.execPath,['check.mjs','--fila'],{cwd,encoding:'utf8',windowsHide:true,input:JSON.stringify({plano:'demo',versao:'1',pausa:false,
+    autor:'chat-1',capacidade:{desenvolvimento:4,auditoria:0},vagasAutorizadas:pedido(16),fila:{pai:'a'.repeat(40),arquivos:{}}})})
+  assert.equal(r.status,1); assert.match(r.stderr,/pedido de vagas/)
+})

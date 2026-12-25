@@ -2,6 +2,12 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.17.0
+
+Cada conversa fica no [escopo pedido nela](payload/.reversa/central/README.md#escopo-retomada-e-ritmo-817). O pedido e o ponto de retomada ficam gravados, o fecho exige declarar as pendências e a busca é pelo assunto. Uma conversa fechada pode ser retomada por outra após aviso, espera e conferência. `publicar.mjs` junta gravações e resolve disputas, `pesado.mjs` limita os comandos demorados e o rito expresso atende pedidos simples. O monitor roda em prioridade normal e informa o tipo da falha.
+
+Sem reescrita da fila. Tarefas em andamento continuam com a titular atual. **Novas entradas exigem `pedido` e novos fechos exigem `pendencias`.** Clientes anteriores leem esses campos, mas recusam a fila se encontrarem `retomar` ou `expresso`. Atualize o monitor externo e as cópias em uso antes desses dois recursos. As cópias externas do monitor seguem com os mesmos arquivos.
+
 ## v8.16.0
 
 O operador pode [autorizar na conversa](payload/.reversa/central/README.md#vagas-autorizadas-na-conversa-816) até 15 subagentes de desenvolvimento. O padrão continua em quatro. O pedido fica registrado na reserva e vale só para aquela conversa. Auditores, revisões pela CLI e conflitos não mudam. Sem migração da fila. Clientes anteriores leem as novas reservas e mantêm o limite de quatro nas suas.

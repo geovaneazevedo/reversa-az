@@ -83,6 +83,11 @@ function etapas(t) {
   if (t.tipo !== "implementacao" || typeof t.mudanca !== "string" || !Object.hasOwn(formas, t.mudanca))
     throw Error("Classifique a mudança");
   if (t.mudanca === "tela" && t.tela !== true) throw Error("Mudança de tela exige mockup e aceite");
+  if (t.expresso !== undefined) {
+    if (t.expresso !== true || t.tela || !["defeito", "texto", "config", "cola"].includes(t.mudanca))
+      throw Error("O rito expresso não serve para regra, refatoração ou tela");
+    return ["requirements", "escopo", "tdd", "implementacao", "candidato", "testes", "revisao", "ci", "fecho"];
+  }
   return ["requirements", "qualidade", "esclarecimentos", "escopo", "plano", "acoes", "auditoria",
     ...(t.tela ? ["mockup", "aceite-tela"] : []), "tdd", "implementacao", "impacto", "regressao",
     "adendo", "candidato", "testes", "revisao", "ci", "fecho"];
@@ -279,6 +284,41 @@ export function conferirTitularLegada(t, op) {
   if (titular && (op.autor !== titular.autor ||
       (titular.plataforma && op.plataforma !== undefined && op.plataforma !== titular.plataforma)))
     throw Error("Confira a titular anterior antes da próxima etapa");
+}
+
+// O pedido prende a tarefa à conversa que o recebeu. Clientes antigos ignoram o campo.
+export function registrarPedido(t, fila, op) {
+  const { pedido: p, autor, plataforma } = op;
+  // Entrada, abertura e assunção pela mesma conversa usam um só registro.
+  if (p === undefined && text(autor) && t.pedidos?.some(x => identidade(x.conversa) === identidade(autor))) return;
+  if (!plataformaValida(plataforma) || !text(autor) || !p || Object.keys(p).sort().join() !== "origem,prova,resumo" || p.origem !== "Operador" ||
+      !exigirV8().seguro(p.resumo) || !exigirV8().seguro(p.prova))
+    throw Error("Registre o pedido do operador feito nesta conversa, com resumo sem dados sensíveis e prova");
+  if (pedidoAlheio(fila, p.prova, autor)) throw Error("Este pedido pertence a outra conversa");
+  (t.pedidos ??= []).push({ ...p, conversa: autor, plataforma, at: new Date().toISOString() });
+}
+
+export function pedidoAlheio(fila, prova, conversa) {
+  for (const { tarefa } of fila.itens.values())
+    for (const p of tarefa.pedidos ?? [])
+      if (identidade(p.prova) === identidade(prova) && identidade(p.conversa) !== identidade(conversa)) return true;
+  return false;
+}
+
+const chaves = o => Object.keys(o).sort().join();
+export function validarPonto(p) {
+  const { seguro } = exigirV8();
+  if (!p || chaves(p) !== "commit,falta,feito,pasta,ramo" || ![p.feito, p.falta, p.ramo].every(seguro) ||
+      !text(p.pasta) || !(p.commit === null || candidato(p.commit)))
+    throw Error("Informe o ponto de retomada: feito, falta, pasta, ramo e commit");
+}
+
+export function validarPendencias(t, lista, fila) {
+  const { seguro } = exigirV8();
+  if (!Array.isArray(lista) || !lista.every(p => p && seguro(p.descricao) &&
+      (chaves(p) === "decisao,descricao" ? seguro(p.decisao)
+        : chaves(p) === "descricao,sucessora" && p.sucessora !== t.id && fila.itens.has(p.sucessora))))
+    throw Error("Declare as pendências do fecho. Use lista vazia se nada resta, ou descrição com sucessora existente ou decisão do operador");
 }
 
 // O nome da CLI identifica uma rota. Cada revisão tem sua própria tarefa, chave e candidato.

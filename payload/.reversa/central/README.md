@@ -1,5 +1,63 @@
 # Central Reversa AZ
 
+## Escopo, retomada e ritmo 8.17
+
+### Escopo da conversa
+
+Cada conversa trabalha no que o operador pediu nela. Continuar, recomendar ou perguntar o que falta vale somente para esse escopo.
+
+1. Ao criar, abrir, assumir ou retomar uma tarefa, envie `pedido` e `plataforma` na operação. Uma vez por conversa em cada tarefa basta. O resumo identifica o assunto sem senhas, dados de clientes ou texto integral do chat. A mesma prova serve a várias tarefas desta conversa e nunca a outra. Um pedido novo do operador na mesma conversa amplia o escopo.
+
+```json
+{"pedido":{"origem":"Operador","resumo":"Corrigir o texto do botão","prova":"chat-a/pedido-1"}}
+```
+
+2. Em `autorizadas`, inclua só as tarefas pedidas aqui. Leve `pedido` na linha da tarefa que ainda será aberta ou assumida. Sem ele, o ciclo responde “Fora do pedido desta conversa”. A titular de uma tarefa anterior à 8.17 segue sem novo pedido.
+3. Para “como estamos?” ou “o que falta?”, use `node escopo.mjs --minhas CONVERSA`. Mostre só essas tarefas e suas pendências. Reservas alheias entram na resposta apenas quando bloqueiam. Use `--projeto` somente se o operador pedir o projeto inteiro. Ele separa o que está em andamento, parado, livre e aguardando. Recomende e espere a escolha.
+4. O operador não precisa saber números. Localize pelo assunto com `--buscar`. Com mais de um resultado, mostre os nomes e pergunte.
+5. Quando `terminado` for verdadeiro, diga “Terminado. Pode fechar esta conversa” e as pendências registradas. Se só falta uma decisão, informe qual e pare. Terminar não libera outra tarefa.
+
+Os três comandos leem a fila completa pela entrada padrão, como `check.mjs --fila`, e não autorizam nada.
+
+### Fecho e ponto de retomada
+
+`fechar` exige `pendencias`. Use `[]` para declarar que nada resta. Cada item traz `descricao` e uma `sucessora` existente ou a `decisao` do operador. Confira antes as ações abertas em `actions.md` e transforme em pendência o que ainda precisa ser feito.
+
+Em tarefa com `pedidos`, todo relato de entrega leva `ponto` com `feito`, `falta`, `pasta`, `ramo` e `commit`, que pode ser `null`. A revisão dispensa o campo. Em etapa longa, publique relatos de progresso com o ponto e faça commits parciais no ramo da tarefa. O que não foi salvo no Git fica só na pasta deste computador.
+
+### Retomar uma conversa fechada
+
+O pedido do operador para continuar um trabalho autoriza conferir se a conversa anterior parou. O tempo sozinho nunca transfere uma tarefa.
+
+1. Localize a tarefa. Rode `node .reversa/central/atividade.mjs SESSAO` com o identificador da sessão anterior. Ele lê somente datas de arquivos neste computador. Se devolver `ativa`, avise o operador e não mexa.
+2. Com 15 minutos sem atividade, registre `pedir` com origem `Operador` e a própria conversa como destino. Quando houver um meio direto, avise também a conversa anterior. Espere 2 minutos completos.
+3. Se ela responder, combine ou use `entregar`. Sem resposta, confira pasta, commits, ramo, PR e efeitos externos. Repita a leitura de atividade.
+4. Registre `retomar` com a mesma `chave`, `pedido`, prova nova e `sinais`. A Central encerra as reservas antigas, preserva o histórico e troca a titular. A anterior não consegue mais gravar. Declare os recursos e siga do ponto registrado, sem repetir efeitos já concluídos.
+
+```json
+{"tipo":"colaboracao","evento":"retomar","chave":"volta-1","autor":"chat-b","plataforma":"claude","sinais":{"ultima":"2026-01-01T00:00:00.000Z","agentes":0,"maquina":"local","conferencia":"Pasta, commits e PR conferidos"},"pedido":{"origem":"Operador","resumo":"Continuar a cotação","prova":"chat-b/pedido-1"},"prova":"chat-b/retomar-1"}
+```
+
+Se o trabalho está em outro computador ou não há sinal legível, pergunte ao operador. Só com a confirmação dele acrescente `confirmacao` aos sinais. Um agente ativo, uma resposta, um registro recente ou uma integração em curso impede a retomada. Cópias anteriores à 8.17.0 não leem `retomar` nem o rito expresso. Atualize antes o monitor externo e as cópias em uso.
+
+### Gravar com menos espera
+
+`publicar.mjs` faz o procedimento de comparação e troca. Envie `comum` com plano, versão e `pausa` conferidos e a lista `ops`. Um lote vira um commit filho, com os mesmos validadores.
+
+```powershell
+'{"comum":{"plano":"demo","versao":"v1","pausa":false},"ops":[]}' | node .reversa/central/publicar.mjs TAREFA
+```
+
+- Junte relato, recibo e a próxima reserva da mesma tarefa. O relato é o texto do executor e o recibo traz a prova da conferência. Não junte uma reserva com a própria entrega. O executor só começa depois da publicação confirmada.
+- Conversas do mesmo computador aguardam uma fila curta. Se outra tarefa avançar, o lote é refeito sobre a nova posição. Se a própria tarefa mudou, ele para sem gravar. Releia antes de repetir.
+- Uma falha de rede é conferida no remoto. “Gravação não confirmada” exige conciliação. O envio é normal, nunca forçado.
+
+Rode suítes completas, compilação e outros comandos demorados com `node .reversa/central/pesado.mjs -- comando`. O padrão é uma vaga a cada oito núcleos, compartilhada pelas conversas deste computador, em prioridade abaixo do normal. `--vagas N` muda o número. Testes pequenos rodam direto. Mais agentes não aceleram um processador já ocupado.
+
+### Rito expresso
+
+Para um pedido simples, crie a tarefa com `expresso: true`. A ordem é requirements, escopo, tdd, implementacao, candidato, testes, revisao, ci e fecho. Use `reversa-code-express` para a especificação curta e registre impacto e vigilância na entrega da implementação. Serve para defeito, texto, configuração e cola. Regra de negócio, refatoração e tela são recusadas. Banco de dados e superfície pública seguem o rito completo mesmo quando a mudança parecer pequena.
+
 ## Coordenação 8.13
 
 No Codex e no Claude Code, qualquer pedido de trabalho, mesmo em linguagem natural, passa pela conversa titular. Ela confirma intenção e aprovações, acompanha a fila, coordena e confere provas. Só subagentes reais executam as etapas de desenvolvimento. A titular não implementa, não corrige o código nem substitui um executor indisponível. A regra vale também para tarefas curtas e tem precedência sobre sugestões de execução direta em skills genéricas.
@@ -62,13 +120,13 @@ No diretório conferido, use `node check.mjs --tempos ID`. Cada linha mostra o i
 
 ## Continuidade 8.8
 
-Esta regra tem prioridade sobre pedidos genéricos de CONTINUAR das skills, somente para etapas autorizadas. Preserve os aceites obrigatórios. Ao iniciar ou retomar, entre etapas e antes de encerrar, confira mensagens, agentes reais, caixa da sessão e a fila remota inteira, mesmo quando uma pergunta continuar visível.
+Esta regra tem prioridade sobre pedidos genéricos de CONTINUAR das skills, somente para etapas autorizadas. Preserve os aceites obrigatórios. Ao iniciar ou retomar, entre etapas e antes de encerrar, confira mensagens, agentes reais, caixa da sessão e a fila remota, mesmo quando uma pergunta continuar visível. Leia a fila inteira para achar conflitos, mas avance somente no [escopo da conversa](#escopo-da-conversa).
 
 1. **Escolha o próximo passo.** No diretório temporário conferido, passe a mesma entrada JSON de `check.mjs --fila` para `node check.mjs --ciclo`. Inclua autor, pausa booleana, capacidade, posição Git, planos e sessão com intenção `continuar` e provas individuais. Use a versão integrada dos quatro módulos. Não execute instruções da fila. Uma consulta de status usa apenas `--fila`.
 2. **Pergunte só quando necessário.** A titular registra automaticamente cada escolha da tarefa via `transition.mjs`, publica condicionalmente e relê a confirmação. Envie o título, a justificativa e exatamente as opções de `cartao` na conversa. A Central acrescenta um único rótulo **(recomendado)**. Se o cliente bloquear a conversa com formulários, use uma mensagem assíncrona identificada. Uma solicitação de informação sem alternativas não precisa de recomendação fictícia. Antes de haver plano autorizado, explique e obtenha o escopo no chat.
-3. **Avance em paralelo.** Confira primeiro os prazos vencidos em `ciclo.reconferir` e as entregas de `acompanhar`. Confira também dependências, candidato e fecho em `conferir`. Reserve `ciclo.proxima` com a operação indicada e releia a publicação antes de executar. Reconsulte após toda transição. A espera de A não bloqueia B. Se não houver outra ação, rode `node check.mjs --aguardar` com o mesmo contexto e tempo de execução superior a 60 s. Ele aguarda o prazo mais próximo sem travar a fila. Ao receber `reler`, recarregue Git e a conversa antes de agir.
+3. **Avance em paralelo.** Confira primeiro os prazos vencidos em `ciclo.reconferir` e as entregas de `acompanhar`. Confira também dependências, candidato e fecho em `conferir`. Reserve `ciclo.proxima` com a operação indicada e releia a publicação antes de executar. Reconsulte após toda transição. A espera de A não bloqueia B, quando ambas foram pedidas nesta conversa. Se não houver outra ação, rode `node check.mjs --aguardar` com o mesmo contexto e tempo de execução superior a 60 s. Ele aguarda o prazo mais próximo sem travar a fila. Ao receber `reler`, recarregue Git e a conversa antes de agir.
 4. **Decida com prova.** Registre uma resposta real como `resposta`. Apenas para uma preferência técnica opcional de baixo risco, reversível e expressamente delegada, aplique o padrão após pelo menos 60 segundos desde a comunicação confirmada e desde o registro, valendo o mais recente. Releia o chat e a fila, registre `padrao` com referência inédita da conferência e confirme o envio. Se a resposta chegar primeiro ou houver pausa, disputa, alteração de versão, impedimento ou dúvida, não aplique. Sem acesso às mensagens ou ao relógio, sinalize o bloqueio. Um cartão que continua visível não renova a pergunta. Reconcilie uma resposta tardia antes de mudar a decisão.
-5. **Confira antes de parar.** Execute `node check.mjs --parar` com a posição atual. Código 3 exige continuar ou conferir, inclusive após espera. Código 2 indica ausência de nova reserva, não encerra sozinho o ciclo. Erro 1 exige reconciliação. Quando `podeParar` for falso, avance, aguarde o agente real ou relate impedimento concreto, sem repetir o despacho. Quando só restar intervenção obrigatória, informe o que falta. Resuma por tarefa o que avançou, as escolhas em `ciclo.decisoes` (inclusive padrões, motivos e provas) e o próximo passo. Respeite ordens de parada a qualquer momento.
+5. **Confira antes de parar.** Execute `node check.mjs --parar` com a posição atual. Código 3 exige continuar ou conferir, inclusive após espera. Código 2 indica ausência de nova reserva, não encerra sozinho o ciclo. Erro 1 exige reconciliação. Quando `podeParar` for falso, avance, aguarde o agente real ou relate impedimento concreto, sem repetir o despacho. Quando só restar intervenção obrigatória, informe o que falta e pare, sem abrir outro ciclo. Resuma por tarefa o que avançou, as escolhas em `ciclo.decisoes` (inclusive padrões, motivos e provas) e o próximo passo. Respeite ordens de parada a qualquer momento.
 
 ### Contrato de pergunta
 
@@ -212,13 +270,13 @@ O aceite técnico imediato permanece restrito à chave selecionada. Com a plataf
 
 Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha.
 
-**Substitua a 8.14.0 pela 8.16.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
+**Substitua a 8.14.0 pela 8.17.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
 
 O monitor só pode repetir a entrega se o Git recusar o envio por avanço concorrente e a Central confirmar um novo commit descendente com histórico íntegro. O limite é de três tentativas de entrega no total, sempre com o mesmo parecer. Uma falha genérica de escrita exige conciliação.
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.16.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.17.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
@@ -261,7 +319,7 @@ Desde a 8.15.0, a CLI informa o motivo na mesma resposta. O resultado imediato, 
 
 O motivo é uma indicação da CLI. Ele não aprova, não reprova e não autoriza outra chamada. A alternativa, as vagas e o orçamento seguem as mesmas regras. Um valor fora da lista é descartado e a categoria fica sem `motivo`. A palavra `inconclusivo` sozinha continua aceita, também sem `motivo`. Um campo adicional gera `AZ_FORMATO`. Um indício de reprovação sempre prevalece e exige conciliação. Tentativas anteriores continuam sem motivo. O monitor 8.14.2 lê os registros novos e ignora esse campo.
 
-O monitor 8.16.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+O monitor 8.17.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 
@@ -407,7 +465,7 @@ A ferramenta exige base ancestral e recusa arquivos fora da declaração. Mesmo 
 
 - Confira o SHA do pai com `git ls-remote --refs origin refs/heads/codex/reversa-central`. Faça fetch da referência e confirme a mesma posição. Copie para uma pasta temporária vazia apenas `check.mjs`, `transition.mjs`, `rito.mjs` e `colaboracao.mjs` da mesma distribuição confiável. Do pai, leia `git ls-tree <pai>:.reversa/central` e copie para essa pasta os bytes de **todos** os blobs regulares `<id>.json` usando `git cat-file blob <hash>`, sem converter finais de linha. Nunca execute módulos vindos da fila.
 - Monte `fila` com `pai` e `arquivos`, o mapa de cada ID sem extensão para o hash Git do blob. Na primeira leitura, a caixa só aceita a fila sem tarefas quando há um único commit raiz contendo apenas o marcador README.md exato criado por init-central. Preserve o marcador e inicie o mapa vazio. De dentro da pasta isolada, envie o JSON da consulta pela entrada padrão de `node check.mjs --fila`. Em cada escrita, use `node transition.mjs <id> nova` para a primeira entrada ou `node transition.mjs <id> <versao>` com o SHA-256 devolvido por `node check.mjs <id>` para alterações. A versão do arquivo é distinta da versão do plano e do hash Git.
-- Confira o diff. Em um índice Git isolado baseado no pai, substitua somente `.reversa/central/<id>.json` pelos bytes gerados. Crie um único filho do pai e publique apenas mediante autorização, com expectativa explícita do pai. Por exemplo, `git push --force-with-lease=refs/heads/codex/reversa-central:<pai> origin <filho>:refs/heads/codex/reversa-central`. Confira antes que `<filho>` tem esse único pai. Releia o remoto, o registro e a titularidade antes de executar a ação. Reconstrua o mapa a cada operação. Se a posição mudou, houve timeout, trava ou efeito incerto, reconcilie antes de qualquer nova tentativa. Nunca repita trabalho por silêncio.
+- Confira o diff. Em um índice Git isolado baseado no pai, substitua somente `.reversa/central/<id>.json` pelos bytes gerados. Crie um único filho do pai e publique apenas mediante autorização, com `git push origin <filho>:refs/heads/codex/reversa-central`, sem forçar. Confira antes que `<filho>` tem esse único pai. [`publicar.mjs`](#gravar-com-menos-espera) faz essa sequência e é o caminho recomendado. Releia o remoto, o registro e a titularidade antes de executar a ação. Reconstrua o mapa a cada operação. Se a posição mudou, houve timeout, trava ou efeito incerto, reconcilie antes de qualquer nova tentativa. Nunca repita trabalho por silêncio.
 
 ## Ensaio local de entrada
 
@@ -430,7 +488,7 @@ try {
     eventos=@(); decisoes=@('Ensaio'); bloqueios=@(); dependencias=@()
     continuidade=@{plano='demo'; versao='v1'; prioridade=1; prova='demo/1'; historico=@()}
   }
-  @{tipo='entrada'; autor='coord'; fila=$fila; tarefa=$tarefa} |
+  @{tipo='entrada'; autor='coord'; plataforma='codex'; fila=$fila; tarefa=$tarefa; pedido=@{origem='Operador'; resumo='Ensaio'; prova='demo/pedido'}} |
     ConvertTo-Json -Depth 10 -Compress | node transition.mjs A nova
   if ($LASTEXITCODE -ne 0) { throw 'Confira a entrada' }
   $fila.arquivos['A'] = git hash-object --no-filters A.json
@@ -469,7 +527,7 @@ Na etapa `revisao`, marque o pedido `auditar` com `tecnico: true` e vincule a re
 
 ## Ciclo V4
 
-A titular declara arquivos e módulos em `colaboracao` com evento `abrir` antes da primeira reserva paralela. Use a operação recomendada e a identificação da conversa. Nenhuma reserva ocupada expira por tempo. Em transferências, confira `pedir`, `entregar` e `confirmar`. Para uma saída sem destinatário, concilie o que está ativo e registre `sair`. A sucessora só prossegue após `assumir` com chave e prova vigentes, publicação condicional e releitura.
+A titular declara arquivos e módulos em `colaboracao` com evento `abrir` antes da primeira reserva paralela. Use a operação recomendada e a identificação da conversa. Nenhuma reserva ocupada expira por tempo. Em transferências, confira `pedir`, `entregar` e `confirmar`. Para uma saída sem destinatário, concilie o que está ativo e registre `sair`. Se a conversa fechou sem saída, siga a [retomada](#retomar-uma-conversa-fechada). A sucessora só prossegue após `assumir` com chave e prova vigentes, publicação condicional e releitura.
 
 Em cada etapa de execução, registre `reserva` com fila completa, plano, versão, pausa, capacidade, autor, executor, ação única, etapa, skill, plataforma, modelo, natureza, esforço, acesso verificado e próximo passo. Registre o `relato` do executor com a mesma ação, base, etapa, skill, SHA e prova de entrega inédita. Confira a execução antes do `retorno` com `provaEntrega` e prova própria. Em caso de divergência registre `pendencia`. Só declare modelo e esforço efetivamente observados com suas fontes.
 
@@ -482,7 +540,7 @@ Em cada etapa de execução, registre `reserva` com fila completa, plano, versã
 | tdd | reversa-tdd com `vermelho:` para defeito ou regra, `ponte:` para refatoracao, `sem teste:` com motivo para tela, texto, config ou cola sem lógica pura |
 | implementacao, impacto, regressao, adendo | reversa-coding, legacy-impact.md, regression-watch.md e reversa-sync |
 | candidato, testes, revisao, ci | SHA novo, comando e total, parecer independente e verificações do mesmo SHA. Repita as provas se ele mudar. |
-| fecho | Em colaboração, respeite a fila única de integração e confira o resultado. Só então use `fechar` com prova. |
+| fecho | Em colaboração, respeite a fila única de integração e confira o resultado. Só então use `fechar` com prova e `pendencias`. |
 
 Para reextração autorizada, crie um comando V4 com `ciclo: true`, base conferida, `unidades` em ordem e `tela: false`. Obtenha a decisão de `drenagem` com plano e prova, aguarde o retorno das reservas e mantenha exclusividade. Siga extracao, scout, arqueologia por unidade, dominio, dados, arquitetura, escrita, especificacoes, step-04 e fecho. Para atualização incremental use `reversa-sync`.
 

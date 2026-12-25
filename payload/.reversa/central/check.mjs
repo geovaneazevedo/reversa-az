@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 export const versao = bytes => createHash("sha256").update(bytes).digest("hex");
-import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, restricaoFila, viaCLI, text, titularLegada } from "./rito.mjs";
+import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, pedidoAlheio, restricaoFila, viaCLI, text, titularLegada } from "./rito.mjs";
 export { candidato, identidade, idPattern, text };
 
 export const impedimento = "Acesso da sessão pendente";
@@ -151,6 +151,15 @@ function validarSessao(op, planos) {
   return { ...s, provas };
 }
 
+// Assumir ou abrir exige um pedido feito nesta conversa. A titular atual já o tem.
+function semPedido(fila, t, sessao) {
+  const eu = identidade(sessao.autor);
+  if (t.pedidos?.some(p => identidade(p.conversa) === eu)) return;
+  const p = sessao.provas.get(t.id)?.pedido;
+  if (p?.origem !== "Operador" || !text(p.prova) || pedidoAlheio(fila, p.prova, sessao.autor))
+    return "Fora do pedido desta conversa";
+}
+
 function proximaOperacao(t, atual, sessao) {
   const c = atual.continuidade, v = atual.colaboracao;
   const a = sessao.provas.get(t.id);
@@ -282,7 +291,11 @@ function consultarFila(op, ciclo) {
     else if (atual.retomada.length) motivo = "Conferir reserva e agente";
     else if (!c || planos.get(c.plano) !== c.versao) motivo = "Fora do plano vigente";
     else if (op.pausa !== false) motivo = "Conferir pausa e ordens atuais";
-    else if (sessao) ({ motivo, operacao } = proximaOperacao(t, atual, sessao));
+    else if (sessao) {
+      ({ motivo, operacao } = proximaOperacao(t, atual, sessao));
+      if (["abrir", "assumir"].includes(operacao)) motivo = semPedido(fila, t, sessao);
+      if (motivo) operacao = undefined;
+    }
     const assumir = operacao === "assumir";
     if (motivo) {
       tarefas.push({ ...atual, etapa, motivo, decisoes: t.decisoes });

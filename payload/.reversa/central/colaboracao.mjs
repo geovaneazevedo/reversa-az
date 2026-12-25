@@ -5,6 +5,7 @@ const oposta = p => p === "codex" ? "claude" : p === "claude" ? "codex" : undefi
 const texto = s => typeof s === "string" && s.trim() === s && s.length > 0 && s.length <= 600 &&
   !/[\x00-\x1f\x7f]|bearer\s|authorization:|(?:password|secret|token|api[-_]?key)\s*[:=]|-----BEGIN |gh[pousr]_|sk-[\w-]{12}|[\w.+-]+@[\w.-]+\.\w+/i.test(s);
 const chave = s => texto(s) && /^[\w-]+$/.test(s);
+export const seguro = texto;
 export const sessaoValida = s => chave(s) && !s.startsWith("-");
 const sha = s => typeof s === "string" && /^[0-9a-f]{40}$/.test(s);
 const caminho = s => texto(s) && s.split("/").every(p => /^[\p{L}\p{N}_.@()[\] -]+$/u.test(p) &&
@@ -43,7 +44,7 @@ function recursos(e, t) {
 const campos = {
   abrir: "preferencia arquivos modulos analise", recursos: "arquivos modulos analise", preferencia: "preferencia",
   sair: "feito pendencias referencia proxima", assumir: "executor autorizacao",
-  pedir: "destino motivo origem", recusar: "motivo", entregar: "feito pendencias referencia", confirmar: "executor",
+  pedir: "destino motivo origem", recusar: "motivo", entregar: "feito pendencias referencia", confirmar: "executor", retomar: "executor sinais",
   ajuda: "assunto artefato destino", auditar: "assunto sha artefato destino tecnico", responder: "assunto sha artefato veredito",
   sugerir: "assunto parecer revisao tela", decidir: "revisao origem aprovada executar",
   previa: "revisao origem artefato", executar: "revisao",
@@ -56,9 +57,20 @@ function validarEvento(e, provas) {
   provas.add(e.prova);
   const permitidos = ("evento autor plataforma prova chave at posicao " + campos[e.evento]).split(" ");
   exigir(Object.entries(e).every(([nome, valor]) => permitidos.includes(nome) &&
-    (typeof valor === "string" ? texto(valor) : ["arquivos", "modulos", "destino", "artefato", "analise"].includes(nome) ||
+    (typeof valor === "string" ? texto(valor) : ["arquivos", "modulos", "destino", "artefato", "analise", "sinais"].includes(nome) ||
       typeof valor === "boolean" || Number.isSafeInteger(valor))), "Campo inesperado ou conteúdo sensível na V8");
   if (e.artefato !== undefined) validarArtefato(e.artefato);
+}
+
+// O tempo sozinho não transfere. Aviso, silêncio, ausência de agentes e conferência valem juntos.
+function conferirSinais(e, pedido) {
+  const s = e.sinais, at = Date.parse(e.at), aviso = Date.parse(pedido.at);
+  exigir(s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao"].includes(k)) &&
+    s.agentes === 0 && texto(s.conferencia) && at - aviso >= 120000,
+    "Aguarde dois minutos após o aviso, sem agentes ativos, e confira arquivos, commits e PR");
+  const parada = s.maquina === "local" && Number.isFinite(Date.parse(s.ultima)) && aviso - Date.parse(s.ultima) >= 900000;
+  exigir(parada || (s.ultima === null || s.maquina !== "local") && texto(s.confirmacao),
+    "Há atividade recente ou sinal incerto. Pergunte ao operador antes de assumir");
 }
 
 function transferencia(v, e, avisar, pendente) {
@@ -77,6 +89,16 @@ function transferencia(v, e, avisar, pendente) {
   }
   exigir(pedido && pedido.chave === e.chave, "Confira a transferência aberta");
   const destino = mesmo(pedido.destino, e);
+  if (e.evento === "retomar") {
+    conferirSinais(e, pedido);
+    exigir(destino && !pedido.entrega && !pendente && pedido.origem === "Operador", "Confira o aviso, a entrega e as reservas antes de retomar");
+    if (e.executor !== undefined) exigir(texto(e.executor) && e.executor.toLowerCase() !== e.autor.toLowerCase(),
+      "Confira o executor da sucessão");
+    v.titular = agente(e);
+    delete v.transferencia;
+    avisar(origem);
+    return;
+  }
   if (e.evento === "recusar") {
     exigir(atual || destino, "Recusa fora da transferência");
     delete v.transferencia;
@@ -190,7 +212,7 @@ export function reconstruir(t) {
   const inicial = t.eventos.find(x => x.tipo === "reserva");
   let candidato = inicial ? inicial.base : t.refs.sha;
   // O responsável atual pode ter sido atribuído depois de uma solicitação antiga.
-  const atribuicao = e => ["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined;
+  const atribuicao = e => ["confirmar", "assumir", "retomar"].includes(e.evento) && e.executor !== undefined;
   let responsavel = t.colaboracao.some(atribuicao) ? undefined : t.responsavel;
   const implementadores = new Set();
   function avancar(ate) {
@@ -241,7 +263,7 @@ export function reconstruir(t) {
   for (const e of t.colaboracao) {
     validarEvento(e, provas);
     avancar(e.posicao);
-    if (["confirmar", "assumir"].includes(e.evento)) {
+    if (["confirmar", "assumir", "retomar"].includes(e.evento)) {
       delete v.pedidoTecnico;
       if (v.analise) v.analise.reconferir = true;
       if (atribuicao(e)) responsavel = e.executor;
@@ -308,7 +330,7 @@ export function reconstruir(t) {
         exigir(!usadas.has(e.chave), "Chave de pedido já utilizada");
         usadas.add(e.chave);
       }
-      if (["pedir", "recusar", "entregar", "confirmar"].includes(e.evento))
+      if (["pedir", "recusar", "entregar", "confirmar", "retomar"].includes(e.evento))
         transferencia(v, e, avisar, abertas.size || v.acaoImpedida || v.integracao?.evento === "integrar");
       else if (["ajuda", "auditar", "responder"].includes(e.evento)) {
         const autores = new Set(implementadores);
@@ -351,6 +373,24 @@ export function autorizar(v, op) {
   if (op.tipo === "fechar") exigir(v.integracao?.resultado, "Conclua a integração antes do fecho");
 }
 
+// Passa cada reserva para a nova titular e a cancela. O histórico da execução permanece.
+function encerrarReservas(t, op, atual) {
+  const pedido = atual.colaboracao?.transferencia;
+  exigir(pedido && atual.colaboracao.integracao?.evento !== "integrar", "Avise a titular e concilie a integração antes de retomar");
+  const antiga = atual.colaboracao.titular.autor.toLowerCase();
+  const autores = new Set([antiga, ...atual.retomada.map(r => r.executor?.toLowerCase())]);
+  const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
+    .some(x => x !== pedido && autores.has(x.autor.toLowerCase()) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
+  exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
+  const at = new Date().toISOString();
+  for (const [acao, de] of Object.entries(atual.titulares)) {
+    const { etapa } = t.eventos.find(x => x.tipo === "reserva" && x.acao === acao);
+    const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
+    t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },
+      { ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" });
+  }
+}
+
 const substituida = atual => atual.continuidade?.historico.at(-1)?.evento === "substituicao";
 
 export function conflito(fila, id, v, op) {
@@ -372,12 +412,15 @@ export function conflito(fila, id, v, op) {
   }
 }
 
+const atribuidos = ["confirmar", "assumir", "retomar"];
+
 export function registrar(t, op, atual, fila) {
-  const { tipo, fila: lista, plano, versao, pausa, capacidade, ...dados } = op;
+  const { tipo, fila: lista, plano, versao, pausa, capacidade, pedido: pedidoOperador, ...dados } = op;
   exigir(t.estado !== "concluida" && !t.ciclo && !substituida(atual), "Tarefa fora da colaboração");
   if (["sair", "assumir"].includes(op.evento))
     exigir(!fila.exclusiva && !atual.pendentes.length && atual.espera !== "Pausa do operador" &&
       (op.evento === "sair" || atual.colaboracao?.saida), "Confira a saída, a pausa e a fila");
+  if (op.evento === "retomar") encerrarReservas(t, op, atual);
   const e = { ...dados, at: new Date().toISOString(), posicao: t.eventos.length };
   // A titular V8.1 pode encerrar sua atuação mesmo se o identificador antigo não servir na caixa.
   const vAtual = atual.colaboracao;
@@ -425,6 +468,6 @@ export function registrar(t, op, atual, fila) {
     const motivo = conflito(fila, t.id, v, op);
     if (motivo) throw Error(motivo);
   }
-  if (["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined) t.responsavel = e.executor;
+  if (atribuidos.includes(e.evento) && e.executor !== undefined) t.responsavel = e.executor;
   return {};
 }

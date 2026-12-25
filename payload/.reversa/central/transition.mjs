@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "
 import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, impedimentoExecutor, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
-import { conferirModo, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
+import { conferirModo, registrarPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, lerFila, lerJson } from "./rito.mjs";
 
 function diagnosticar(acesso, area, leitura) {
   const faltas = [];
@@ -102,13 +102,14 @@ function registrar(tarefa, op, atual) {
 
 function entrada(id, op, arquivo) {
   const t = op.tarefa;
-  lerFila(op.fila, check, true);
-  if (t?.colaboracao !== undefined || op.tipo !== "entrada" || !text(op.autor) || id === "--fila" || t?.id !== id ||
+  const fila = lerFila(op.fila, check, true);
+  if (t?.colaboracao !== undefined || t?.pedidos !== undefined || op.tipo !== "entrada" || !text(op.autor) || id === "--fila" || t?.id !== id ||
       lstatSync(arquivo, { throwIfNoEntry: false }) || t.estado !== "aberta" ||
       !Array.isArray(t.continuidade?.historico) || t.continuidade.historico.length || t.eventos.length ||
       !(t.refs.sha === null || candidato(t.refs.sha)) || t.dependencias.includes(id) ||
       t.etapa !== (t.ciclo ? "drenagem" : t.tipo === "implementacao" ? "requirements" : "resultado") ||
       t.rito !== (t.ciclo || t.tipo === "implementacao" ? 4 : 3)) throw Error("Confira a entrada inédita do plano");
+  registrarPedido(t, fila, op);
   t.politicaSelecao = t.tipo === "implementacao" ? "8.3" : "7.2";
   return t;
 }
@@ -119,7 +120,9 @@ function transicao(tarefa, op) {
   if (tipo !== "colaboracao" || op.evento === "abrir") conferirTitularLegada(tarefa, op);
   if (tipo === "colaboracao") {
     if (atual.continuidade) conferirPlano(atual.continuidade, op);
-    return exigirV8().registrar(tarefa, op, atual, lerFila(op.fila, check, true));
+    const fila = lerFila(op.fila, check, true);
+    if (["abrir", "assumir", "retomar"].includes(op.evento)) registrarPedido(tarefa, fila, op);
+    return exigirV8().registrar(tarefa, op, atual, fila);
   }
   if (atual.colaboracao) exigirV8().autorizar(atual.colaboracao, op);
   if (tipo === "continuidade") return registrar(tarefa, op, atual);
@@ -151,8 +154,9 @@ function transicao(tarefa, op) {
   if (tipo === "relato") {
     if (!origem || op.base !== tarefa.refs.sha || !text(prova)) throw Error("Confira a reserva, base e prova");
     conferirExecutor(tarefa, { autor: origem.autor, executor: autor, etapa }, sha, origem);
+    if (tarefa.pedidos && op.situacao === "entrega" && etapa !== "revisao" || op.ponto !== undefined) validarPonto(op.ponto);
     eventos.push({ at, tipo, autor, etapa, acao, base: op.base, sha, situacao: op.situacao, prova: prova.trim(),
-      ...observacao, ...(v4 && { skill, unidade, versaoTela, comando, total, veredito }) });
+      ...observacao, ponto: op.ponto, ...(v4 && { skill, unidade, versaoTela, comando, total, veredito }) });
     return { conferir: true };
   }
   if (atual.estado === "concluida" || ![autor, etapa, proxima].every(text)) throw Error("Transição inválida");
@@ -161,7 +165,11 @@ function transicao(tarefa, op) {
     if (atual.aguardar) throw Error("Conferir pendências antes de avançar");
     eventos.push({ ...base, tipo, origem: op.origem, plano: op.plano, versaoTela, prova,
       ...(etapa === "drenagem" && { plataforma }) });
-    if (tipo === "fechar") tarefa.estado = "concluida";
+    if (tipo === "fechar") {
+      validarPendencias(tarefa, op.pendencias, lerFila(op.fila, check, true));
+      tarefa.pendencias = op.pendencias;
+      tarefa.estado = "concluida";
+    }
   } else if (tipo === "reserva") {
     conferirExecutor(tarefa, op, tarefa.refs.sha);
     const bloqueada = tarefa.bloqueios.includes(impedimento);

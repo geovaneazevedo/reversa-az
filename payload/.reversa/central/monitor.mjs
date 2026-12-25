@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -775,7 +775,19 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   return {id:alvo,chave:x.p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};
 }
 
+// Só o tipo da falha sai do processo. A mensagem original pode conter caminhos e dados.
+export function codigoFalha(erro) {
+  if(erro?.code==="ETIMEDOUT" || erro?.signal==="SIGTERM") return "AZ_TEMPO";
+  return Number.isInteger(erro?.status) || ["ENOENT","ENOBUFS"].includes(erro?.code) ? "AZ_COMANDO" : "AZ_CONFERENCIA";
+}
+
+// O agendador do Windows inicia abaixo do normal. Com a CPU ocupada, até o git passa do prazo.
+export function prioridadeNormal(sistema=os) {
+  try { if(sistema.getPriority()>0) sistema.setPriority(0); } catch {}
+}
+
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  prioridadeNormal();
   try {
     const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas"].map(k=>[k,{type:"string"}]))});
     if(values.vagas!==undefined && values.vagas!=="sem-teto") {
@@ -784,8 +796,8 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     }
     if(values.limite!==undefined && values.limite!=="sem-teto") values.limite=Number(values.limite);
     console.log(JSON.stringify(await monitor(values)));
-  } catch {
-    console.error("Monitor indisponível. Confira origem privada, adesão, autorização, concorrência e registro antes de repetir.");
+  } catch (erro) {
+    console.error("Monitor indisponível ("+codigoFalha(erro)+"). Confira origem privada, adesão, autorização, concorrência e registro antes de repetir.");
     process.exitCode=1;
   }
 }

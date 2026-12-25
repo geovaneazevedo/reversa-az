@@ -45,3 +45,25 @@ export function bancada(t,tarefas) {
   const abrir=(id,autor,extra={},rc=0)=>colaborar(id,{evento:'abrir',autor,arquivos:['docs/'+id],modulos:[id],prova:'abrir/'+id+autor,...extra},rc)
   return {cwd,path,ler,salvar,run,mudar,reservar,relatar,colaborar,abrir}
 }
+
+// Tarefa parada na revisão: já relatada, ou só respondida pelo revisor.
+export function tarefaEmRevisao(relatado,revisor='revisor',cli='claude') {
+  const at=haMin(40), sha='b'.repeat(40), etapas=['requirements','escopo','tdd','implementacao','candidato','testes','revisao']
+  let base=null; const eventos=[]
+  for(const etapa of etapas) {
+    const c={at,autor:'chat-1',etapa,proxima:'x'}
+    if(etapa==='escopo') { eventos.push({...c,tipo:'operador',origem:'Operador',prova:'ok'}); continue }
+    if(etapa==='candidato') { base=sha; eventos.push({...c,tipo:'candidato',sha,prova:'cand'}); continue }
+    const skill=({requirements:'reversa-requirements',tdd:'reversa-tdd',implementacao:'reversa-coding'})[etapa]??'controle-'+etapa
+    const q={...c,acao:etapa,skill}, executor=etapa==='revisao'?revisor:exec('a'), prova=etapa==='tdd'?'vermelho: x':'p/'+etapa
+    eventos.push({...q,tipo:'reserva',base,executor,plataforma:etapa==='revisao'?cli:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',
+      ...(etapa==='revisao'&&!relatado&&{pedido:'rev'}),acesso:{turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'ac/'+etapa}})
+    if(etapa!=='revisao'||relatado) eventos.push({...q,tipo:'relato',autor:executor,base,sha:base,situacao:'entrega',prova,...(etapa==='testes'&&{comando:'x',total:1}),...(etapa==='revisao'&&{veredito:'reprovado'})})
+    if(etapa!=='revisao') eventos.push({...q,tipo:'recibo',sha:base,provaEntrega:prova,prova:'c/'+etapa})
+  }
+  const n=eventos.length, tecnico=relatado?[]:[
+    {evento:'auditar',autor:'chat-1',plataforma:'claude',chave:'rev',tecnico:true,assunto:'Revisar',sha,destino:{autor:revisor,plataforma:cli},prova:'rev/1',posicao:n-1,at},
+    {evento:'responder',autor:revisor,plataforma:cli,chave:'rev',assunto:'Corrigir',sha,veredito:'reprovado',prova:'p/revisao',posicao:n,at}]
+  return {sha,tecnico,tarefa:tarefa('a',{mudanca:'defeito',expresso:true,etapa:'revisao',refs:{branch:'ramo-a',worktree:'copia-a',sha},eventos,
+    colaboracao:[...aberta('a','chat-1').map(e=>({...e,at:haMin(50)})),...tecnico]})}
+}

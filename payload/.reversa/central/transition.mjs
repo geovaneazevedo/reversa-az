@@ -103,7 +103,7 @@ function registrar(tarefa, op, atual) {
 function entrada(id, op, arquivo) {
   const t = op.tarefa;
   const fila = lerFila(op.fila, check, true);
-  if (t?.colaboracao !== undefined || t?.pedidos !== undefined || op.tipo !== "entrada" || !text(op.autor) || id === "--fila" || t?.id !== id ||
+  if (t?.colaboracao !== undefined || t?.pedidos !== undefined || t?.pendencias !== undefined || op.tipo !== "entrada" || !text(op.autor) || id === "--fila" || t?.id !== id ||
       lstatSync(arquivo, { throwIfNoEntry: false }) || t.estado !== "aberta" ||
       !Array.isArray(t.continuidade?.historico) || t.continuidade.historico.length || t.eventos.length ||
       !(t.refs.sha === null || candidato(t.refs.sha)) || t.dependencias.includes(id) ||
@@ -307,6 +307,8 @@ function aplicar(id, esperado, op) {
     }
     if (tarefa.id !== id) throw Error("Identificador divergente");
     conferirFormato(tarefa);
+    // Quem publica confere a fila inteira uma vez por lote.
+    if (op.fila?.conferir) lerFila(op.fila, check, true);
     if (op.tipo === "reserva" || (op.tipo === "operador" && op.etapa === "drenagem")) {
       const fila = conferirFila(id, op, check);
       if (op.tipo === "reserva") conferirDelegacao(op, fila);

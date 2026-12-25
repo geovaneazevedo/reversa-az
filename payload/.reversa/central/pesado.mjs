@@ -10,7 +10,7 @@ function falhar(texto) { console.error(texto); process.exit(1); }
 const args = process.argv.slice(2);
 const corte = args.indexOf("--");
 const opcoes = args.slice(0, corte), comando = args.slice(corte + 1);
-const vagas = opcoes.length ? Number(opcoes[1]) : Math.max(1, Math.floor(os.cpus().length / 8));
+const vagas = opcoes.length ? Number(opcoes[1]) : Math.min(16, Math.max(1, Math.floor(os.cpus().length / 8)));
 if (corte < 0 || !comando.length || ![0, 2].includes(opcoes.length) || (opcoes.length && opcoes[0] !== "--vagas") ||
     !Number.isSafeInteger(vagas) || vagas < 1 || vagas > 16) {
   falhar("Uso: node pesado.mjs [--vagas N] -- comando argumentos");

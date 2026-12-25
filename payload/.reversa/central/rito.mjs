@@ -297,8 +297,13 @@ export const pedidoValido = p => doOperador(p) && text(p.conversa) && plataforma
 export const comPedido = t => Boolean(t.pedidos?.some(p => !p.aviso));
 export const temPedido = (t, autor) => text(autor) && Boolean(t.pedidos?.some(p => !p.aviso && identidade(p.conversa) === identidade(autor)));
 
+const pedidoCompleto = p => Boolean(p) && chaves(p) === "origem,prova,resumo" && doOperador(p);
+
+// A consulta e a gravação aceitam o mesmo pedido.
+export const pedidoServe = (t, fila, p, conversa) => pedidoCompleto(p) && !pedidoAlheio(fila, p.prova, conversa) && !pedidoDeAviso(t, p.prova);
+
 function novoPedido(fila, { pedido: p, autor, plataforma }) {
-  if (!plataformaValida(plataforma) || !text(autor) || !p || chaves(p) !== "origem,prova,resumo" || !doOperador(p))
+  if (!plataformaValida(plataforma) || !text(autor) || !pedidoCompleto(p))
     throw Error("Registre o pedido do operador feito nesta conversa, com resumo sem dados sensíveis e prova");
   if (pedidoAlheio(fila, p.prova, autor)) throw Error("Este pedido pertence a outra conversa");
   return { ...p, conversa: autor, plataforma, at: new Date().toISOString() };
@@ -344,7 +349,7 @@ export function pedidoAlheio(fila, prova, conversa) {
 export function validarPonto(p) {
   const { seguro } = exigirV8();
   if (!p || chaves(p) !== "commit,falta,feito,pasta,ramo" || ![p.feito, p.falta, p.ramo].every(seguro) ||
-      !text(p.pasta) || !(p.commit === null || candidato(p.commit)))
+      !seguro(p.pasta) || !(p.commit === null || candidato(p.commit)))
     throw Error("Informe o ponto de retomada: feito, falta, pasta, ramo e commit");
 }
 

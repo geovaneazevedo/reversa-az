@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 export const plataforma = p => ["codex", "claude", "antigravity", "gemini", "opencode"].includes(p);
@@ -66,7 +67,8 @@ function validarEvento(e, provas) {
 // O tempo sozinho não transfere. Aviso, silêncio, ausência de agentes e conferência valem juntos.
 function conferirSinais(e, pedido) {
   const s = e.sinais, at = Date.parse(e.at), aviso = Date.parse(pedido.at);
-  exigir(s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao"].includes(k)) &&
+  exigir(s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao", "revisao"].includes(k)) &&
+    [s.confirmacao, s.revisao].every(x => x === undefined || texto(x)) &&
     s.agentes === 0 && texto(s.conferencia) && at - aviso >= 120000,
     "Aguarde dois minutos após o aviso, sem agentes ativos, e confira arquivos, commits e PR");
   const data = typeof s.ultima === "string" ? Date.parse(s.ultima) : NaN;
@@ -275,7 +277,10 @@ export function reconstruir(t) {
     avancar(e.posicao);
     if (["confirmar", "assumir", "retomar"].includes(e.evento)) {
       delete v.pedidoTecnico;
-      if (e.evento === "retomar") delete v.acaoImpedida;
+      if (e.evento === "retomar") {
+        delete v.acaoImpedida;
+        v.conferirRecursos = true;
+      }
       if (v.analise) v.analise.reconferir = true;
       if (atribuicao(e)) responsavel = e.executor;
     }
@@ -392,6 +397,16 @@ function encerrarReservas(t, op, atual) {
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
     .some(x => x !== pedido && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
   exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
+  // A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
+  for (const p of atual.colaboracao.pedidos) {
+    if (!p.acao || p.resposta || !Object.hasOwn(atual.titulares, p.acao) || !/^az89-/.test(p.executor)) continue;
+    exigir(op.fila?.revisoes, "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI");
+    const codigo = p.chave.startsWith("alternativa-") ? p.chave.slice(12)
+      : createHash("sha256").update(JSON.stringify([t.id, p.chave])).digest("hex");
+    if (!Object.hasOwn(op.fila.revisoes, codigo)) continue;
+    exigir(Date.now() - op.fila.revisoes[codigo] >= 900000 && op.sinais.revisao !== undefined,
+      "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador");
+  }
   const at = new Date().toISOString();
   const reprovada = acao => atual.colaboracao.pedidos.some(p => p.acao === acao && p.resposta?.veredito === "reprovado") ||
     t.eventos.some(x => x.tipo === "relato" && x.etapa === "revisao" && x.acao === acao && x.situacao === "entrega" && x.veredito === "reprovado");

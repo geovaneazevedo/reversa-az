@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { aberta, bancada, exec, haMin, pedido, plano, tarefa } from './apoio817.mjs'
+import { aberta, bancada, exec, haMin, pedido, plano, tarefa, tarefaEmRevisao } from './apoio817.mjs'
 import { comum, remoto, reserva, relato } from './remoto817.mjs'
 
 const nova='chat-2', dest={autor:nova,plataforma:'claude'}
@@ -222,6 +222,9 @@ test('8.17 trava sobrevive a mudança de relógio e cai com o relógio monotôni
   const velho=await ocupar([trava],500); assert.ok(velho); velho()
   mkdirSync(trava); writeFileSync(join(trava,process.pid+'-'+(process.hrtime.bigint()*2n)+'-'+crypto.randomUUID()),'')
   const outro=await ocupar([trava],500); assert.ok(outro); outro()
+  // Outra thread ou outra cópia do módulo no mesmo processo continua dona.
+  const {ocupar:copia}=await import(url('trava.mjs')+'?copia'), dela=await copia([trava],100)
+  assert.equal(await ocupar([trava],300),undefined); dela()
   // O sistema pode dar a este processo o PID de um dono morto.
   mkdirSync(trava); writeFileSync(join(trava,process.pid+'-1-'+crypto.randomUUID()),'')
   const reuso=await ocupar([trava],500); assert.ok(reuso); reuso()
@@ -246,24 +249,7 @@ test('8.17 titular comprovada segue mesmo sem estar nos pedidos, gravada por ver
 })
 
 function emRevisao(t,relatado) {
-  const at=haMin(40), sha='b'.repeat(40), etapas=['requirements','escopo','tdd','implementacao','candidato','testes','revisao']
-  let base=null; const eventos=[]
-  for(const etapa of etapas) {
-    const c={at,autor:'chat-1',etapa,proxima:'x'}
-    if(etapa==='escopo') { eventos.push({...c,tipo:'operador',origem:'Operador',prova:'ok'}); continue }
-    if(etapa==='candidato') { base=sha; eventos.push({...c,tipo:'candidato',sha,prova:'cand'}); continue }
-    const skill=({requirements:'reversa-requirements',tdd:'reversa-tdd',implementacao:'reversa-coding'})[etapa]??'controle-'+etapa
-    const q={...c,acao:etapa,skill}, executor=etapa==='revisao'?'revisor':exec('a'), prova=etapa==='tdd'?'vermelho: x':'p/'+etapa
-    eventos.push({...q,tipo:'reserva',base,executor,plataforma:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',
-      ...(etapa==='revisao'&&!relatado&&{pedido:'rev'}),acesso:{turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'ac/'+etapa}})
-    if(etapa!=='revisao'||relatado) eventos.push({...q,tipo:'relato',autor:executor,base,sha:base,situacao:'entrega',prova,...(etapa==='testes'&&{comando:'x',total:1}),...(etapa==='revisao'&&{veredito:'reprovado'})})
-    if(etapa!=='revisao') eventos.push({...q,tipo:'recibo',sha:base,provaEntrega:prova,prova:'c/'+etapa})
-  }
-  const n=eventos.length, tecnico=relatado?[]:[
-    {evento:'auditar',autor:'chat-1',plataforma:'claude',chave:'rev',tecnico:true,assunto:'Revisar',sha,destino:{autor:'revisor',plataforma:'claude'},prova:'rev/1',posicao:n-1,at},
-    {evento:'responder',autor:'revisor',plataforma:'claude',chave:'rev',assunto:'Corrigir',sha,veredito:'reprovado',prova:'p/revisao',posicao:n,at}]
-  const b=bancada(t,[tarefa('a',{mudanca:'defeito',expresso:true,etapa:'revisao',refs:{branch:'ramo-a',worktree:'copia-a',sha},eventos,
-    colaboracao:[...aberta('a','chat-1').map(e=>({...e,at:haMin(50)})),...tecnico]})])
+  const {sha,tarefa:o0}=tarefaEmRevisao(relatado), b=bancada(t,[o0])
   b.colaborar('a',{evento:'pedir',autor:nova,chave:'volta',destino:dest,motivo:'Fechada',origem:'Operador',prova:'pedir/1',pedido:pedido('chat-2/x')})
   const o=b.ler('a'); o.colaboracao.at(-1).at=haMin(3); b.salvar(o)
   return {b,sha}
@@ -343,4 +329,55 @@ test('8.17 quem perde a vez em uma troca de aviso também é avisado',t=>{
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); pedir(b); recuar(b,20); pedir(b,'chat-3',outro)
   const sessoes=b.run(['check.mjs','a'],{},2).colaboracao.avisos.filter(a=>a.autor==='chat-3').map(a=>a.sessao)
   assert.deepEqual(sessoes.sort(),['chat-1','chat-2'])
+})
+
+test('8.17 ciclo confere o pedido apresentado mesmo quando a conversa já teve um válido',t=>{
+  const efetivo={...pedido('chat-2/velho'),conversa:nova,plataforma:'claude',at:haMin(60)}
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),pedidos:[efetivo]})]); pedir(b)
+  b.colaborar('a',{evento:'recusar',autor:'chat-1',chave:'volta',motivo:'Em uso',prova:'nao/1'})
+  b.colaborar('a',{evento:'sair',autor:'chat-1',chave:'saida',feito:'x',pendencias:'y',referencia:'z',proxima:'w',prova:'sair/1'})
+  const ciclo=(p,rc)=>JSON.stringify(b.run(['check.mjs','--fila'],{plano:undefined,versao:undefined,planos:[plano],
+    sessao:{autor:nova,plataforma:'claude',intencao:'continuar',autorizadas:[{id:'a',...plano,prova:'plano/a',...(p&&{pedido:p})}]}},rc))
+  assert.match(ciclo(pedido('chat-2/aviso'),2),/Fora do pedido/)
+  assert.match(ciclo({origem:'Operador',prova:'chat-2/z'},2),/Fora do pedido/)
+  assert.doesNotMatch(ciclo(undefined,0),/Fora do pedido/)
+})
+
+test('8.17 retomar exige declarar os recursos antes da nova reserva',t=>{
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); pedir(b); recuar(b); retomar(b)
+  assert.match(b.reservar('a',nova,{},1),/recursos/i)
+  b.colaborar('a',{evento:'recursos',autor:nova,arquivos:['docs/a'],modulos:['a'],prova:'rec/1'}); b.reservar('a',nova)
+})
+
+test('8.17 segunda retomada troca a indicação de executor que ninguém usou',t=>{
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); b.reservar('a'); pedir(b); recuar(b); retomar(b)
+  const troca=(autor,executor,acao,rc=0)=>b.mudar('a',{tipo:'continuidade',evento:'substituir-executor',autor,plataforma:'claude',executor,etapa:'requirements',
+    anterior:'req-a',acao,proxima:'Refazer',motivo:'Conversa anterior parada',origem:'Operador',prova:'sub/'+acao},rc)
+  const recursos=autor=>b.colaborar('a',{evento:'recursos',autor,arquivos:['docs/a'],modulos:['a'],prova:'rec/'+autor})
+  recursos(nova); troca(nova,'exec-b','req-b'); assert.equal(typeof troca(nova,'exec-x','req-x',1),'string')
+  const o=b.ler('a'), antes=x=>new Date(Date.parse(x)-60*60000).toISOString()
+  for(const e of [...o.eventos,...o.colaboracao,...o.continuidade.historico]) { e.at=antes(e.at); if(e.sinais) e.sinais.ultima=antes(e.sinais.ultima) }
+  b.salvar(o); const d3={autor:'chat-3',plataforma:'claude'}
+  pedir(b,'chat-3',{chave:'v3',destino:d3,prova:'pedir/3'}); const q=b.ler('a'); q.colaboracao.at(-1).at=haMin(3); b.salvar(q)
+  b.colaborar('a',{evento:'retomar',autor:'chat-3',chave:'v3',executor:'exec-c',sinais:sinais(),prova:'retomar/3'})
+  recursos('chat-3'); troca('chat-3','exec-c','req-c')
+  b.reservar('a','chat-3',{acao:'req-c',executor:'exec-c',acesso:{turno:'t3',area:'copia-a',escrita:true,git:true,testes:true,prova:'acesso/3'}})
+  assert.equal(b.ler('a').continuidade.historico.length,2)
+})
+
+test('8.17 campos novos recusam dado sensível e pendência malformada na entrada',t=>{
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),pedidos:[{...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(60)}]})]); b.reservar('a')
+  const ponto={feito:'x',falta:'y',pasta:'password=FAKE',ramo:'ramo-a',commit:null}
+  assert.match(b.relatar('a',{ponto},1),/ponto/i); b.relatar('a',{ponto:{...ponto,pasta:'C:\\dev\\copia a'}})
+  const c=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); c.reservar('a'); pedir(c); recuar(c)
+  retomar(c,{sinais:sinais({confirmacao:{x:'password=FAKE'}})},1)
+  assert.equal(typeof c.mudar('n',{tipo:'entrada',autor:'chat-1',plataforma:'claude',tarefa:tarefa('n',{pendencias:{}}),pedido:pedido('chat-1/n')},1),'string')
+  assert.equal(existsSync(c.path('n')),false)
+})
+
+test('8.17 quem registrou saída deixa de responder pela tarefa',t=>{
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),pedidos:[{...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(60)}]})])
+  b.colaborar('a',{evento:'sair',autor:'chat-1',chave:'saida',feito:'x',pendencias:'y',referencia:'z',proxima:'w',prova:'sair/1'})
+  assert.deepEqual(b.run(['escopo.mjs','--minhas','chat-1'],{}).tarefas,[])
+  assert.deepEqual(b.run(['escopo.mjs','--projeto'],{}).livres.map(x=>x.id),['a'])
 })

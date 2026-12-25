@@ -23,6 +23,8 @@ export function minhas(fila, autor) {
   const eu = identidade(autor);
   const tarefas = [], pendencias = [];
   for (const item of fila.itens.values()) {
+    const v = item.atual.colaboracao;
+    if (v?.saida && identidade(v.titular.autor) === eu) continue;
     const r = resumir(item, autor);
     // Quem passou a tarefa adiante não responde mais por ela.
     if (!r.conversa ? !item.tarefa.pedidos?.some(p => !p.aviso && identidade(p.conversa) === eu) : identidade(r.conversa) !== eu) continue;

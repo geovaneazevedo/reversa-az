@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 export const versao = bytes => createHash("sha256").update(bytes).digest("hex");
-import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, comPedido, pedidoAlheio, pedidoDeAviso, pedidoValido, restricaoFila, temPedido, viaCLI, text, titularLegada } from "./rito.mjs";
+import { conferirModo, plataformaValida, exigirV8, candidato, limiteDesenvolvimento, conferirAuditoria, conferirFormato, conferirRito, conferirSelecao, identidade, idPattern, lerFila, lerJson, comPedido, pedidoServe, pedidoValido, restricaoFila, temPedido, viaCLI, text, titularLegada } from "./rito.mjs";
 export { candidato, identidade, idPattern, text };
 
 export const impedimento = "Acesso da sessão pendente";
@@ -116,7 +116,10 @@ function conferirContinuidade(t, canceladas) {
       }
       pendente = undefined;
     } else if (e.evento === "substituir-executor") {
-      if (!canceladas.has(e.anterior) || trocas.has(e.anterior) || !text(e.executor) ||
+      // Uma indicação que nenhuma reserva usou pode ser trocada por quem assumiu depois.
+      const livre = troca?.anterior === e.anterior && identidade(troca.autor) !== identidade(e.autor) &&
+        !t.eventos.some(x => x.tipo === "reserva" && x.acao === troca.acao);
+      if (!canceladas.has(e.anterior) || (trocas.has(e.anterior) && !livre) || !text(e.executor) ||
           !text(e.acao) || !idPattern.test(e.acao) || e.acao === e.anterior)
         throw Error("Reconcilie a reserva anterior e use nova chave");
       trocas.add(e.anterior);
@@ -154,10 +157,10 @@ function validarSessao(op, planos) {
 // Assumir ou abrir exige um pedido feito nesta conversa. A titular atual já o tem.
 function semPedido(fila, t, sessao) {
   const eu = identidade(sessao.autor);
-  if (comPedido(t) ? temPedido(t, eu) : titularLegada(t)?.autor === sessao.autor) return;
   const p = sessao.provas.get(t.id)?.pedido;
-  if (p?.origem !== "Operador" || !text(p.prova) || pedidoAlheio(fila, p.prova, sessao.autor) || pedidoDeAviso(t, p.prova))
-    return "Fora do pedido desta conversa";
+  const serve = p !== undefined ? pedidoServe(t, fila, p, sessao.autor)
+    : comPedido(t) ? temPedido(t, eu) : titularLegada(t)?.autor === sessao.autor;
+  if (!serve) return "Fora do pedido desta conversa";
 }
 
 function proximaOperacao(t, atual, sessao) {
@@ -424,6 +427,9 @@ export function check(task) {
     throw Error("registro incompleto");
   if (task.pedidos !== undefined && !(Array.isArray(task.pedidos) && task.pedidos.length && task.pedidos.every(pedidoValido)))
     throw Error("Confira os pedidos registrados");
+  if (task.pendencias !== undefined && !(Array.isArray(task.pendencias) &&
+      task.pendencias.every(p => text(p?.descricao) && (text(p.sucessora) || text(p.decisao)))))
+    throw Error("Confira as pendências do fecho");
 
   if (task.politicaSelecao !== undefined && !["7.2", "8.3"].includes(task.politicaSelecao)) throw Error("Política de seleção inválida");
   if (task.politicaSelecao === "8.3") {

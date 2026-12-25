@@ -19,10 +19,10 @@ export function remoto(t,ids=['a','b']) {
   for(const id of ids) writeFileSync(join(cwd,'.reversa/central',id+'.json'),JSON.stringify(tarefa(id,{colaboracao:aberta(id,'chat-1')}),null,2)+'\n')
   git('add','.reversa/central/*.json'); git('commit','-qm','fila'); git('push','-q','origin','HEAD:'+REF); git('checkout','-qf','main')
   const ponta=()=>git('--git-dir='+bare,'rev-parse',REF), ler=id=>JSON.parse(git('--git-dir='+bare,'show',REF+':.reversa/central/'+id+'.json'))
-  const gravar=(id,o,modo='100644')=>{ // outra conversa grava direto no ramo
+  const gravar=(id,o,modo='100644',base='.reversa/central/')=>{ // outra conversa grava direto no ramo
     const b=execFileSync('git',['hash-object','-w','--stdin'],{cwd,input:JSON.stringify(o,null,2)+'\n',encoding:'utf8'}).trim()
     const env={...process.env,GIT_INDEX_FILE:join(dir,'idx-'+Math.random())}, g=(...a)=>execFileSync('git',a,{cwd,env,encoding:'utf8'}).trim()
-    g('fetch','-q','origin',REF); const pai=ponta(); g('read-tree',pai); g('update-index','--add','--cacheinfo',modo+','+b+',.reversa/central/'+id+'.json')
+    g('fetch','-q','origin',REF); const pai=ponta(); g('read-tree',pai); g('update-index','--add','--cacheinfo',modo+','+b+','+base+id+'.json')
     const c=git('commit-tree',g('write-tree'),'-p',pai,'-m','outra'); git('push','-q','origin',c+':'+REF); return c }
   return {dir,bare,cwd,git,ponta,ler,gravar}
 }

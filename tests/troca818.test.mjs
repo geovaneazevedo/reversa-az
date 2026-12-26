@@ -241,3 +241,10 @@ test('8.18 nas outras ferramentas a nova titular também delega a implementaçã
   avisar(b,{...g,destino:g}); assumir(b,g); b.colaborar('a',{evento:'recursos',...g,arquivos:['docs/a'],modulos:['a'],prova:'r/2'})
   b.reservar('a',nova,{plataforma:'gemini',etapa:'implementacao',acao:'imp',skill:'reversa-coding',executor:'sub-g',acesso:{turno:'t',area:copia.pasta,escrita:true,git:true,testes:true,prova:'ac/9'}})
 })
+
+test('8.18 quem já deu um parecer visual assume sem indicar executor',t=>{
+  const sha='c'.repeat(40), c={plataforma:'claude',posicao:0,at:haMin(5),assunto:'Ver',sha,chave:'p1'}
+  const b=bancada(t,[tarefa('a',{refs:{branch:'ramo-a',worktree:'copia-a',sha},colaboracao:[...aberta('a','chat-1'),
+    {...c,evento:'auditar',autor:'chat-1',destino:dest,prova:'s/1'},{...c,evento:'responder',...dest,prova:'s/2'}]})])
+  avisar(b); assumir(b); assert.equal(b.ler('a').responsavel,nova)
+})

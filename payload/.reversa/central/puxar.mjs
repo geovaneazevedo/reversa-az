@@ -65,21 +65,34 @@ function fotografar(antiga, ramo, aoLer) {
 }
 
 // O ramo publicado pode estar à frente do local, que ficou parado neste computador.
-function ramoSalvo(cwd, id, ramo) {
+function comparar(cwd, id, ramo) {
   const sha = r => tentar(cwd, ["rev-parse", "--verify", "-q", r + "^{commit}"]);
   const contem = (a, b) => tentar(cwd, ["merge-base", "--is-ancestor", a, b]) !== undefined;
-  const local = sha("refs/heads/" + ramo), publicados = tentar(cwd, ["ls-remote", "origin", "refs/heads/" + ramo]);
-  if (publicados === undefined) {
-    if (!local) throw Error("Não foi possível consultar o ramo publicado. Confira a conexão");
-    return { base: local, aviso: ". Também não foi possível conferir se há commits publicados mais novos" };
-  }
-  if (!publicados) return local && { base: local };
+  const local = sha("refs/heads/" + ramo), publicado = tentar(cwd, ["ls-remote", "origin", "refs/heads/" + ramo]);
+  if (publicado === undefined) return { local, situacao: "sem consulta" };
+  if (!publicado || publicado.startsWith(local + "\t")) return { local, situacao: "local" };
   const ref = "refs/reversa-az/copia/" + id;
   git(cwd, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", "+refs/heads/" + ramo + ":" + ref]);
   const remoto = sha(ref);
-  if (!local || contem(local, remoto)) return { base: remoto };
-  if (contem(remoto, local)) return { base: local };
-  throw Error("O ramo local e o publicado divergiram. Concilie os dois antes de copiar");
+  return { local, remoto, situacao: !local || contem(local, remoto) ? "remoto" : contem(remoto, local) ? "local" : "divergiram" };
+}
+const semConsulta = "Não foi possível conferir se há commits publicados mais novos";
+
+function ramoSalvo(cwd, id, ramo) {
+  const { local, remoto, situacao } = comparar(cwd, id, ramo);
+  if (situacao === "divergiram") throw Error("O ramo local e o publicado divergiram. Concilie os dois antes de copiar");
+  if (situacao === "remoto") return { base: remoto };
+  if (!local && situacao === "sem consulta") throw Error("Não foi possível consultar o ramo publicado. Confira a conexão");
+  return local && { base: local, aviso: situacao === "sem consulta" ? ". " + semConsulta : undefined };
+}
+
+// A pasta antiga pode ter ficado para trás se o trabalho seguiu em outro computador.
+function pastaSalva(cwd, id, pasta, ramo) {
+  const { remoto, situacao } = comparar(cwd, id, ramo);
+  if (situacao === "remoto") return { base: remoto, aviso: "O ramo publicado estava à frente da pasta antiga e foi usado" +
+    (git(pasta, ["status", "--porcelain"]) ? ". As mudanças não salvas ficaram em " + pasta + ". Compare antes de continuar" : "") };
+  return { pasta, ramo, aviso: situacao === "sem consulta" ? semConsulta : situacao === "divergiram"
+    ? "A pasta antiga e o ramo publicado divergiram. A cópia seguiu a pasta. Concilie com o publicado antes de continuar" : undefined };
 }
 
 // O trabalho salvo vem do ramo. O não salvo só vem da pasta que está nesse ramo, neste computador.
@@ -88,7 +101,7 @@ function origemDaCopia(cwd, raiz, t) {
     .map(([p, r]) => [p, nomeDoRamo(r)]).filter(([, r]) => r);
   for (const [p, ramo] of lugares) {
     const pasta = resolve(raiz, p);
-    if (existsSync(pasta) && comum(pasta) === casa && tentar(pasta, ["branch", "--show-current"]) === ramo) return { pasta, ramo };
+    if (existsSync(pasta) && comum(pasta) === casa && tentar(pasta, ["branch", "--show-current"]) === ramo) return pastaSalva(cwd, t.id, pasta, ramo);
   }
   const aviso = "A pasta antiga não está neste computador ou não está no ramo da tarefa. O que não foi salvo nela não veio";
   for (const [, ramo] of lugares) {
@@ -118,12 +131,12 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
   const pronta = existsSync(pasta), ponta = tentar(cwd, ["rev-parse", "--verify", "-q", "refs/heads/" + ramo]);
   if (!pronta) {
     conferirPasta(cwd, pasta);
-    conferirRemoto(cwd, ramo);
+    conferirNome(cwd, ramo);
     if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo");
     git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
   } else completar(cwd, pasta, ramo, foto);
   if (foto.mudancas) git(pasta, ["restore", "--source=" + foto.arvore, "--worktree", "--", "."]);
-  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: foto.aviso };
+  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
 }
 
 // Segue junções e links da parte do caminho que já existe.
@@ -148,14 +161,20 @@ function conferirDestino(cwd, { pasta, ramo }) {
     throw Error("Confira o nome do ramo novo");
   for (const r of ["refs/heads/", "refs/remotes/origin/"])
     if (tentar(cwd, ["rev-parse", "--verify", "-q", r + ramo]) !== undefined) throw Error("O ramo novo já existe. Escolha outro");
-  conferirRemoto(cwd, ramo);
+  conferirNome(cwd, ramo);
 }
 
 // Outro computador pode ter publicado o mesmo nome sem que este saiba.
-function conferirRemoto(cwd, ramo) {
-  const r = tentar(cwd, ["ls-remote", "origin", "refs/heads/" + ramo]);
-  if (r === undefined) throw Error("Não foi possível consultar os ramos publicados. Confira a conexão");
-  if (r) throw Error("O ramo novo já existe no remoto. Escolha outro");
+// O Git também não guarda "a" e "a/b" ao mesmo tempo.
+function conferirNome(cwd, ramo) {
+  const partes = ramo.split("/"), acima = partes.slice(1).map((_, i) => "refs/heads/" + partes.slice(0, i + 1).join("/")), nome = "refs/heads/" + ramo;
+  const publicados = tentar(cwd, ["ls-remote", "origin", nome, nome + "/*", ...acima]);
+  if (publicados === undefined) throw Error("Não foi possível consultar os ramos publicados. Confira a conexão");
+  const nomes = publicados.split("\n").map(l => l.split("\t")[1]);
+  if (nomes.includes(nome)) throw Error("O ramo novo já existe no remoto. Escolha outro");
+  if (nomes.some(n => n?.startsWith(nome + "/") || acima.includes(n)) || git(cwd, ["for-each-ref", "--count=1", nome + "/"]) ||
+      acima.some(r => tentar(cwd, ["rev-parse", "--verify", "-q", r]) !== undefined))
+    throw Error("Já existe um ramo com o mesmo começo desse nome. Escolha outro");
 }
 
 const principal = cwd => lista(cwd, ["worktree", "list", "--porcelain", "-z"])[0].slice(9);

@@ -213,3 +213,32 @@ test('8.18 repetir a cópia usa a pasta que o último ponto indicava',t=>{
   c.git('worktree','remove','--force',c.destino.pasta); c.git('branch','-D',c.destino.ramo)
   assert.equal(c.cli(['--copiar','a','chat-2']).saida.naoSalvos,1)
 })
+
+test('8.18 pasta atrás do ramo publicado não entrega versão velha',async t=>{
+  const c=cena(t), { copiar }=await direto(), velho=c.la('rev-parse','HEAD'), a={id:'a',pasta:c.onde,ramo:'claude/cotacao'}
+  c.la('commit','-q','--allow-empty','-m','novo'); const novo=c.la('rev-parse','HEAD'); c.la('push','-q','origin','claude/cotacao'); c.la('reset','-q','--hard',velho); sujar(c)
+  let r=copiar(c.cwd,c.cwd,a,c.destino)
+  assert.equal(r.base,novo); assert.equal(r.naoSalvos,null); assert.match(r.aviso,/ficaram em/); assert.equal(existsSync(join(c.onde,'novo.txt')),true)
+  c.la('commit','-q','--allow-empty','-m','outro'); const local=c.la('rev-parse','HEAD')
+  r=copiar(c.cwd,c.cwd,a,{pasta:join(c.dir,'n2'),ramo:'codex/n2'})
+  assert.equal(r.base,local); assert.equal(r.naoSalvos,3); assert.match(r.aviso,/divergiram/)
+})
+
+test('8.18 cópia de uma troca antiga não vale depois de outra entrega',t=>{
+  const c=cena(t); c.cli(['a'],ordem({copia:c.destino})); assert.ok(c.cli(['--tarefa','a']).saida.copia)
+  const o=c.ler('a'), p={plataforma:'claude',chave:'v',posicao:o.eventos.length}, d={autor:'chat-3',plataforma:'claude'}
+  o.colaboracao.push({...p,evento:'pedir',...d,destino:d,motivo:'x',origem:'Operador',prova:'v/1',at:haMin(0)},
+    {...p,evento:'entregar',autor:'chat-2',plataforma:'codex',feito:'x',pendencias:'y',referencia:'z',prova:'v/2',at:haMin(0)},
+    {...p,evento:'confirmar',...d,prova:'v/3',at:haMin(0)})
+  c.gravar('a',o)
+  assert.equal(c.cli(['--tarefa','a']).saida.copia,undefined)
+  const r=c.cli(['--copiar','a','chat-3']); assert.equal(r.rc,1); assert.match(r.erro,/Só a conversa/)
+})
+
+test('8.18 nome de ramo que briga com outro é recusado antes da troca',t=>{
+  const c=cena(t), antes=c.ponta(), recusa=()=>{ const r=c.cli(['a'],ordem({copia:c.destino})); assert.equal(r.rc,1); assert.match(r.erro,/mesmo começo/); assert.equal(c.ponta(),antes) }
+  c.git('branch','codex/cotacao/x','main'); recusa(); c.git('branch','-D','codex/cotacao/x')
+  c.git('push','-q','origin','main:refs/heads/codex/cotacao/y'); recusa()
+  c.git('push','-q','origin',':refs/heads/codex/cotacao/y')
+  c.git('branch','foco','main'); c.destino.ramo='foco/x'; recusa()
+})

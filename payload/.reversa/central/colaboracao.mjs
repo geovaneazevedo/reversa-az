@@ -238,7 +238,9 @@ export function reconstruir(t) {
   const inicial = t.eventos.find(x => x.tipo === "reserva");
   let candidato = inicial ? inicial.base : t.refs.sha;
   // O responsável atual pode ter sido atribuído depois de uma solicitação antiga.
-  const atribuicao = e => ["confirmar", "assumir", "retomar"].includes(e.evento) && e.executor !== undefined;
+  // Uma retomada sem executor deixa a própria titular responsável, só a partir dela.
+  const atribuicao = e => !["confirmar", "assumir", "retomar"].includes(e.evento) ? undefined :
+    e.executor ?? (e.evento === "retomar" && e.autor === t.responsavel ? e.autor : undefined);
   let responsavel = t.colaboracao.some(atribuicao) ? undefined : t.responsavel;
   const implementadores = new Set();
   function avancar(ate) {
@@ -301,7 +303,7 @@ export function reconstruir(t) {
         v.conferirRecursos = true;
       }
       if (v.analise) v.analise.reconferir = true;
-      if (atribuicao(e)) responsavel = e.executor;
+      if (atribuicao(e)) responsavel = atribuicao(e);
     }
     if (!v.titular && e.evento === "pedir") {
       const anteriores = t.eventos.slice(0, posicao);
@@ -530,6 +532,12 @@ export function registrar(t, op, atual, fila) {
       (op.evento === "sair" || atual.colaboracao?.saida), "Confira a saída, a pausa e a fila");
   if (op.evento === "retomar") encerrarReservas(t, op, atual, fila);
   const e = { ...dados, at: new Date().toISOString(), posicao: t.eventos.length };
+  // Sem executor indicado, a nova titular fica responsável e pode delegar. O agente anterior não prende a implementação.
+  if (e.evento === "retomar" && e.executor === undefined && !t.continuidade?.auditoriaProduto) {
+    exigir(!t.eventos.some(x => x.etapa === "revisao" && x.executor !== undefined && quem(x.executor) === quem(e.autor)),
+      "Esta conversa já revisou a tarefa. Indique outro executor");
+    t.responsavel = e.autor;
+  }
   // A titular V8.1 pode encerrar sua atuação mesmo se o identificador antigo não servir na caixa.
   const vAtual = atual.colaboracao;
   const conciliacaoLegada = vAtual && mesmo(vAtual.titular, e) &&
@@ -580,11 +588,5 @@ export function registrar(t, op, atual, fila) {
     if (motivo) throw Error(motivo);
   }
   if (atribuidos.includes(e.evento) && e.executor !== undefined) t.responsavel = e.executor;
-  // Sem executor indicado, a nova titular fica responsável e pode delegar. O agente anterior não prende a implementação.
-  else if (e.evento === "retomar" && !t.continuidade?.auditoriaProduto) {
-    exigir(!t.eventos.some(x => x.etapa === "revisao" && x.executor !== undefined && quem(x.executor) === quem(e.autor)),
-      "Esta conversa já revisou a tarefa. Indique outro executor");
-    t.responsavel = e.autor;
-  }
   return {};
 }

@@ -50,13 +50,14 @@ export function projeto(fila) {
 function detalhar(fila, item) {
   const { tarefa: t, atual } = item, titular = atual.colaboracao?.titular ?? titularLegada(t);
   // Um ponto anterior à última mudança de titular descreve a pasta de outra conversa.
-  const trocas = [0, ...(t.colaboracao ?? []).filter(e => ["retomar", "confirmar", "assumir"].includes(e.evento)).map(e => e.posicao)];
+  const mudancas = (t.colaboracao ?? []).filter(e => ["retomar", "confirmar", "assumir"].includes(e.evento));
+  const trocas = [0, ...mudancas.map(e => e.posicao)];
   const pontoEntre = (inicio, fim) => t.eventos.findLast((e, i) => e.ponto && i >= inicio && i < fim)?.ponto;
   // O ponto da origem serve para repetir uma cópia que falhou depois da troca.
   return { ...resumir(item), pontoVigente: pontoEntre(trocas.at(-1), Infinity),
     pontoDaOrigem: trocas.length > 1 ? pontoEntre(trocas.at(-2), trocas.at(-1)) : undefined, versao: item.versao, plataforma: titular?.plataforma, pasta: t.refs.worktree, ramo: t.refs.branch, sha: t.refs.sha,
     acoes: atual.retomada.map(r => ({ etapa: r.etapa, acao: r.acao, executor: r.executor, situacao: r.situacao, desde: r.at })),
-    decisoes: t.decisoes, copia: t.colaboracao?.findLast(e => e.copia)?.copia, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
+    decisoes: t.decisoes, copia: mudancas.at(-1)?.copia, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
     espera: atual.estado === "concluida" ? undefined : exigirV8().esperaDaTroca(t, atual, fila.revisoes) };
 }
 

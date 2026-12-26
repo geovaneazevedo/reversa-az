@@ -532,6 +532,8 @@ export function registrar(t, op, atual, fila) {
       (op.evento === "sair" || atual.colaboracao?.saida), "Confira a saída, a pausa e a fila");
   if (op.evento === "retomar") encerrarReservas(t, op, atual, fila);
   const e = { ...dados, at: new Date().toISOString(), posicao: t.eventos.length };
+  if (e.evento === "retomar" && t.continuidade?.auditoriaProduto)
+    exigir(e.executor !== undefined, "Indique o auditor em executor. Pode ser o mesmo, se ainda estiver disponível");
   // Sem executor indicado, a nova titular fica responsável e pode delegar. O agente anterior não prende a implementação.
   if (e.evento === "retomar" && e.executor === undefined && !t.continuidade?.auditoriaProduto) {
     exigir(!t.eventos.some(x => x.etapa === "revisao" && x.executor !== undefined && quem(x.executor) === quem(e.autor)),

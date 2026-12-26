@@ -48,7 +48,7 @@ node .reversa/central/puxar.mjs --buscar "página da cotação"
 Get-Content -Raw pedido.json | node .reversa/central/puxar.mjs ID
 ```
 
-Em `de`, informe a conversa que a busca mostrou ao operador. Se a tarefa já estiver com outra, a troca para e pede nova confirmação. Pasta e ramo são escolhidos pelo comando. Para definir, envie `copia` com `pasta` completa e `ramo`. `executor` é opcional: sem ele, a nova titular fica responsável e pode delegar a implementação.
+Em `de`, informe a conversa que a busca mostrou ao operador. Se a tarefa já estiver com outra, a troca para e pede nova confirmação. Pasta e ramo são escolhidos pelo comando. Para definir, envie `copia` com `pasta` completa e `ramo`. `executor` é opcional: sem ele, a nova titular fica responsável e pode delegar a implementação. Numa auditoria de produto ele é obrigatório e indica o auditor, que nunca é a própria titular.
 
 4. Trabalhe só na pasta nova. Leia `copia.aviso`: se a pasta antiga está em outro computador, em outro ramo ou com um merge pela metade, o que não foi salvo nela não veio. Avise o operador. Se a tarefa já tinha um parecer de revisão, transcreva-o quando faltar o relato e registre o `retorno` antes de qualquer outra coisa. Depois declare `recursos` e, só para uma reserva que a troca cancelou, registre `substituir-executor` como na retomada abaixo.
 5. Código 2 informa que a tarefa já é desta conversa, mas a cópia não ficou pronta. Corrija a causa e use `node .reversa/central/puxar.mjs --copiar ID CONVERSA`. Uma cópia incompleta é guardada inteira ao lado, com `-anterior-1` no nome, e outra é criada. Veja se há trabalho novo na guardada. Não repita a troca nem trabalhe na pasta antiga. O código 1 depois de “Gravação não confirmada” exige reler a Central antes de repetir.

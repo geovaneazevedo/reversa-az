@@ -270,7 +270,28 @@ test('8.18 quem trabalha em modo direto assume com reserva ativa e continua sem 
   b.colaborar('a',{evento:'recursos',...g,arquivos:['docs/a'],modulos:['a'],prova:'r/2'})
   const sub=(extra,rc=0)=>b.mudar('a',{tipo:'continuidade',evento:'substituir-executor',...g,executor:nova,etapa:'requirements',anterior:'req-a',acao:'req-b',
     proxima:'Refazer a etapa',motivo:'Troca pedida',origem:'Operador',prova:'troca/3',...extra},rc)
-  sub({},1); sub({modo:'direto',executor:'outro'},1); sub({modo:'direto',plataforma:'codex'},1); sub({modo:'direto'})
+  sub({},1); sub({modo:'direto',executor:'outro'},1); sub({modo:'direto'})
   b.reservar('a',nova,{plataforma:'gemini',modo:'direto',executor:nova,acao:'req-b',acesso:{turno:'t',area:copia.pasta,escrita:true,git:true,testes:true,prova:'ac/9'}})
   assert.deepEqual(b.run(['check.mjs','a'],{},2).pendentes,['req-b'])
+})
+
+for(const plataforma of ['codex','claude']) test('8.18 '+plataforma+' não continua em modo direto depois da troca',t=>{
+  const b=ativa(t), g={autor:nova,plataforma}; avisar(b,{destino:g,...g}); assumir(b,g)
+  assert.match(b.mudar('a',{tipo:'continuidade',evento:'substituir-executor',...g,modo:'direto',executor:nova,etapa:'requirements',anterior:'req-a',acao:'req-b',
+    proxima:'x',motivo:'Troca pedida',origem:'Operador',prova:'troca/3'},1),/delegar a um subagente/)
+})
+
+test('8.18 auditoria de produto em andamento muda de conversa e de auditor',t=>{
+  const auditoriaProduto={origem:'Operador',prova:'demo/pedido',avaliacao:'demo',rodada:1}, sha='c'.repeat(40), a=tarefa('a',{tipo:'comando',rito:3,etapa:'resultado',mudanca:undefined,
+    refs:{branch:'ramo-a',worktree:'copia-a',sha},colaboracao:aberta('a','chat-1')}); a.continuidade.auditoriaProduto=auditoriaProduto
+  const b=bancada(t,[a]), acesso={turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'ac/1'}
+  const reservar=(autor,plataforma,executor,acao,extra={},rc=0)=>b.reservar('a',autor,{plataforma,executor,acao,etapa:'resultado',skill:undefined,natureza:'auditoria',risco:'alto',motivoRisco:'Auditoria',esforco:'alto',auditoriaProduto,acesso,...extra},rc)
+  reservar('chat-1','claude',exec('a'),'aud-1'); avisar(b)
+  assert.match(assumir(b,{},1),/Indique o auditor/); assumir(b,{executor:'auditor-2'})
+  b.colaborar('a',{evento:'recursos',autor:nova,plataforma:'codex',arquivos:['docs/a'],modulos:['a'],prova:'r/2'})
+  const troca=(executor,extra={},rc=0)=>b.mudar('a',{tipo:'continuidade',evento:'substituir-executor',autor:nova,plataforma:'codex',executor,etapa:'resultado',anterior:'aud-1',acao:'aud-2',
+    proxima:'Auditar',motivo:'Troca pedida',origem:'Operador',prova:'troca/3',...extra},rc)
+  troca('auditor-3',{},1); troca('auditor-2'); reservar(nova,'codex','auditor-2','aud-2',{acesso:{...acesso,area:copia.pasta}})
+  const o=b.ler('a'); assert.deepEqual(b.run(['check.mjs','a'],{},2).pendentes,['aud-2'])
+  o.eventos.at(-1).executor='auditor-3'; b.salvar(o); b.run(['check.mjs','a'],{},1)
 })

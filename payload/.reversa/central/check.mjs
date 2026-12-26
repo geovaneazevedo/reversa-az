@@ -467,7 +467,12 @@ export function check(task) {
       const completa = conferirSelecao(dados, e.etapa, task.politicaSelecao !== undefined);
       if (e.tipo === "reserva") execucoes.set(e.acao, iniciarExecucao(e, completa));
       const auditoriaProduto = dados.auditoriaProduto;
-      if (auditoriaProduto !== undefined) conferirAuditoria(task, { ...e, auditoriaProduto });
+      if (auditoriaProduto !== undefined) {
+        // Uma troca com outro auditor não invalida as reservas de antes. Cada uma vale com o responsável da época.
+        const posicao = eventos.indexOf(e), trocas = task.colaboracao?.filter(x => ["confirmar", "assumir", "retomar"].includes(x.evento) && x.executor !== undefined) ?? [];
+        const daEpoca = trocas.some(x => x.posicao > posicao) ? trocas.findLast(x => x.posicao <= posicao)?.executor ?? e.executor : responsavel;
+        conferirAuditoria({ ...task, responsavel: daEpoca }, { ...e, auditoriaProduto });
+      }
       // A ausência da marcação também vincula a ação, inclusive entre dois impedimentos.
       if (auditorias.has(e.acao) && !isDeepStrictEqual(auditorias.get(e.acao), auditoriaProduto))
         throw Error("Auditoria de produto divergente na mesma ação");

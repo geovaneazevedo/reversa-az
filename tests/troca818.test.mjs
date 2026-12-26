@@ -295,3 +295,10 @@ test('8.18 auditoria de produto em andamento muda de conversa e de auditor',t=>{
   const o=b.ler('a'); assert.deepEqual(b.run(['check.mjs','a'],{},2).pendentes,['aud-2'])
   o.eventos.at(-1).executor='auditor-3'; b.salvar(o); b.run(['check.mjs','a'],{},1)
 })
+
+test('8.18 executor que a nova plataforma não aceita é recusado antes da troca',t=>{
+  const b=ativa(t); avisar(b); const antes=b.ler('a')
+  assert.match(assumir(b,{executor:'auditor.2'},1),/identidade real do subagente/)
+  assert.match(assumir(b,{executor:'chat-3'},1),/titular não pode ser a executora/)
+  assert.deepEqual(b.ler('a'),antes); assumir(b,{executor:'auditor-2'}); assert.equal(b.ler('a').responsavel,'auditor-2')
+})

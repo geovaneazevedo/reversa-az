@@ -136,6 +136,9 @@ function transicao(tarefa, op) {
     const fila = lerFila(op.fila, check, true);
     if (["abrir", "assumir", "confirmar", "retomar"].includes(op.evento)) registrarPedido(tarefa, fila, op);
     if (op.evento === "pedir") registrarAviso(tarefa, atual, fila, op);
+    // Quem assume precisa conseguir delegar a quem indicou. Depois da troca seria tarde para recusar.
+    if (op.evento === "retomar" && op.executor !== undefined)
+      conferirDelegacao({ autor: op.autor, executor: op.executor, plataforma: op.plataforma }, fila);
     if (op.copia === undefined) return exigirV8().registrar(tarefa, op, atual, fila);
     const refs = copiaPropria(tarefa, fila, op);
     const copia = { ...op.copia, dePasta: tarefa.refs.worktree, deRamo: tarefa.refs.branch };

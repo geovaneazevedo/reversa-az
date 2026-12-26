@@ -553,3 +553,11 @@ test('8.17 gravação espera quem segura o arquivo por um instante e desiste sem
     assert.deepEqual(readdirSync(b.cwd).filter(n=>/\.(lock|tmp)$/.test(n)),[])
   }
 })
+
+test('8.18 tentativa da CLI sem desfecho segura a troca imediata',t=>{
+  const {tarefa:o}=tarefaEmRevisao(false,'az89-codex','codex'); o.colaboracao.pop(); const b=bancada(t,[o]), d={autor:'chat-2',plataforma:'claude'}
+  b.colaborar('a',{evento:'pedir',...d,chave:'t',destino:d,imediato:true,motivo:'Ordem',origem:'Operador',prova:'t/1',pedido:pedido('chat-2/assuma')})
+  const assumir=rc=>b.colaborar('a',{evento:'retomar',...d,chave:'t',copia:{pasta:'nova',ramo:'claude/nova'},sinais:sinais(),prova:'t/2'},rc)
+  b.monitor={revisoes:{[hash(JSON.stringify(['a','rev']))]:Date.now()-60000}}; assert.match(assumir(1),/ainda não terminou/i)
+  b.monitor={revisoes:{}}; assumir()
+})

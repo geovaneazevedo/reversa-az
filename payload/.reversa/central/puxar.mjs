@@ -136,9 +136,11 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
     if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo");
     git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
   } else completar(cwd, pasta, ramo, foto);
-  const commit = antes.pontoVigente?.commit;
-  const falta = commit && tentar(cwd, ["merge-base", "--is-ancestor", commit, foto.base]) === undefined
-    ? "O último ponto registrou o commit " + commit.slice(0, 7) + ", que não está nesta cópia. Localize-o antes de continuar" : undefined;
+  // A troca já valeu. Se faltar algo registrado na Central, a cópia sai com o aviso.
+  const faltam = [["último ponto, commit", antes.pontoVigente?.commit], ["candidato", antes.sha]]
+    .filter(([, c]) => /^[0-9a-f]{40}$/.test(c ?? "") && tentar(cwd, ["merge-base", "--is-ancestor", c, foto.base]) === undefined)
+    .map(([nome, c]) => nome + " " + c.slice(0, 7));
+  const falta = faltam.length ? "Registrado na Central, mas fora desta cópia: " + faltam.join("; ") + ". Localize antes de continuar" : undefined;
   if (foto.mudancas) git(pasta, ["restore", "--source=" + foto.arvore, "--worktree", "--", "."]);
   return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([falta, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
 }

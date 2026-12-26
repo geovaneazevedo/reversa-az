@@ -85,7 +85,7 @@ test('8.18 sem pedido válido nada é gravado nem copiado',t=>{
   assert.equal(c.ponta(),antes); assert.equal(existsSync(c.destino.pasta),false)
 })
 
-test('8.18 tentativa da CLI de revisão em curso aparece na busca e segura a troca',t=>{
+test('8.18 integração em curso aparece na busca e segura a troca',t=>{
   const c=cena(t), o=c.ler('a')
   o.colaboracao.push({evento:'enfileirar',autor:'chat-1',plataforma:'claude',base:'a'.repeat(40),sha:'b'.repeat(40),ordem:1,prova:'f/1',posicao:0,at:haMin(2)},
     {evento:'integrar',autor:'chat-1',plataforma:'claude',base:'a'.repeat(40),sha:'b'.repeat(40),prova:'f/2',posicao:0,at:haMin(1)})
@@ -251,4 +251,11 @@ test('8.18 ramo do último ponto vem antes do ramo de abertura e commit ausente 
   const a=(ramo,commit)=>({id:'a',pasta:nada,ramo:'claude/cotacao',pontoVigente:{pasta:nada,ramo,commit}})
   let r=copiar(c.cwd,c.cwd,a('claude/cotacao-2',novo),c.destino); assert.equal(r.base,novo); assert.doesNotMatch(r.aviso,/último ponto/)
   r=copiar(c.cwd,c.cwd,a('sumiu','d'.repeat(40)),{pasta:join(c.dir,'n2'),ramo:'codex/n2'}); assert.equal(r.base,velho); assert.match(r.aviso,/último ponto.*ddddddd/)
+})
+
+test('8.18 candidato registrado que ficou fora da cópia é avisado',async t=>{
+  const c=cena(t), { copiar }=await direto(), nada=join(c.dir,'nada'), ponto=c.la('rev-parse','HEAD'); c.la('branch','imp')
+  c.la('commit','-q','--allow-empty','-m','candidato'); const sha=c.la('rev-parse','HEAD'); c.la('checkout','-q','--detach')
+  const r=copiar(c.cwd,c.cwd,{id:'a',pasta:nada,ramo:'claude/cotacao',sha,pontoVigente:{pasta:nada,ramo:'imp',commit:ponto}},c.destino)
+  assert.equal(r.base,ponto); assert.match(r.aviso,new RegExp('candidato '+sha.slice(0,7)))
 })

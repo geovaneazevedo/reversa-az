@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,7 +117,7 @@ function pastaSalva(cwd, id, pasta, ramo) {
 }
 
 // Uma troca interrompida pode ter deixado a origem sem o que não estava salvo.
-const semPonto = t => !t.pontoVigente && t.copia?.dePasta && "A origem veio de outra troca e não tem ponto próprio. Confira se algo ficou em " + t.copia.dePasta;
+const semPonto = t => !t.pontoVigente && t.veioDe && "A origem veio de outra troca e não tem ponto próprio. Confira se algo ficou em " + t.veioDe;
 
 // O trabalho salvo vem do ramo. O não salvo só vem da pasta que está nesse ramo, neste computador.
 function origemDaCopia(cwd, raiz, t) {
@@ -204,13 +204,24 @@ function conferirPasta(cwd, pasta) {
   if ([...copias, comum(cwd)].some(c => dentro(real(resolve(c)), alvo))) throw Error("Escolha uma pasta fora das cópias existentes do projeto");
 }
 
+// Cria e remove a pasta vazia. Depois da troca seria tarde para descobrir que o caminho não serve.
+function ensaiarPasta(pasta) {
+  const criadas = [];
+  for (let p = resolve(pasta); !existsSync(p) && dirname(p) !== p; p = dirname(p)) criadas.push(p);
+  try { mkdirSync(pasta, { recursive: true }); }
+  catch (erro) { throw Error("A pasta escolhida não pode ser criada neste computador. Escolha outra", { cause: erro }); }
+  // Só remove pastas vazias que não existiam.
+  finally { for (const p of criadas) try { rmdirSync(p); } catch { /* não chegou a existir ou já tem conteúdo */ } }
+}
+
 function conferirDestino(cwd, { pasta, ramo }) {
   conferirPasta(cwd, pasta);
-  if (typeof ramo !== "string" || ramo.startsWith("refs/") || tentar(cwd, ["check-ref-format", "--branch", ramo]) !== ramo)
+  if (typeof ramo !== "string" || ramo.includes("\ufffd") || ramo.startsWith("refs/") || tentar(cwd, ["check-ref-format", "--branch", ramo]) !== ramo)
     throw Error("Confira o nome do ramo novo");
   for (const r of ["refs/heads/", "refs/remotes/origin/"])
     if (tentar(cwd, ["rev-parse", "--verify", "-q", r + ramo]) !== undefined) throw Error("O ramo novo já existe. Escolha outro");
   conferirNome(cwd, ramo);
+  ensaiarPasta(pasta);
 }
 
 // Outro computador pode ter publicado o mesmo nome sem que este saiba.
@@ -296,7 +307,7 @@ export async function recopiar(id, autor, cwd = process.cwd(), aoCopiar) {
   const t = await detalhe(id, cwd), c = t?.copia;
   if (!c || semTitular(t) || identidade(t.conversa) !== identidade(autor) || t.pasta !== c.pasta) throw Error("Só a conversa que assumiu a tarefa refaz a cópia dela");
   const nova = { pasta: c.pasta, ramo: c.ramo };
-  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem, copia: t.copiaDaOrigem }, nova, autor, aoCopiar);
+  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem, veioDe: t.origemVeioDe }, nova, autor, aoCopiar);
 }
 
 if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {

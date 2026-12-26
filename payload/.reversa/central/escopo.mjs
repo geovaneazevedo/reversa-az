@@ -53,11 +53,13 @@ function detalhar(fila, item) {
   const mudancas = (t.colaboracao ?? []).filter(e => ["retomar", "confirmar", "assumir"].includes(e.evento));
   const trocas = [0, ...mudancas.map(e => e.posicao)];
   const pontoEntre = (inicio, fim) => t.eventos.findLast((e, i) => e.ponto && i >= inicio && i < fim)?.ponto;
+  // O último ponto de quem tinha a tarefa sabe melhor onde ela estava do que a pasta de abertura.
+  const veioDe = n => mudancas.at(n)?.copia && (pontoEntre(trocas.at(n - 1), trocas.at(n))?.pasta ?? mudancas.at(n).copia.dePasta);
   // O ponto da origem serve para repetir uma cópia que falhou depois da troca.
   return { ...resumir(item), pontoVigente: pontoEntre(trocas.at(-1), Infinity),
     pontoDaOrigem: trocas.length > 1 ? pontoEntre(trocas.at(-2), trocas.at(-1)) : undefined, versao: item.versao, plataforma: titular?.plataforma, pasta: t.refs.worktree, ramo: t.refs.branch, sha: t.refs.sha,
     acoes: atual.retomada.map(r => ({ etapa: r.etapa, acao: r.acao, executor: r.executor, situacao: r.situacao, desde: r.at })),
-    decisoes: t.decisoes, copia: mudancas.at(-1)?.copia, copiaDaOrigem: mudancas.at(-2)?.copia, saiu: atual.colaboracao?.saida ? true : undefined, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
+    decisoes: t.decisoes, copia: mudancas.at(-1)?.copia, veioDe: veioDe(-1), origemVeioDe: veioDe(-2), saiu: atual.colaboracao?.saida ? true : undefined, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
     espera: atual.estado === "concluida" ? undefined : exigirV8().esperaDaTroca(t, atual, fila.revisoes) };
 }
 

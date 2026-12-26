@@ -330,7 +330,7 @@ for(const [situacao,extra] of [['livre',{}],['aguardando',{etapa:'escopo'}]]) te
 })
 
 test('8.18 origem que é cópia de outra troca sem ponto pede conferir a pasta anterior',async t=>{
-  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao',copia:{pasta:c.onde,ramo:'claude/cotacao',dePasta:'pasta-de-antes',deRamo:'x'}}
+  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao',veioDe:'pasta-de-antes'}
   assert.match(copiar(c.cwd,c.cwd,a,c.destino).aviso,/pasta-de-antes/)
   const r=copiar(c.cwd,c.cwd,{...a,pontoVigente:{pasta:c.onde,ramo:'claude/cotacao',commit:null}},{pasta:join(c.dir,'n2'),ramo:'codex/n2'}); assert.equal(r.aviso,undefined)
 })
@@ -349,7 +349,25 @@ test('8.18 exemplo do guia envia acentos inteiros pelo PowerShell',{skip:process
 })
 
 test('8.18 pasta anterior à troca é citada mesmo quando a origem não está aqui',async t=>{
-  const c=cena(t), { copiar }=await direto(), nada=join(c.dir,'nada'), a={id:'a',pasta:nada,ramo:'claude/cotacao',copia:{pasta:nada,ramo:'claude/cotacao',dePasta:'pasta-de-antes',deRamo:'x'}}
+  const c=cena(t), { copiar }=await direto(), nada=join(c.dir,'nada'), a={id:'a',pasta:nada,ramo:'claude/cotacao',veioDe:'pasta-de-antes'}
   assert.match(copiar(c.cwd,c.cwd,a,c.destino).aviso,/pasta-de-antes/)
   assert.throws(()=>copiar(c.cwd,c.cwd,{...a,ramo:'sumiu'},{pasta:join(c.dir,'n2'),ramo:'codex/n2'}),/pasta-de-antes/)
+})
+
+test('8.18 destino que não pode ser criado é recusado antes da troca, sem deixar restos',t=>{
+  const c=cena(t), antes=c.ponta(), arquivo=join(c.dir,'arquivo'); writeFileSync(arquivo,'x')
+  const recusa=copia=>{ const r=c.cli(['a'],ordem({copia:{...c.destino,...copia}})); assert.equal(r.rc,1); assert.equal(c.ponta(),antes); return r.erro }
+  assert.match(recusa({pasta:join(arquivo,'nova')}),/não pode ser criada/)
+  if(process.platform==='win32') assert.match(recusa({pasta:join(c.dir,'fundo','cotacao-14:30')}),/não pode ser criada/)
+  assert.equal(existsSync(join(c.dir,'fundo')),false)
+  assert.match(recusa({ramo:'codex/cota\ufffdo'}),/ramo/)
+  const r=c.cli(['a'],ordem({copia:{...c.destino,pasta:join(c.dir,'fundo','nova')}})); assert.equal(r.rc,0,r.erro)
+})
+
+test('8.18 pasta anterior vem do último ponto de quem tinha a tarefa',t=>{
+  const c=cena(t), o=c.ler('a'), at=haMin(2), q={at,autor:'chat-1',etapa:'requirements',acao:'req',skill:'reversa-requirements',proxima:'x'}
+  o.eventos.push({...q,tipo:'reserva',base:null,executor:'sub-1',plataforma:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',acesso:{turno:'t',area:c.onde,escrita:true,git:true,testes:true,prova:'ac/1'}},
+    {...q,tipo:'relato',autor:'sub-1',base:null,sha:null,situacao:'progresso',prova:'p/1',ponto:{feito:'x',falta:'y',decisoes:'Nenhuma',pasta:'pasta-mudada',ramo:'claude/cotacao',commit:null}}); c.gravar('a',o)
+  const r=c.cli(['a'],ordem({copia:c.destino})); assert.equal(r.rc,0,r.erro)
+  assert.equal(c.cli(['--tarefa','a']).saida.veioDe,'pasta-mudada')
 })

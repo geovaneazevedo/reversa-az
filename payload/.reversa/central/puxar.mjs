@@ -116,6 +116,9 @@ function pastaSalva(cwd, id, pasta, ramo) {
     ? "A pasta antiga e o ramo publicado divergiram. A cópia seguiu a pasta. Concilie com o publicado antes de continuar" : undefined };
 }
 
+// Uma troca interrompida pode ter deixado a origem sem o que não estava salvo.
+const semPonto = t => !t.pontoVigente && t.copia?.dePasta && "A origem veio de outra troca e não tem ponto próprio. Confira se algo ficou em " + t.copia.dePasta;
+
 // O trabalho salvo vem do ramo. O não salvo só vem da pasta que está nesse ramo, neste computador.
 function origemDaCopia(cwd, raiz, t) {
   const casa = comum(cwd), lugares = [[t.pontoVigente?.pasta, t.pontoVigente?.ramo], [t.pasta, t.ramo]].filter(([p, r]) => p && r)
@@ -139,7 +142,7 @@ function origemDaCopia(cwd, raiz, t) {
   }
   const sha = /^[0-9a-f]{40}$/.test(t.sha ?? "") && tentar(cwd, ["rev-parse", "--verify", "-q", t.sha + "^{commit}"]);
   if (sha) return { base: sha, aviso };
-  throw Error("Nem a pasta nem o ramo da tarefa foram encontrados. Localize o trabalho salvo antes de copiar");
+  throw Error(juntar("Nem a pasta nem o ramo da tarefa foram encontrados. Localize o trabalho salvo antes de copiar", semPonto(t)));
 }
 
 // Uma cópia que parou no meio pode ter trabalho novo. Ela é guardada inteira ao lado, sem que nada seja escrito nela.
@@ -178,9 +181,7 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
     .filter(([, c]) => /^[0-9a-f]{40}$/.test(c ?? "") && tentar(cwd, ["merge-base", "--is-ancestor", c, foto.base]) === undefined)
     .map(([nome, c]) => nome + " " + c.slice(0, 7));
   const falta = faltam.length ? "Registrado na Central, mas fora desta cópia: " + faltam.join("; ") + ". Localize antes de continuar" : undefined;
-  // Uma troca interrompida pode ter deixado a origem sem o que não estava salvo.
-  const semPonto = o.pasta && !antes.pontoVigente && antes.copia?.dePasta && "A pasta de origem veio de outra troca e não tem ponto próprio. Confira se algo ficou em " + antes.copia.dePasta;
-  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([guardada, falta, semPonto, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
+  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([guardada, falta, semPonto(antes), o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
 }
 
 // Segue junções e links da parte do caminho que já existe.
@@ -195,6 +196,8 @@ function dentro(base, caminho) {
 
 function conferirPasta(cwd, pasta) {
   if (typeof pasta !== "string" || !isAbsolute(pasta) || existsSync(pasta)) throw Error("Escolha uma pasta nova, com o caminho completo");
+  // O PowerShell troca acentos por "?" quando o envio não está em UTF-8.
+  if (pasta.includes("\ufffd") || (process.platform === "win32" && /[?*<>|"]/.test(pasta))) throw Error("A pasta escolhida chegou com letras inválidas. Envie o pedido em UTF-8");
   if (!existsSync(parse(pasta).root)) throw Error("A unidade da pasta escolhida não existe neste computador");
   const copias = lista(cwd, ["worktree", "list", "--porcelain", "-z"]).filter(l => l.startsWith("worktree ")).map(l => l.slice(9));
   const alvo = real(pasta);

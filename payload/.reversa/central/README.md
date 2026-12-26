@@ -45,7 +45,8 @@ node .reversa/central/puxar.mjs --buscar "página da cotação"
 ```
 
 ```powershell
-Get-Content -Raw pedido.json | node .reversa/central/puxar.mjs ID
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+Get-Content -Raw -Encoding UTF8 pedido.json | node .reversa/central/puxar.mjs ID
 ```
 
 Em `de`, informe a conversa que a busca mostrou ao operador. Se a tarefa já estiver com outra, a troca para e pede nova confirmação. Pasta e ramo são escolhidos pelo comando. Para definir, envie `copia` com `pasta` completa e `ramo`. `executor` é opcional: sem ele, a nova titular fica responsável e pode delegar a implementação. Numa auditoria de produto ele é obrigatório e indica o auditor, que nunca é a própria titular.

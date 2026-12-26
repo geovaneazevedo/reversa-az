@@ -334,3 +334,22 @@ test('8.18 origem que é cópia de outra troca sem ponto pede conferir a pasta a
   assert.match(copiar(c.cwd,c.cwd,a,c.destino).aviso,/pasta-de-antes/)
   const r=copiar(c.cwd,c.cwd,{...a,pontoVigente:{pasta:c.onde,ramo:'claude/cotacao',commit:null}},{pasta:join(c.dir,'n2'),ramo:'codex/n2'}); assert.equal(r.aviso,undefined)
 })
+
+test('8.18 destino com letras corrompidas no envio é recusado antes da troca',t=>{
+  const c=cena(t), antes=c.ponta(), ruins=[join(c.dir,'cota\ufffd\ufffdo'),...(process.platform==='win32'?[join(c.dir,'cota????o')]:[])]
+  for(const pasta of ruins) { const r=c.cli(['a'],ordem({copia:{...c.destino,pasta}})); assert.equal(r.rc,1); assert.match(r.erro,/letras/); assert.equal(c.ponta(),antes) }
+})
+
+test('8.18 exemplo do guia envia acentos inteiros pelo PowerShell',{skip:process.platform!=='win32'},t=>{
+  const c=cena(t), guia=readFileSync(new URL('../payload/.reversa/central/README.md',import.meta.url),'utf8')
+  const exemplo=guia.match(/```powershell\n([^`]*pedido\.json[^`]*)```/)[1].replace('.reversa/central/puxar.mjs ID','eco.mjs')
+  writeFileSync(join(c.dir,'pedido.json'),'{"pasta":"C:/dev/cotação"}'); writeFileSync(join(c.dir,'eco.mjs'),"import fs from 'node:fs'; fs.writeFileSync('saiu.json',fs.readFileSync(0))")
+  const r=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',exemplo],{cwd:c.dir,encoding:'utf8',windowsHide:true}); assert.equal(r.status,0,r.stderr)
+  assert.equal(JSON.parse(readFileSync(join(c.dir,'saiu.json'),'utf8')).pasta,'C:/dev/cotação')
+})
+
+test('8.18 pasta anterior à troca é citada mesmo quando a origem não está aqui',async t=>{
+  const c=cena(t), { copiar }=await direto(), nada=join(c.dir,'nada'), a={id:'a',pasta:nada,ramo:'claude/cotacao',copia:{pasta:nada,ramo:'claude/cotacao',dePasta:'pasta-de-antes',deRamo:'x'}}
+  assert.match(copiar(c.cwd,c.cwd,a,c.destino).aviso,/pasta-de-antes/)
+  assert.throws(()=>copiar(c.cwd,c.cwd,{...a,ramo:'sumiu'},{pasta:join(c.dir,'n2'),ramo:'codex/n2'}),/pasta-de-antes/)
+})

@@ -189,13 +189,17 @@ test('8.18 operação do Git parada sem conflito também não entra na cópia',a
   assert.equal(r.naoSalvos,null); assert.match(r.aviso,/pela metade/)
 })
 
-test('8.18 cópia parcial é completada sem tocar em trabalho novo',t=>{
-  const c=cena(t); sujar(c); c.cli(['a'],ordem({copia:c.destino})); const n=f=>join(c.destino.pasta,f)
-  rmSync(n('novo.txt')); writeFileSync(n('muda.txt'),'um\n')
-  let r=c.cli(['--copiar','a','chat-2']); assert.equal(r.rc,0,r.erro); assert.equal(r.saida.situacao,'pronta')
-  assert.equal(readFileSync(n('novo.txt'),'utf8'),'novo\n'); assert.equal(readFileSync(n('muda.txt'),'utf8'),'dois\n')
-  writeFileSync(n('muda.txt'),'meu\n')
-  r=c.cli(['--copiar','a','chat-2']); assert.equal(r.rc,2); assert.equal(readFileSync(n('muda.txt'),'utf8'),'meu\n')
+test('8.18 cópia incompleta é guardada inteira ao lado e outra é criada no lugar',t=>{
+  const c=cena(t); sujar(c); c.cli(['a'],ordem({copia:c.destino})); const n=f=>join(c.destino.pasta,f), g=f=>join(c.destino.pasta+'-anterior-1',f)
+  rmSync(n('novo.txt')); writeFileSync(n('muda.txt'),'meu\n'); writeFileSync(n('ignorado.txt'),'meu\n')
+  mkdirSync(n('sdk')); c.git('init','-q',n('sdk')); writeFileSync(join(n('sdk'),'x.txt'),'meu\n'); c.git('-C',c.destino.pasta,'update-index','--assume-unchanged','.gitignore'); writeFileSync(n('.gitignore'),'ignorado.txt\nmeu\n')
+  const r=c.cli(['--copiar','a','chat-2']); assert.equal(r.rc,0,r.erro); assert.equal(r.saida.situacao,'pronta'); assert.match(r.saida.aviso,/-anterior-1/)
+  assert.equal(readFileSync(n('novo.txt'),'utf8'),'novo\n'); assert.equal(readFileSync(n('muda.txt'),'utf8'),'dois\n'); assert.equal(existsSync(n('ignorado.txt')),false)
+  for(const f of ['muda.txt','ignorado.txt','sdk/x.txt']) assert.equal(readFileSync(g(f),'utf8'),'meu\n')
+  assert.match(readFileSync(g('.gitignore'),'utf8'),/meu/)
+  const la=(...a)=>c.git('-C',c.destino.pasta,...a); assert.equal(la('branch','--show-current'),c.destino.ramo)
+  la('commit','-q','--allow-empty','-m','trabalho novo'); const h=la('rev-parse','HEAD')
+  assert.equal(c.cli(['--copiar','a','chat-2']).rc,2); assert.equal(la('rev-parse','HEAD'),h); assert.equal(existsSync(c.destino.pasta+'-anterior-2'),false)
 })
 
 test('8.18 ramo novo que já existe só no remoto é recusado antes da troca',t=>{
@@ -241,7 +245,7 @@ test('8.18 nome de ramo que briga com outro é recusado antes da troca',t=>{
   const c=cena(t), antes=c.ponta(), recusa=()=>{ const r=c.cli(['a'],ordem({copia:c.destino})); assert.equal(r.rc,1); assert.match(r.erro,/mesmo começo/); assert.equal(c.ponta(),antes) }
   c.git('branch','codex/cotacao/x','main'); recusa(); c.git('branch','-D','codex/cotacao/x')
   c.git('push','-q','origin','main:refs/heads/codex/cotacao/y'); recusa()
-  c.git('push','-q','origin',':refs/heads/codex/cotacao/y')
+  c.git('push','-q','origin',':refs/heads/codex/cotacao/y','main:refs/heads/Codex/Cotacao'); c.git('update-ref','-d','refs/remotes/origin/Codex/Cotacao'); recusa(); c.git('push','-q','origin',':refs/heads/Codex/Cotacao')
   c.git('branch','foco','main'); c.destino.ramo='foco/x'; recusa(); c.destino.ramo='FOCO/x'; recusa(); c.destino.ramo='Claude'; recusa()
 })
 
@@ -260,21 +264,9 @@ test('8.18 candidato registrado que ficou fora da cópia é avisado',async t=>{
   assert.equal(r.base,ponto); assert.match(r.aviso,new RegExp('candidato '+sha.slice(0,7)))
 })
 
-test('8.18 repetir a cópia não apaga arquivo novo que o Git ignora',async t=>{
-  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao'}, novo=join(c.destino.pasta,'ignorado.txt')
-  writeFileSync(join(c.onde,'ignorado.txt'),'antigo\n'); c.la('add','-f','ignorado.txt')
-  copiar(c.cwd,c.cwd,a,c.destino); assert.equal(readFileSync(novo,'utf8'),'antigo\n')
-  copiar(c.cwd,c.cwd,a,c.destino)
-  writeFileSync(novo,'meu\n'); assert.throws(()=>copiar(c.cwd,c.cwd,a,c.destino),/preservada/); assert.equal(readFileSync(novo,'utf8'),'meu\n')
-})
-
-test('8.18 repetir a cópia não troca por arquivo uma pasta com conteúdo ignorado, nem o contrário',async t=>{
-  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao'}, n=(...p)=>join(c.destino.pasta,...p)
-  writeFileSync(join(c.onde,'.gitignore'),'local.env\nsolto\n'); mkdirSync(join(c.onde,'config')); writeFileSync(join(c.onde,'config','modelo.json'),'{}\n'); c.la('add','.'); c.la('commit','-qm','config')
-  rmSync(join(c.onde,'config'),{recursive:true}); writeFileSync(join(c.onde,'config'),'arquivo\n')
-  c.git('worktree','add','-q','-b',c.destino.ramo,c.destino.pasta,'claude/cotacao'); writeFileSync(n('config','local.env'),'meu\n')
-  assert.throws(()=>copiar(c.cwd,c.cwd,a,c.destino),/preservada/); assert.equal(readFileSync(n('config','local.env'),'utf8'),'meu\n')
-  rmSync(n('config','local.env')); copiar(c.cwd,c.cwd,a,c.destino); assert.equal(readFileSync(n('config'),'utf8'),'arquivo\n')
-  mkdirSync(join(c.onde,'solto')); writeFileSync(join(c.onde,'solto','x.txt'),'x\n'); c.la('add','-f','solto/x.txt'); writeFileSync(n('solto'),'meu\n')
-  assert.throws(()=>copiar(c.cwd,c.cwd,a,c.destino),/preservada/); assert.equal(readFileSync(n('solto'),'utf8'),'meu\n')
+test('8.18 mudança escondida do Git vem na cópia e repositório interno é avisado',async t=>{
+  const c=cena(t), { copiar }=await direto(); c.la('update-index','--assume-unchanged','muda.txt'); writeFileSync(join(c.onde,'muda.txt'),'dois\n')
+  mkdirSync(join(c.onde,'sdk')); c.git('init','-q',join(c.onde,'sdk')); writeFileSync(join(c.onde,'sdk','x.txt'),'x\n')
+  const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao'},c.destino)
+  assert.equal(readFileSync(join(c.destino.pasta,'muda.txt'),'utf8'),'dois\n'); assert.match(r.aviso,/sdk/); assert.match(c.la('ls-files','-v','muda.txt'),/^h /)
 })

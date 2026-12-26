@@ -41,7 +41,10 @@ function fotografar(antiga, ramo, aoLer) {
     const indice = git(raiz, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
     if (existsSync(indice)) copyFileSync(indice, env.GIT_INDEX_FILE);
     // Uma barra no fim indica outro repositório dentro da pasta. Ele não faz parte deste trabalho.
-    const novos = lista(raiz, ["ls-files", "--others", "--exclude-standard", "-z"]).filter(n => !n.endsWith("/"));
+    const fora = lista(raiz, ["ls-files", "--others", "--exclude-standard", "-z"]), internos = fora.filter(n => n.endsWith("/")), novos = fora.filter(n => !n.endsWith("/"));
+    // Uma mudança marcada para o Git não ver também é trabalho não salvo. A marca só sai do índice temporário.
+    const ocultos = lista(raiz, ["ls-files", "-v", "-z"], { env }).filter(l => /^[a-z] /.test(l)).map(l => l.slice(2));
+    if (ocultos.length) git(raiz, ["update-index", "--no-assume-unchanged", "-z", "--stdin"], { env, input: ocultos.join("\0") + "\0" });
     let bytes = 0;
     for (const n of novos.slice(0, LIMITE + 1)) bytes += lstatSync(join(raiz, n), { throwIfNoEntry: false })?.size ?? 0;
     const excesso = novos.length > LIMITE || bytes > BYTES;
@@ -50,7 +53,8 @@ function fotografar(antiga, ramo, aoLer) {
       git(raiz, ["--literal-pathspecs", "add", "--sparse", "--pathspec-from-file=-", "--pathspec-file-nul"], { env, input: novos.join("\0") });
     const arvore = git(raiz, ["write-tree"], { env });
     return { base, arvore, mudancas: lista(raiz, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", base, arvore]).length,
-      aviso: excesso ? novos.length + " arquivos novos não salvos ficaram na pasta antiga. Traga só os da tarefa" : undefined };
+      aviso: [excesso && novos.length + " arquivos novos não salvos ficaram na pasta antiga. Traga só os da tarefa",
+        internos.length && "Outro repositório dentro da pasta antiga não veio: " + internos.slice(0, 5).join(", ")].filter(Boolean).join(". ") || undefined };
   }
   try {
     for (let vez = 1; vez <= 3; vez++) {
@@ -114,41 +118,40 @@ function origemDaCopia(cwd, raiz, t) {
   throw Error("Nem a pasta nem o ramo da tarefa foram encontrados. Localize o trabalho salvo antes de copiar");
 }
 
-// Uma cópia que parou no meio só é completada se cada arquivo mudado nela já for igual ao da pasta antiga ou ao do commit.
-function completar(cwd, pasta, ramo, foto) {
-  const recusa = "A pasta nova já existe com outro conteúdo e foi preservada. Compare as duas antes de continuar";
+// Uma cópia que parou no meio pode ter trabalho novo. Ela é guardada inteira ao lado, sem que nada seja escrito nela.
+function guardar(cwd, pasta, ramo, base) {
   if (comum(pasta) !== comum(cwd) || real(git(pasta, ["rev-parse", "--show-toplevel"])) !== real(pasta) ||
-      git(pasta, ["branch", "--show-current"]) !== ramo) throw Error(recusa);
-  const atual = fotografar(pasta, ramo);
-  if (atual.base !== foto.base || atual.aviso) throw Error(recusa);
-  const nomes = (a, b) => lista(cwd, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", a, b]);
-  const mudados = new Set(nomes(foto.base, atual.arvore));
-  // Um arquivo ignorado pelo Git não aparece na leitura, mas também pode ser trabalho novo.
-  // Vale para o próprio caminho, para o que está dentro dele e para um arquivo no lugar de uma pasta acima.
-  const alvo = foto.arvore ?? foto.base, menor = n => n.replace(/\/$/, "").toLowerCase();
-  const ignorados = lista(pasta, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"]).map(menor);
-  const igual = n => { const novo = tentar(pasta, ["hash-object", "--", n]); return novo !== undefined && novo === tentar(pasta, ["rev-parse", "--verify", "-q", alvo + ":" + n]); };
-  const ocupado = n => ignorados.some(x => x === menor(n) ? !igual(n) : x.startsWith(menor(n) + "/") || menor(n).startsWith(x + "/"));
-  if (nomes(atual.arvore, alvo).some(n => mudados.has(n) || ocupado(n))) throw Error(recusa);
+      git(pasta, ["branch", "--show-current"]) !== ramo || git(pasta, ["rev-parse", "HEAD"]) !== base || parcial(pasta))
+    throw Error("A pasta nova já existe com outro conteúdo e foi preservada. Compare as duas antes de continuar");
+  let n = 1;
+  while (existsSync(pasta + "-anterior-" + n)) n++;
+  const guardada = pasta + "-anterior-" + n;
+  // Só solta o ramo, para a cópia nova usar o mesmo nome.
+  git(pasta, ["update-ref", "--no-deref", "HEAD", base]);
+  try { git(cwd, ["worktree", "move", pasta, guardada]); }
+  catch (erro) {
+    git(pasta, ["symbolic-ref", "HEAD", "refs/heads/" + ramo]);
+    throw Error("A pasta nova está em uso e não pôde ser guardada. Feche o que a usa e repita", { cause: erro });
+  }
+  return "A cópia incompleta foi guardada em " + guardada + ". Veja se há trabalho novo nela";
 }
 
 export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
   const o = origemDaCopia(cwd, raiz, antes), foto = o.pasta ? fotografar(o.pasta, o.ramo, aoLer) : o;
   // A leitura da pasta antiga demora. O caminho é conferido de novo na hora de criar.
-  const pronta = existsSync(pasta), ponta = tentar(cwd, ["rev-parse", "--verify", "-q", "refs/heads/" + ramo]);
-  if (!pronta) {
-    conferirPasta(cwd, pasta);
-    conferirNome(cwd, ramo);
-    if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo");
-    git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
-  } else completar(cwd, pasta, ramo, foto);
+  const ponta = tentar(cwd, ["rev-parse", "--verify", "-q", "refs/heads/" + ramo]);
+  conferirNome(cwd, ramo);
+  if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo e foi preservado");
+  const guardada = existsSync(pasta) ? guardar(cwd, pasta, ramo, foto.base) : undefined;
+  conferirPasta(cwd, pasta);
+  git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
   // A troca já valeu. Se faltar algo registrado na Central, a cópia sai com o aviso.
   const faltam = [["último ponto, commit", antes.pontoVigente?.commit], ["candidato", antes.sha]]
     .filter(([, c]) => /^[0-9a-f]{40}$/.test(c ?? "") && tentar(cwd, ["merge-base", "--is-ancestor", c, foto.base]) === undefined)
     .map(([nome, c]) => nome + " " + c.slice(0, 7));
   const falta = faltam.length ? "Registrado na Central, mas fora desta cópia: " + faltam.join("; ") + ". Localize antes de continuar" : undefined;
   if (foto.mudancas) git(pasta, ["restore", "--source=" + foto.arvore, "--worktree", "--", "."]);
-  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([falta, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
+  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([guardada, falta, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
 }
 
 // Segue junções e links da parte do caminho que já existe.
@@ -179,16 +182,14 @@ function conferirDestino(cwd, { pasta, ramo }) {
 // Outro computador pode ter publicado o mesmo nome sem que este saiba.
 // O Git também não guarda "a" e "a/b" ao mesmo tempo.
 function conferirNome(cwd, ramo) {
-  const partes = ramo.split("/"), acima = partes.slice(1).map((_, i) => "refs/heads/" + partes.slice(0, i + 1).join("/")), nome = "refs/heads/" + ramo;
-  const publicados = tentar(cwd, ["ls-remote", "origin", nome, nome + "/*", ...acima]);
+  const nome = "refs/heads/" + ramo, publicados = tentar(cwd, ["ls-remote", "origin", "refs/heads/*"]);
   if (publicados === undefined) throw Error("Não foi possível consultar os ramos publicados. Confira a conexão");
-  const nomes = publicados.split("\n").map(l => l.split("\t")[1]);
-  if (nomes.includes(nome)) throw Error("O ramo novo já existe no remoto. Escolha outro");
+  const remotos = publicados.split("\n").map(l => l.split("\t")[1]).filter(Boolean);
+  if (remotos.includes(nome)) throw Error("O ramo novo já existe no remoto. Escolha outro");
   // No Windows e no Mac, nomes que só mudam em maiúsculas ocupam o mesmo lugar no disco.
-  const menor = nome.toLowerCase(), locais = git(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads/"]).split("\n")
-    .filter(n => n && n !== nome).map(n => n.toLowerCase());
-  if (nomes.some(n => n?.startsWith(nome + "/") || acima.includes(n)) ||
-      locais.some(n => n === menor || n.startsWith(menor + "/") || menor.startsWith(n + "/")))
+  const locais = git(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads/"]).split("\n").filter(n => n && n !== nome);
+  const menor = nome.toLowerCase();
+  if ([...remotos, ...locais].map(n => n.toLowerCase()).some(n => n === menor || n.startsWith(menor + "/") || menor.startsWith(n + "/")))
     throw Error("Já existe um ramo com o mesmo começo desse nome. Escolha outro");
 }
 

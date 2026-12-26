@@ -257,7 +257,7 @@ export function lerFila(fila, check, escrita = false) {
       if (exclusiva) throw Error("Extração em curso");
       exclusiva = chave;
     }
-    itens.set(chave, { tarefa, atual });
+    itens.set(chave, { tarefa, atual, versao: createHash("sha256").update(bytes).digest("hex") });
     for (const { acao } of atual.retomada) {
       const reserva = tarefa.eventos.find(e => e.tipo === "reserva" && e.acao === acao);
       abertas.push({ ...reserva, refs: tarefa.refs });
@@ -360,7 +360,9 @@ export function registrarAviso(t, atual, fila, op) {
   const titular = atual.colaboracao?.titular ?? titularLegada(t);
   if (titular && text(op.autor) && identidade(titular.autor) === identidade(op.autor)) return;
   const novo = novoPedido(fila, op);
-  if (t.pedidos?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
+  // A troca imediata não aproveita um pedido feito para outra tarefa, nem da mesma conversa.
+  const usados = op.imediato ? [...fila.itens.values()].flatMap(i => i.tarefa.pedidos ?? []) : t.pedidos;
+  if (usados?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
   (t.pedidos ??= []).push({ ...novo, aviso: op.chave });
 }
 

@@ -38,7 +38,7 @@ node .reversa/central/puxar.mjs --buscar "página da cotação"
 ```
 
 2. Se houver mais de uma tarefa parecida, mostre os nomes e pergunte qual. Se o pedido já disse qual é e que é para assumir, siga. Senão, pergunte uma única vez, com o assunto, com quem está e o que falta: “Você autoriza puxar esta tarefa para cá?”.
-3. Assuma com o pedido real do operador. A mesma gravação avisa a conversa anterior, cancela as reservas dela e troca a titular. Depois o comando cria uma pasta e um ramo novos e leva também o que não foi salvo na pasta antiga, sem alterá-la.
+3. Assuma com o pedido real do operador. A `prova` precisa ser nova em toda a fila. Para assumir duas tarefas, use uma prova para cada. A mesma gravação avisa a conversa anterior, cancela as reservas dela e troca a titular. Depois o comando cria uma pasta e um ramo novos e leva também o que não foi salvo na pasta antiga, sem alterá-la.
 
 ```json
 {"autor":"chat-b","plataforma":"codex","pedido":{"origem":"Operador","resumo":"Assumir a página da cotação","prova":"chat-b/pedido-1"},"conferencia":"Pedido claro no chat. Ponto e commits lidos"}
@@ -50,10 +50,10 @@ Get-Content -Raw pedido.json | node .reversa/central/puxar.mjs ID
 
 Pasta e ramo são escolhidos pelo comando. Para definir, envie `copia` com `pasta` completa e `ramo`. Na etapa `implementacao`, indique o novo agente em `executor`.
 
-4. Trabalhe só na pasta nova. Leia `copia.aviso`: se a pasta antiga está em outro computador ou em outro ramo, o que não foi salvo nela não veio. Avise o operador. Declare `recursos` e, se havia uma reserva, registre `substituir-executor` como na retomada abaixo.
+4. Trabalhe só na pasta nova. Leia `copia.aviso`: se a pasta antiga está em outro computador, em outro ramo ou com um merge pela metade, o que não foi salvo nela não veio. Avise o operador. Se a tarefa já tinha um parecer de revisão, transcreva-o quando faltar o relato e registre o `retorno` antes de qualquer outra coisa. Depois declare `recursos` e, só para uma reserva que a troca cancelou, registre `substituir-executor` como na retomada abaixo.
 5. Código 2 informa que a tarefa já é desta conversa, mas a cópia não ficou pronta. Corrija a causa e use `node .reversa/central/puxar.mjs --copiar ID CONVERSA`. Não repita a troca nem trabalhe na pasta antiga. O código 1 depois de “Gravação não confirmada” exige reler a Central antes de repetir.
 
-A troca só espera uma integração em curso, uma revisão técnica da CLI sem desfecho ou um `efeito` externo declarado. Diga ao operador qual é. Para um efeito, confira o resultado real e, com a confirmação do operador, envie `"sinais":{"confirmacao":"prova"}`. Para uma revisão presa há mais de 15 minutos, concilie e informe `"sinais":{"revisao":"prova"}`.
+A troca só espera uma integração em curso, uma revisão técnica da CLI sem desfecho ou um `efeito` externo declarado. Diga ao operador qual é. Para um efeito, confira o resultado real e, com a confirmação do operador, envie `"sinais":{"efeito":"prova do ponto","confirmacao":"prova nova"}`. A recusa informa a prova do ponto. Cada confirmação serve a uma única troca. A mesma regra vale na retomada comum. Para uma revisão presa há mais de 15 minutos, concilie e informe `"sinais":{"revisao":"prova"}`.
 
 A Central não desliga o agente anterior. Ela recusa novas gravações dele nesta tarefa, e a pasta separada protege os arquivos. Um push, uma mudança no banco ou um merge que ele faça por fora não passam pela Central. Se a outra conversa ainda estiver aberta, peça ao operador para interrompê-la. O PR já aberto continua no ramo antigo: compare os dois ramos antes de enviar para ele e nunca force o envio. O ramo antigo e a pasta antiga ficam como estavam.
 

@@ -67,8 +67,8 @@ function validarEvento(e, provas) {
 // O tempo sozinho não transfere. Aviso, silêncio, ausência de agentes e conferência valem juntos.
 function conferirSinais(e, pedido) {
   const s = e.sinais, at = Date.parse(e.at), aviso = Date.parse(pedido.at);
-  const formato = s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao", "revisao"].includes(k)) &&
-    [s.confirmacao, s.revisao].every(x => x === undefined || texto(x));
+  const formato = s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao", "revisao", "efeito"].includes(k)) &&
+    [s.confirmacao, s.revisao, s.efeito].every(x => x === undefined || texto(x));
   if (pedido.imediato) {
     // A ordem do operador dispensa a espera. Quem assume usa pasta e ramo próprios, porque a antiga pode continuar ativa.
     exigir(formato && texto(s.conferencia), "Confira a tarefa antes de assumir");
@@ -420,13 +420,17 @@ export function rotaTecnica(id, v, p) {
   return { origem, interna: true, codigo: p.chave.slice(12) };
 }
 
+// Uma resposta do operador serve a uma única retomada.
+const inedita = (t, sinais, campo) => texto(sinais?.[campo]) &&
+  !t.colaboracao?.some(e => e.evento === "retomar" && e.sinais?.[campo] !== undefined && quem(e.sinais[campo]) === quem(sinais[campo]));
+
 // A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
 function revisaoSemDesfecho(t, atual, revisoes, sinais) {
   for (const p of atual.colaboracao.pedidos) {
     const codigo = rotaTecnica(t.id, atual.colaboracao, p)?.codigo;
     if (!codigo || !p.acao || !Object.hasOwn(atual.titulares, p.acao)) continue;
     if (!revisoes) return "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI";
-    if (Object.hasOwn(revisoes, codigo) && !(Date.now() - revisoes[codigo] >= 900000 && sinais?.revisao !== undefined))
+    if (Object.hasOwn(revisoes, codigo) && !(Date.now() - revisoes[codigo] >= 900000 && inedita(t, sinais, "revisao")))
       return "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador";
   }
 }
@@ -435,8 +439,11 @@ function revisaoSemDesfecho(t, atual, revisoes, sinais) {
 export function esperaDaTroca(t, atual, revisoes, sinais) {
   if (atual.colaboracao?.integracao?.evento === "integrar") return "Integração em andamento. Aguarde o resultado";
   // Cada reserva aberta responde pelo próprio efeito. O ponto de outra parte não o encerra.
-  const efeito = atual.retomada.map(r => t.eventos.findLast(e => e.acao === r.acao && e.ponto)?.ponto.efeito).find(Boolean);
-  if (efeito && !texto(sinais?.confirmacao)) return "Efeito externo em andamento: " + efeito + ". Confira o resultado real e peça a confirmação do operador";
+  const pontos = atual.retomada.map(r => t.eventos.findLast(e => e.acao === r.acao && e.ponto)).filter(e => e?.ponto.efeito);
+  // A confirmação indica a prova dos pontos conferidos. Um efeito declarado depois exige outra.
+  const provas = pontos.map(e => e.prova).join(" ");
+  if (pontos.length && !(sinais?.efeito === provas && inedita(t, sinais, "confirmacao")))
+    return "Efeito externo em andamento: " + pontos.map(e => e.ponto.efeito).join("; ") + ". Confira o resultado real, peça a confirmação do operador e indique em efeito: " + provas;
   return atual.colaboracao && revisaoSemDesfecho(t, atual, revisoes, sinais);
 }
 
@@ -453,7 +460,7 @@ function encerrarReservas(t, op, atual) {
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
     .some(x => x !== pedido && !parecer(x) && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
   exigir(pedido.imediato || !depois, "A titular registrou atividade recente. Aguarde a resposta dela");
-  const espera = pedido.imediato ? esperaDaTroca(t, atual, op.fila?.revisoes, op.sinais) : revisaoSemDesfecho(t, atual, op.fila?.revisoes, op.sinais);
+  const espera = esperaDaTroca(t, atual, op.fila?.revisoes, op.sinais);
   exigir(!espera, espera);
   const at = new Date().toISOString();
   // Um parecer já dado segue para o recibo da nova titular. A pendência posterior à aprovação a invalida, mesmo com relatos depois.
@@ -535,6 +542,10 @@ export function registrar(t, op, atual, fila) {
   if (["decidir", "previa", "executar"].includes(e.evento)) {
     const s = atual.colaboracao?.sugestoes.findLast(s => s.chave === e.chave);
     exigir(s && s.sha === t.refs.sha && !atual.espera && !atual.aguardar, "Confira candidato, espera e parecer");
+    // A aprovação dada antes da retomada não vale para a conversa que perdeu a tarefa nem para os agentes dela.
+    const troca = t.colaboracao.findLastIndex(x => x.evento === "retomar");
+    if (e.evento === "executar") exigir(mesmo(vAtual.titular, e) || troca < 0 || t.colaboracao.some((x, i) =>
+      i > troca && x.evento === "decidir" && x.chave === s.chave && x.revisao === s.revisao), "A tarefa mudou de conversa depois da aprovação. Só a titular atual executa");
   }
   if (["enfileirar", "reconferir", "integrar", "desfazer", "integrado"].includes(e.evento)) {
     const conciliacao = ["desfazer", "integrado"].includes(e.evento);

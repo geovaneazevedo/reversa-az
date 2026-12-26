@@ -104,3 +104,53 @@ test('8.18 falha na cópia depois da troca é refeita sem repetir a troca',t=>{
   assert.equal(readFileSync(join(c.destino.pasta,'novo.txt'),'utf8'),'novo\n')
   assert.equal(c.cli(['--copiar','a','chat-1']).rc,1)
 })
+
+test('8.18 a consulta devolve a versão que protege a gravação',t=>{
+  const c=cena(t), {saida}=c.cli(['--buscar','cotação'])
+  assert.match(saida[0].versao,/^[0-9a-f]{64}$/)
+})
+
+const direto=()=>import('../payload/.reversa/central/puxar.mjs')
+const outraAssume=c=>{ const o=c.ler('a'); o.colaboracao[0].autor='chat-3'; c.gravar('a',o) }
+
+test('8.18 outra conversa que assume no meio interrompe a troca',async t=>{
+  const c=cena(t), { puxar }=await direto()
+  await assert.rejects(puxar({cwd:c.cwd,id:'a',...ordem({copia:c.destino}),aoLer:vez=>vez===1&&outraAssume(c)}),/mudou de conversa/i)
+  assert.equal(c.ler('a').colaboracao[0].autor,'chat-3'); assert.equal(existsSync(c.destino.pasta),false)
+})
+
+test('8.18 titular perdida logo depois da gravação não recebe a cópia',async t=>{
+  const c=cena(t), { puxar }=await direto()
+  const r=await puxar({cwd:c.cwd,id:'a',...ordem({copia:c.destino}),aoAssumir:()=>{ const o=c.ler('a'); o.colaboracao=aberta('a','chat-3',haMin(1)); c.gravar('a',o) }})
+  assert.equal(r.copia.situacao,'pendente'); assert.match(r.copia.aviso,/outra conversa/i); assert.equal(existsSync(c.destino.pasta),false)
+})
+
+test('8.18 commit feito durante a fotografia entra na cópia',async t=>{
+  const c=cena(t), { copiar }=await direto(); sujar(c); let feito=0
+  const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao'},c.destino,()=>{ if(!feito++){ c.la('add','-A'); c.la('commit','-qm','no meio') } })
+  assert.equal(r.base,c.la('rev-parse','HEAD')); assert.equal(readFileSync(join(c.destino.pasta,'novo.txt'),'utf8'),'novo\n')
+})
+
+test('8.18 destino dentro de uma cópia existente é recusado',t=>{
+  const c=cena(t), antes=c.ponta()
+  for(const base of [c.onde,c.cwd,join(c.cwd,'.git')]) assert.equal(c.cli(['a'],ordem({copia:{...c.destino,pasta:join(base,'dentro','nova')}})).rc,1)
+  assert.equal(c.ponta(),antes); assert.equal(c.la('status','--porcelain'),'')
+})
+
+test('8.18 merge em conflito fica na pasta antiga e é informado',t=>{
+  const c=cena(t)
+  c.la('checkout','-qb','lado'); writeFileSync(join(c.onde,'muda.txt'),'lado\n'); c.la('commit','-qam','lado')
+  c.la('checkout','-q','claude/cotacao'); writeFileSync(join(c.onde,'muda.txt'),'aqui\n'); c.la('commit','-qam','aqui')
+  assert.throws(()=>c.la('merge','lado'))
+  const {rc,saida,erro}=c.cli(['a'],ordem({copia:c.destino}))
+  assert.equal(rc,0,erro); assert.equal(saida.copia.naoSalvos,null); assert.match(saida.copia.aviso,/merge/i)
+  assert.equal(readFileSync(join(c.destino.pasta,'muda.txt'),'utf8'),'aqui\n'); assert.match(c.la('status','--porcelain'),/^UU/)
+})
+
+test('8.18 nome com espaço no começo vai inteiro e expressão de ramo é recusada',async t=>{
+  const c=cena(t), { copiar }=await direto(); writeFileSync(join(c.onde,' inicio.txt'),'x\n')
+  copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao'},c.destino)
+  assert.equal(readFileSync(join(c.destino.pasta,' inicio.txt'),'utf8'),'x\n')
+  c.la('commit','-q','--allow-empty','-m','mais')
+  assert.throws(()=>copiar(c.cwd,c.cwd,{id:'a',pasta:join(c.dir,'nada'),ramo:'claude/cotacao~1'},{pasta:join(c.dir,'n2'),ramo:'codex/n2'}),/encontrados/)
+})

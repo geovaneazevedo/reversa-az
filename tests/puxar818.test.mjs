@@ -259,3 +259,11 @@ test('8.18 candidato registrado que ficou fora da cópia é avisado',async t=>{
   const r=copiar(c.cwd,c.cwd,{id:'a',pasta:nada,ramo:'claude/cotacao',sha,pontoVigente:{pasta:nada,ramo:'imp',commit:ponto}},c.destino)
   assert.equal(r.base,ponto); assert.match(r.aviso,new RegExp('candidato '+sha.slice(0,7)))
 })
+
+test('8.18 repetir a cópia não apaga arquivo novo que o Git ignora',async t=>{
+  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao'}, novo=join(c.destino.pasta,'ignorado.txt')
+  writeFileSync(join(c.onde,'ignorado.txt'),'antigo\n'); c.la('add','-f','ignorado.txt')
+  copiar(c.cwd,c.cwd,a,c.destino); assert.equal(readFileSync(novo,'utf8'),'antigo\n')
+  copiar(c.cwd,c.cwd,a,c.destino)
+  writeFileSync(novo,'meu\n'); assert.throws(()=>copiar(c.cwd,c.cwd,a,c.destino),/preservada/); assert.equal(readFileSync(novo,'utf8'),'meu\n')
+})

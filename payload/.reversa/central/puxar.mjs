@@ -123,7 +123,10 @@ function completar(cwd, pasta, ramo, foto) {
   if (atual.base !== foto.base || atual.aviso) throw Error(recusa);
   const nomes = (a, b) => lista(cwd, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", a, b]);
   const mudados = new Set(nomes(foto.base, atual.arvore));
-  if (nomes(atual.arvore, foto.arvore ?? foto.base).some(n => mudados.has(n))) throw Error(recusa);
+  // Um arquivo ignorado pelo Git não aparece na leitura, mas também pode ser trabalho novo.
+  const alvo = foto.arvore ?? foto.base, id = (arvore, n) => tentar(pasta, ["rev-parse", "--verify", "-q", arvore + ":" + n]);
+  const ocupado = n => existsSync(join(pasta, n)) && id(atual.arvore, n) === undefined && tentar(pasta, ["hash-object", "--", n]) !== id(alvo, n);
+  if (nomes(atual.arvore, alvo).some(n => mudados.has(n) || ocupado(n))) throw Error(recusa);
 }
 
 export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {

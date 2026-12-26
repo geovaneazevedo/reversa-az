@@ -371,7 +371,7 @@ test('8.17 segunda retomada troca a indicação de executor que ninguém usou',t
 
 test('8.17 campos novos recusam dado sensível e pendência malformada na entrada',t=>{
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),pedidos:[{...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(60)}]})]); b.reservar('a')
-  const ponto={feito:'x',falta:'y',pasta:'password=FAKE',ramo:'ramo-a',commit:null}
+  const ponto={feito:'x',falta:'y',decisoes:'Nenhuma',pasta:'password=FAKE',ramo:'ramo-a',commit:null}
   assert.match(b.relatar('a',{ponto},1),/ponto/i); b.relatar('a',{ponto:{...ponto,pasta:'C:\\dev\\copia a'}})
   const c=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); c.reservar('a'); pedir(c); recuar(c)
   retomar(c,{sinais:sinais({confirmacao:{x:'password=FAKE'}})},1)
@@ -552,4 +552,17 @@ test('8.17 gravação espera quem segura o arquivo por um instante e desiste sem
     await fim
     assert.deepEqual(readdirSync(b.cwd).filter(n=>/\.(lock|tmp)$/.test(n)),[])
   }
+})
+
+test('8.18 tentativa da CLI sem desfecho segura a troca imediata',t=>{
+  const {tarefa:o}=tarefaEmRevisao(false,'az89-codex','codex'); o.colaboracao.pop(); const b=bancada(t,[o]), d={autor:'chat-2',plataforma:'claude'}
+  b.colaborar('a',{evento:'pedir',...d,chave:'t',destino:d,imediato:true,motivo:'Ordem',origem:'Operador',prova:'t/1',pedido:pedido('chat-2/assuma')})
+  const assumir=rc=>b.colaborar('a',{evento:'retomar',...d,chave:'t',copia:{pasta:'nova',ramo:'claude/nova'},sinais:sinais(),prova:'t/2'},rc)
+  b.monitor={revisoes:{[hash(JSON.stringify(['a','rev']))]:Date.now()-60000}}; assert.match(assumir(1),/ainda não terminou/i)
+  b.monitor={revisoes:{}}; assumir()
+})
+
+test('8.18 conexão que cai depois do envio pede conferência antes de repetir',async t=>{
+  const r=remoto(t); r.gravar('a',tarefa('a',{colaboracao:aberta('a','chat-1')}))
+  await assert.rejects(publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum,depoisDeEnviar:()=>r.git('remote','set-url','origin',join(r.dir,'sem-rede'))}),/Gravação não confirmada/)
 })

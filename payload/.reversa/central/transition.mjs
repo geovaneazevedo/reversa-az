@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "
 import { candidato, cartao, check, conferirPlano, delega, identidade, idPattern, impedimento, impedimentoExecutor, solicitarAcesso, text, versao } from "./check.mjs";
 
 import { isDeepStrictEqual } from "node:util";
-import { conferirModo, comPedido, registrarAviso, registrarPedido, temPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, titularLegada, lerFila, lerJson } from "./rito.mjs";
+import { conferirModo, copia, ramo, comPedido, registrarAviso, registrarPedido, temPedido, validarPendencias, validarPonto, viaCLI, exigirV8, conferirAuditoria, conferirFila, conferirFormato, conferirTitularLegada, titularLegada, lerFila, lerJson } from "./rito.mjs";
 
 function diagnosticar(acesso, area, leitura) {
   const faltas = [];
@@ -31,7 +31,9 @@ function conferirExecutor(tarefa, op, sha, dados = op) {
     throw Error("Indique executor distinto da coordenação");
   const responsavel = identidade(executor) === identidade(tarefa.responsavel);
   // A titular que constava como responsável delega esta ação, sem trocar a autoria do histórico.
-  const delegada = delega(dados.plataforma) && dados.modo === "subagentes" && tarefa.colaboracao &&
+  // Quem retomou a tarefa pode delegar em qualquer ferramenta.
+  const retomou = tarefa.colaboracao?.some(e => e.evento === "retomar" && e.autor === dados.autor);
+  const delegada = (delega(dados.plataforma) || retomou) && dados.modo === "subagentes" && tarefa.colaboracao &&
     dados.autor === tarefa.responsavel;
   if (etapa === "implementacao" && !direto && !responsavel && !delegada) throw Error("Implementação fora da atribuição");
   if (etapa === "revisao" && (responsavel || tarefa.eventos.some(e =>
@@ -71,7 +73,7 @@ function registrar(tarefa, op, atual) {
     const ultima = tarefa.eventos.findLast(item => ["reserva", "recibo", "cancelamento"].includes(item.tipo));
     if (atual.pendentes.length || ultima?.tipo !== "cancelamento" || ultima.acao !== anterior ||
         atual.confirmadas.includes(acao) || atual.canceladas.includes(acao)) throw Error("Confira o cancelamento");
-    const atribuicao = { autor, executor, etapa, plataforma: op.plataforma, modo: "subagentes" };
+    const atribuicao = { autor, executor, etapa, plataforma: op.plataforma, modo: op.modo ?? "subagentes", auditoriaProduto: c.auditoriaProduto };
     if (atual.colaboracao && op.plataforma !== atual.colaboracao.titular.plataforma)
       throw Error("Confira a plataforma da titular");
     conferirDelegacao(atribuicao, fila);
@@ -114,6 +116,17 @@ function entrada(id, op, arquivo) {
   return t;
 }
 
+// Quem assume com a antiga ainda ativa não divide pasta nem ramo com ninguém.
+function copiaPropria(tarefa, fila, { evento, copia: c }) {
+  if (evento !== "retomar" || !c || Object.keys(c).sort().join() !== "pasta,ramo" || ![c.pasta, c.ramo].every(text))
+    throw Error("Informe a cópia própria, com pasta e ramo novos");
+  const refs = { ...tarefa.refs, worktree: c.pasta, branch: c.ramo };
+  for (const { tarefa: t, atual } of fila.itens.values())
+    if ((t.id === tarefa.id || atual.estado !== "concluida") && (copia(t.refs) === copia(refs) || ramo(t.refs) === ramo(refs)))
+      throw Error("A cópia própria já é usada por " + t.id + ". Escolha outra pasta e outro ramo");
+  return refs;
+}
+
 function transicao(tarefa, op) {
   const atual = check(tarefa);
   const { tipo, autor, etapa, acao, proxima, prova, executor, sha, acesso } = op;
@@ -123,7 +136,15 @@ function transicao(tarefa, op) {
     const fila = lerFila(op.fila, check, true);
     if (["abrir", "assumir", "confirmar", "retomar"].includes(op.evento)) registrarPedido(tarefa, fila, op);
     if (op.evento === "pedir") registrarAviso(tarefa, atual, fila, op);
-    return exigirV8().registrar(tarefa, op, atual, fila);
+    // Quem assume precisa conseguir delegar a quem indicou. Depois da troca seria tarde para recusar.
+    if (op.evento === "retomar" && op.executor !== undefined)
+      conferirDelegacao({ autor: op.autor, executor: op.executor, plataforma: op.plataforma }, fila);
+    if (op.copia === undefined) return exigirV8().registrar(tarefa, op, atual, fila);
+    const refs = copiaPropria(tarefa, fila, op);
+    const copia = { ...op.copia, dePasta: tarefa.refs.worktree, deRamo: tarefa.refs.branch };
+    const r = exigirV8().registrar(tarefa, { ...op, copia }, atual, fila);
+    tarefa.refs = refs;
+    return r;
   }
   // Antes da abertura não há titular a conferir. Depois dela, só a sucessão com pedido troca a titular.
   if (!atual.colaboracao && comPedido(tarefa) && ["reserva", "operador", "candidato", "fechar", "continuidade"].includes(tipo) &&
@@ -159,7 +180,11 @@ function transicao(tarefa, op) {
   if (tipo === "relato") {
     if (!origem || op.base !== tarefa.refs.sha || !text(prova)) throw Error("Confira a reserva, base e prova");
     conferirExecutor(tarefa, { autor: origem.autor, executor: autor, etapa }, sha, origem);
-    if (comPedido(tarefa) && op.situacao === "entrega" && etapa !== "revisao" || op.ponto !== undefined) validarPonto(op.ponto);
+    if (comPedido(tarefa) && ["progresso", "entrega"].includes(op.situacao) && etapa !== "revisao" || op.ponto !== undefined) validarPonto(op.ponto);
+    // O operador confirma o efeito por essa prova, que precisa caber nos sinais da troca.
+    if (op.ponto?.efeito && !(exigirV8().seguro(prova.trim()) && prova.trim().length <= 120))
+      throw Error("Use uma prova curta, em uma linha e com até 120 caracteres, no ponto com efeito externo");
+    if (op.situacao === "entrega" && op.ponto?.efeito) throw Error("Confira o efeito externo antes da entrega. Entregue com um ponto sem efeito");
     eventos.push({ at, tipo, autor, etapa, acao, base: op.base, sha, situacao: op.situacao, prova: prova.trim(),
       ...observacao, ponto: op.ponto, ...(v4 && { skill, unidade, versaoTela, comando, total, veredito }) });
     return { conferir: true };
@@ -301,6 +326,22 @@ function insistir(acao) {
   }
 }
 
+const chaveDeAcesso = /github_pat_\w{40}|AKIA[A-Z0-9]{16}|glpat-[\w-]{20}|xox[abeprs]-[\w-]{10}|npm_[A-Za-z0-9]{36}|AIza[\w-]{35}|sbp_[0-9a-f]{40}|eyJ[\w-]{10,}\.eyJ/;
+
+// A mensagem nunca repete o conteúdo recusado.
+// O que a tarefa já trazia não é exposição nova, e recusar a repetição a prenderia.
+function recusarCredencial({ fila, ...op }, tarefa) {
+  const conhecidos = new Set();
+  JSON.stringify(tarefa ?? null, (_, v) => { if (typeof v === "string") conhecidos.add(v); return v; });
+  const tudo = JSON.stringify(op, (_, v) => conhecidos.has(v) ? undefined : v), dados = JSON.parse(tudo);
+  if (/:\/\/[^\s\/":@]*:[^\s\/"@]+@/.test(tudo)) throw Error("Há um endereço com usuário e senha neste registro. Retire a credencial antes de gravar");
+  if (chaveDeAcesso.test(tudo)) throw Error("Há uma chave de acesso neste registro. Retire a credencial antes de gravar");
+  // Nos demais campos, "senha:" pode ser só o assunto da tarefa. A prova do efeito, a pasta e o ramo são
+  // repetidos por quem assume. A prova é conferida aqui, ao nascer, e a repetição nunca é recusada.
+  const { ponto, sinais, prova } = dados;
+  if (/senha\s*[:=]/i.test(JSON.stringify([ponto?.feito, ponto?.falta, ponto?.decisoes, ponto?.efeito, op.ponto?.efeito && prova, sinais?.conferencia, sinais?.confirmacao]))) throw Error("Há uma senha neste registro. Retire a credencial antes de gravar ou reescreva sem dois-pontos nem igual");
+}
+
 function aplicar(id, esperado, op) {
   if (!id || !idPattern.test(id)) throw Error("Informe ID e versão da leitura");
   const arquivo = new URL("./" + id + ".json", import.meta.url);
@@ -312,12 +353,14 @@ function aplicar(id, esperado, op) {
   try {
     const nova = esperado === "nova";
     let tarefa;
-    if (nova) tarefa = entrada(id, op, arquivo);
+    // O histórico é compartilhado e não se apaga. A conferência só vale na gravação.
+    if (nova) { recusarCredencial(op); tarefa = entrada(id, op, arquivo); }
     else {
       if (!lstatSync(arquivo).isFile()) throw Error("Registro irregular");
       const bytes = readFileSync(arquivo);
       if (versao(bytes) !== esperado) throw Error("Versão mudou. Releia a central");
       tarefa = lerJson(bytes);
+      recusarCredencial(op, tarefa);
     }
     if (tarefa.id !== id) throw Error("Identificador divergente");
     conferirFormato(tarefa);

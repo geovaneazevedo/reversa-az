@@ -227,8 +227,8 @@ export function conferirAuditoria(t, op) {
   return true;
 }
 
-const copia = refs => win32.normalize(identidade(refs.worktree)).replace(/\\+$/, "");
-const ramo = refs => identidade(refs.branch).replace(/^refs\/heads\//, "");
+export const copia = refs => win32.normalize(identidade(refs.worktree)).replace(/\\+$/, "");
+export const ramo = refs => identidade(refs.branch).replace(/^refs\/heads\//, "");
 const somenteLeitura = op => op.etapa === "revisao" && op.acesso?.leitura === true && op.acesso.escrita === false;
 
 // A coordenação obtém a lista de blobs do pai Git lido. Não executar nada vindo da fila.
@@ -257,7 +257,7 @@ export function lerFila(fila, check, escrita = false) {
       if (exclusiva) throw Error("Extração em curso");
       exclusiva = chave;
     }
-    itens.set(chave, { tarefa, atual });
+    itens.set(chave, { tarefa, atual, versao: createHash("sha256").update(bytes).digest("hex") });
     for (const { acao } of atual.retomada) {
       const reserva = tarefa.eventos.find(e => e.tipo === "reserva" && e.acao === acao);
       abertas.push({ ...reserva, refs: tarefa.refs });
@@ -360,7 +360,9 @@ export function registrarAviso(t, atual, fila, op) {
   const titular = atual.colaboracao?.titular ?? titularLegada(t);
   if (titular && text(op.autor) && identidade(titular.autor) === identidade(op.autor)) return;
   const novo = novoPedido(fila, op);
-  if (t.pedidos?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
+  // A troca imediata não aproveita um pedido feito para outra tarefa, nem da mesma conversa.
+  const usados = op.imediato ? [...fila.itens.values()].flatMap(i => i.tarefa.pedidos ?? []) : t.pedidos;
+  if (usados?.some(p => identidade(p.prova) === identidade(novo.prova))) throw Error("Registre um novo pedido do operador");
   (t.pedidos ??= []).push({ ...novo, aviso: op.chave });
 }
 
@@ -375,9 +377,10 @@ export function pedidoAlheio(fila, prova, conversa) {
 
 export function validarPonto(p) {
   const { seguro } = exigirV8();
-  if (!p || chaves(p) !== "commit,falta,feito,pasta,ramo" || ![p.feito, p.falta, p.ramo].every(seguro) ||
-      !seguro(p.pasta) || !(p.commit === null || candidato(p.commit)))
-    throw Error("Informe o ponto de retomada: feito, falta, pasta, ramo e commit");
+  if (!p || !["commit,decisoes,falta,feito,pasta,ramo", "commit,decisoes,efeito,falta,feito,pasta,ramo"].includes(chaves(p)) ||
+      ![p.feito, p.falta, p.decisoes, p.ramo, p.pasta].every(seguro) || (Object.hasOwn(p, "efeito") && !seguro(p.efeito)) ||
+      !(p.commit === null || candidato(p.commit)))
+    throw Error("Informe o ponto de retomada: feito, falta, decisoes (decisões tomadas ou “Nenhuma”), pasta, ramo e commit. Use efeito só enquanto uma ação externa estiver em andamento");
 }
 
 export function validarPendencias(t, lista, fila) {

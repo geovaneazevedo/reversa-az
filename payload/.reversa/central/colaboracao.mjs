@@ -46,7 +46,7 @@ function recursos(e, t) {
 const campos = {
   abrir: "preferencia arquivos modulos analise", recursos: "arquivos modulos analise", preferencia: "preferencia",
   sair: "feito pendencias referencia proxima", assumir: "executor autorizacao",
-  pedir: "destino motivo origem", recusar: "motivo", entregar: "feito pendencias referencia", confirmar: "executor", retomar: "executor sinais",
+  pedir: "destino motivo origem imediato", recusar: "motivo", entregar: "feito pendencias referencia", confirmar: "executor", retomar: "executor sinais copia",
   ajuda: "assunto artefato destino", auditar: "assunto sha artefato destino tecnico", responder: "assunto sha artefato veredito",
   sugerir: "assunto parecer revisao tela", decidir: "revisao origem aprovada executar",
   previa: "revisao origem artefato", executar: "revisao",
@@ -59,7 +59,7 @@ function validarEvento(e, provas) {
   provas.add(e.prova);
   const permitidos = ("evento autor plataforma prova chave at posicao " + campos[e.evento]).split(" ");
   exigir(Object.entries(e).every(([nome, valor]) => permitidos.includes(nome) &&
-    (typeof valor === "string" ? texto(valor) : ["arquivos", "modulos", "destino", "artefato", "analise", "sinais"].includes(nome) ||
+    (typeof valor === "string" ? texto(valor) : ["arquivos", "modulos", "destino", "artefato", "analise", "sinais", "copia"].includes(nome) ||
       typeof valor === "boolean" || Number.isSafeInteger(valor))), "Campo inesperado ou conteúdo sensível na V8");
   if (e.artefato !== undefined) validarArtefato(e.artefato);
 }
@@ -67,8 +67,20 @@ function validarEvento(e, provas) {
 // O tempo sozinho não transfere. Aviso, silêncio, ausência de agentes e conferência valem juntos.
 function conferirSinais(e, pedido) {
   const s = e.sinais, at = Date.parse(e.at), aviso = Date.parse(pedido.at);
-  exigir(s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao", "revisao"].includes(k)) &&
-    [s.confirmacao, s.revisao].every(x => x === undefined || texto(x)) &&
+  const formato = s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao", "revisao", "efeito"].includes(k)) &&
+    [s.confirmacao, s.revisao, s.efeito].every(x => x === undefined || texto(x));
+  if (pedido.imediato) {
+    // A ordem do operador dispensa a espera. Quem assume usa pasta e ramo próprios, porque a antiga pode continuar ativa.
+    exigir(formato && texto(s.conferencia), "Confira a tarefa antes de assumir");
+    exigir(Number.isSafeInteger(s.agentes) && s.agentes >= 0 && ["local", "outra"].includes(s.maquina) &&
+      (s.ultima === null || typeof s.ultima === "string" && /^[\dTZ:.+-]+$/.test(s.ultima) && Number.isFinite(Date.parse(s.ultima))),
+      "Confira a data, a contagem e o lugar nos sinais");
+    exigir(e.copia && Object.keys(e.copia).sort().join() === "dePasta,deRamo,pasta,ramo" && Object.values(e.copia).every(texto),
+      "Informe a cópia própria, com pasta e ramo novos");
+    return;
+  }
+  exigir(e.copia === undefined, "A cópia própria só vale na troca imediata");
+  exigir(formato &&
     s.agentes === 0 && texto(s.conferencia) && at - aviso >= 120000,
     "Aguarde dois minutos após o aviso, sem agentes ativos, e confira arquivos, commits e PR");
   const data = typeof s.ultima === "string" ? Date.parse(s.ultima) : NaN;
@@ -88,11 +100,12 @@ function transferencia(v, e, avisar, pendente) {
     // Quem avisou também pode ter fechado. Um novo pedido do operador reinicia a espera.
     const abandonado = pedido && !atual && e.origem === "Operador" &&
       Date.parse(e.at) - Date.parse((pedido.entrega ?? pedido).at) >= 900000;
-    exigir((!pedido || abandonado) && texto(e.motivo) && plataforma(d?.plataforma) &&
+    exigir(e.imediato === undefined || e.imediato === true && !atual && e.origem === "Operador", "A troca imediata exige a ordem do operador nesta conversa");
+    exigir((!pedido || abandonado || e.imediato) && texto(e.motivo) && plataforma(d?.plataforma) &&
       texto(d.autor) && d.autor.toLowerCase() !== v.titular.autor.toLowerCase() &&
       isDeepStrictEqual(d, agente(d)) && (atual || (mesmo(e, d) && e.origem === "Operador")),
       "Pedido concorrente ou destino inválido");
-    if (abandonado && !mesmo(pedido.destino, e)) avisar(pedido.destino);
+    if (pedido && !mesmo(pedido.destino, e)) avisar(pedido.destino);
     v.transferencia = e;
     avisar(atual ? d : origem);
     return;
@@ -108,6 +121,9 @@ function transferencia(v, e, avisar, pendente) {
       "Confira o executor da sucessão");
     v.titular = agente(e);
     delete v.transferencia;
+    // A aprovação foi dada com outra conversa na tarefa. O operador pode decidir de novo.
+    for (const s of v.sugestoes) if (s.decisao?.aprovada && !s.execucao) s.redecidir = true;
+    (v.anteriores ??= []).push(origem.autor);
     avisar(origem);
     return;
   }
@@ -190,9 +206,10 @@ function sugestao(v, e, avisar) {
     exigir(s.tela && !s.previa && e.artefato?.caminho.endsWith(".html"), "Confira a prévia HTML aceita");
     s.previa = e;
   } else {
-    exigir(!s.decisao && typeof e.aprovada === "boolean" &&
+    exigir((!s.decisao || s.redecidir) && typeof e.aprovada === "boolean" &&
       (e.aprovada ? plataforma(e.executar) : e.executar === undefined), "Confira a decisão individual");
     s.decisao = e;
+    delete s.redecidir;
   }
   avisar(s);
 }
@@ -224,7 +241,9 @@ export function reconstruir(t) {
   const inicial = t.eventos.find(x => x.tipo === "reserva");
   let candidato = inicial ? inicial.base : t.refs.sha;
   // O responsável atual pode ter sido atribuído depois de uma solicitação antiga.
-  const atribuicao = e => ["confirmar", "assumir", "retomar"].includes(e.evento) && e.executor !== undefined;
+  // Uma retomada também muda o responsável, mesmo sem executor. O nome atual vale só a partir da última mudança.
+  const atribuicao = e => e.evento === "retomar" || ["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined;
+  const ultimaAtribuicao = t.colaboracao.findLast(atribuicao);
   let responsavel = t.colaboracao.some(atribuicao) ? undefined : t.responsavel;
   const implementadores = new Set();
   function avancar(ate) {
@@ -236,6 +255,7 @@ export function reconstruir(t) {
         candidato = x.sha;
         delete v.pedidoTecnico;
       }
+      if (x.etapa === "implementacao" && x.tipo === "reserva") v.implementou = x.plataforma;
       if (x.etapa === "implementacao" && ["reserva", "relato", "prova"].includes(x.tipo))
         implementadores.add((x.executor ?? x.autor).trim().toLowerCase());
       if (v.titular && ["reserva", "operador", "impedimento", "fechar", "candidato"].includes(x.tipo))
@@ -287,7 +307,7 @@ export function reconstruir(t) {
         v.conferirRecursos = true;
       }
       if (v.analise) v.analise.reconferir = true;
-      if (atribuicao(e)) responsavel = e.executor;
+      if (atribuicao(e)) responsavel = e.executor ?? (e === ultimaAtribuicao ? t.responsavel : undefined);
     }
     if (!v.titular && e.evento === "pedir") {
       const anteriores = t.eventos.slice(0, posicao);
@@ -402,7 +422,9 @@ export const alternativa = codigo => sha256("az89/" + codigo);
 export function rotaTecnica(id, v, p) {
   const cli = p.destino?.plataforma, executor = p.destino?.autor;
   if (!p.tecnico) return;
-  const principal = q => ["claude", "codex"].includes(q.destino?.plataforma) && q.plataforma !== q.destino?.plataforma && q.destino?.autor === "az89-" + q.destino?.plataforma;
+  // Depois de uma troca, a ferramenta que implementou pode ser outra que a da titular. Basta cruzar com uma delas.
+  const cruza = q => q.plataforma !== q.destino.plataforma || (v.implementou !== undefined && v.implementou !== q.destino.plataforma);
+  const principal = q => ["claude", "codex"].includes(q.destino?.plataforma) && cruza(q) && q.destino?.autor === "az89-" + q.destino?.plataforma;
   if (!executor?.startsWith("az89-interno-")) return principal(p) ? { origem: p, interna: false, codigo: codigoTentativa(id, p.chave) } : undefined;
   const origem = v.pedidos.find(q => q.tecnico && principal(q) && q.sha === p.sha && q.autor === p.autor && q.assunto === p.assunto &&
     p.chave === "alternativa-" + alternativa(codigoTentativa(id, q.chave)));
@@ -410,8 +432,35 @@ export function rotaTecnica(id, v, p) {
   return { origem, interna: true, codigo: p.chave.slice(12) };
 }
 
+// Uma resposta do operador serve a uma única retomada.
+const inedita = (t, fila, prova) => texto(prova) && ![t, ...[...(fila?.itens.values() ?? [])].map(i => i.tarefa)].some(x =>
+  x.colaboracao?.some(e => e.evento === "retomar" && [e.sinais?.confirmacao, e.sinais?.revisao].some(p => p !== undefined && quem(p) === quem(prova))));
+
+// A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
+function revisaoSemDesfecho(t, atual, revisoes, sinais, fila) {
+  for (const p of atual.colaboracao.pedidos) {
+    const codigo = rotaTecnica(t.id, atual.colaboracao, p)?.codigo;
+    if (!codigo || !p.acao || !Object.hasOwn(atual.titulares, p.acao)) continue;
+    if (!revisoes) return "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI";
+    if (Object.hasOwn(revisoes, codigo) && !(Date.now() - revisoes[codigo] >= 900000 && inedita(t, fila, sinais?.revisao)))
+      return "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador";
+  }
+}
+
+// O que nem a ordem do operador interrompe no meio. A busca mostra e a gravação confere.
+export function esperaDaTroca(t, atual, revisoes, sinais, fila) {
+  if (atual.colaboracao?.integracao?.evento === "integrar") return "Integração em andamento. Aguarde o resultado";
+  // Cada reserva aberta responde pelo próprio efeito. O ponto de outra parte não o encerra.
+  const pontos = atual.retomada.map(r => t.eventos.findLast(e => e.acao === r.acao && e.ponto)).filter(e => e?.ponto.efeito);
+  // A confirmação indica a prova dos pontos conferidos. Um efeito declarado depois exige outra.
+  const provas = pontos.map(e => e.prova).join(" ");
+  if (pontos.length && !(sinais?.efeito === provas && inedita(t, fila, sinais?.confirmacao)))
+    return "Efeito externo em andamento: " + pontos.map(e => e.ponto.efeito).join("; ") + ". Confira o resultado real, peça a confirmação do operador e indique em efeito: " + provas;
+  return atual.colaboracao && revisaoSemDesfecho(t, atual, revisoes, sinais, fila);
+}
+
 // Passa cada reserva para a nova titular e a cancela. O histórico da execução permanece.
-function encerrarReservas(t, op, atual) {
+function encerrarReservas(t, op, atual, fila) {
   const pedido = atual.colaboracao?.transferencia;
   exigir(pedido && atual.colaboracao.integracao?.evento !== "integrar", "Avise a titular e concilie a integração antes de retomar");
   const autores = new Set([atual.colaboracao.titular.autor, ...atual.retomada.map(r => r.executor)].map(quem));
@@ -422,16 +471,11 @@ function encerrarReservas(t, op, atual) {
       p.sha === x.sha && (x.chave === p.chave || x.acao === p.acao));
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
     .some(x => x !== pedido && !parecer(x) && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
-  exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
-  // A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
-  for (const p of atual.colaboracao.pedidos) {
-    const codigo = rota(p);
-    if (!codigo || !p.acao || !Object.hasOwn(atual.titulares, p.acao)) continue;
-    exigir(op.fila?.revisoes, "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI");
-    if (!Object.hasOwn(op.fila.revisoes, codigo)) continue;
-    exigir(Date.now() - op.fila.revisoes[codigo] >= 900000 && op.sinais.revisao !== undefined,
-      "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador");
-  }
+  exigir(pedido.imediato || !depois, "A titular registrou atividade recente. Aguarde a resposta dela");
+  for (const campo of ["confirmacao", "revisao"]) exigir(op.sinais?.[campo] === undefined || inedita(t, fila, op.sinais[campo]),
+    "Esta confirmação já foi usada em outra retomada. Peça uma nova ao operador");
+  const espera = esperaDaTroca(t, atual, op.fila?.revisoes, op.sinais, fila);
+  exigir(!espera, espera);
   const at = new Date().toISOString();
   // Um parecer já dado segue para o recibo da nova titular. A pendência posterior à aprovação a invalida, mesmo com relatos depois.
   // No pedido técnico conta a partir da resposta do revisor, não da transcrição. A reprovação sempre segue.
@@ -449,7 +493,7 @@ function encerrarReservas(t, op, atual) {
     exigir(!avaliada(acao) || op.executor === undefined || quem(executor) !== quem(op.executor),
       "Quem revisou não assume a execução antes do recibo do parecer");
     const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
-    t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },
+    t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: pedido.imediato ? "Troca pedida pelo operador" : "Conversa anterior parada", prova: op.prova + "/reserva" },
       // O parecer não se perde: a nova titular registra o recibo antes de prosseguir.
       ...(avaliada(acao) ? [] : [{ ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" }]));
     // Só o retorno da ação reabriria a tarefa. Ela foi cancelada aqui.
@@ -492,8 +536,16 @@ export function registrar(t, op, atual, fila) {
   if (["sair", "assumir"].includes(op.evento))
     exigir(!fila.exclusiva && !atual.pendentes.length && atual.espera !== "Pausa do operador" &&
       (op.evento === "sair" || atual.colaboracao?.saida), "Confira a saída, a pausa e a fila");
-  if (op.evento === "retomar") encerrarReservas(t, op, atual);
+  if (op.evento === "retomar") encerrarReservas(t, op, atual, fila);
   const e = { ...dados, at: new Date().toISOString(), posicao: t.eventos.length };
+  if (e.evento === "retomar" && t.continuidade?.auditoriaProduto)
+    exigir(e.executor !== undefined, "Indique o auditor em executor. Pode ser o mesmo, se ainda estiver disponível");
+  // Sem executor indicado, a nova titular fica responsável e pode delegar. O agente anterior não prende a implementação.
+  if (e.evento === "retomar" && e.executor === undefined && !t.continuidade?.auditoriaProduto) {
+    exigir(!t.eventos.some(x => x.etapa === "revisao" && x.executor !== undefined && quem(x.executor) === quem(e.autor)),
+      "Esta conversa já revisou a tarefa. Indique outro executor");
+    t.responsavel = e.autor;
+  }
   // A titular V8.1 pode encerrar sua atuação mesmo se o identificador antigo não servir na caixa.
   const vAtual = atual.colaboracao;
   const conciliacaoLegada = vAtual && mesmo(vAtual.titular, e) &&
@@ -512,6 +564,9 @@ export function registrar(t, op, atual, fila) {
   if (["decidir", "previa", "executar"].includes(e.evento)) {
     const s = atual.colaboracao?.sugestoes.findLast(s => s.chave === e.chave);
     exigir(s && s.sha === t.refs.sha && !atual.espera && !atual.aguardar, "Confira candidato, espera e parecer");
+    // A aprovação dada antes da retomada não vale para a conversa que perdeu a tarefa nem para os agentes dela.
+    if (e.evento === "executar") exigir(mesmo(vAtual.titular, e) || !s.redecidir &&
+      !vAtual.anteriores?.some(a => quem(a) === quem(e.autor)), "A tarefa mudou de conversa depois da aprovação. Peça nova decisão do operador. A conversa anterior não executa");
   }
   if (["enfileirar", "reconferir", "integrar", "desfazer", "integrado"].includes(e.evento)) {
     const conciliacao = ["desfazer", "integrado"].includes(e.evento);

@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { check, identidade } from "./check.mjs";
-import { lerFila, lerJson, titularLegada } from "./rito.mjs";
+import { exigirV8, lerFila, lerJson, titularLegada } from "./rito.mjs";
 
 const normalizar = s => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const decisao = ["escopo", "aceite-tela", "drenagem"];
@@ -46,6 +46,23 @@ export function projeto(fila) {
   return r;
 }
 
+// Tudo o que outra conversa precisa ver antes de pedir a troca ao operador.
+function detalhar(fila, item) {
+  const { tarefa: t, atual } = item, titular = atual.colaboracao?.titular ?? titularLegada(t);
+  // Um ponto anterior à última mudança de titular descreve a pasta de outra conversa.
+  const mudancas = (t.colaboracao ?? []).filter(e => ["retomar", "confirmar", "assumir"].includes(e.evento));
+  const trocas = [0, ...mudancas.map(e => e.posicao)];
+  const pontoEntre = (inicio, fim) => t.eventos.findLast((e, i) => e.ponto && i >= inicio && i < fim)?.ponto;
+  // O último ponto de quem tinha a tarefa sabe melhor onde ela estava do que a pasta de abertura.
+  const veioDe = n => mudancas.at(n)?.copia && (pontoEntre(trocas.at(n - 1), trocas.at(n))?.pasta ?? mudancas.at(n).copia.dePasta);
+  // O ponto da origem serve para repetir uma cópia que falhou depois da troca.
+  return { ...resumir(item), pontoVigente: pontoEntre(trocas.at(-1), Infinity),
+    pontoDaOrigem: trocas.length > 1 ? pontoEntre(trocas.at(-2), trocas.at(-1)) : undefined, versao: item.versao, plataforma: titular?.plataforma, pasta: t.refs.worktree, ramo: t.refs.branch, sha: t.refs.sha,
+    acoes: atual.retomada.map(r => ({ etapa: r.etapa, acao: r.acao, executor: r.executor, situacao: r.situacao, desde: r.at })),
+    decisoes: t.decisoes, copia: mudancas.at(-1)?.copia, veioDe: veioDe(-1), origemVeioDe: veioDe(-2), saiu: atual.colaboracao?.saida ? true : undefined, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
+    espera: atual.estado === "concluida" ? undefined : exigirV8().esperaDaTroca(t, atual, fila.revisoes) };
+}
+
 export function buscar(fila, assunto) {
   const termos = normalizar(assunto).split(/[^\p{L}\p{N}]+/u).filter(s => s.length > 1);
   if (!termos.length) throw Error("Informe o assunto");
@@ -53,16 +70,18 @@ export function buscar(fila, assunto) {
     const texto = normalizar([t.id, t.objetivo, t.continuidade?.plano, ...(t.pedidos ?? []).filter(p => !p.aviso).map(p => p.resumo),
       ...(atual.colaboracao?.arquivos ?? []), ...(atual.colaboracao?.modulos ?? [])].join(" "));
     return termos.every(s => texto.includes(s));
-  }).map(i => resumir(i)).sort((a, b) => (a.situacao === "concluida") - (b.situacao === "concluida") || (a.ultima < b.ultima ? 1 : -1));
+  }).map(i => detalhar(fila, i)).sort((a, b) => (a.situacao === "concluida") - (b.situacao === "concluida") || (a.ultima < b.ultima ? 1 : -1));
 }
 
 if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {
   const [modo, valor, extra] = process.argv.slice(2);
   try {
     if (extra !== undefined || (modo === "--projeto" ? valor !== undefined : !valor?.trim())) throw Error("Confira a consulta");
-    const fila = lerFila(lerJson(readFileSync(0, "utf8")).fila, check);
-    const consulta = { "--minhas": () => minhas(fila, valor), "--projeto": () => projeto(fila), "--buscar": () => buscar(fila, valor) }[modo];
-    if (!consulta) throw Error("Use --minhas CONVERSA, --projeto ou --buscar ASSUNTO");
+    const { fila: lista } = lerJson(readFileSync(0, "utf8"));
+    const fila = Object.assign(lerFila(lista, check), { revisoes: lista.revisoes });
+    const consulta = { "--minhas": () => minhas(fila, valor), "--projeto": () => projeto(fila), "--buscar": () => buscar(fila, valor),
+      "--tarefa": () => fila.itens.has(valor) ? detalhar(fila, fila.itens.get(valor)) : null }[modo];
+    if (!consulta) throw Error("Use --minhas CONVERSA, --projeto, --buscar ASSUNTO ou --tarefa ID");
     console.log(JSON.stringify(consulta(), null, 2));
   } catch (erro) {
     console.error(erro.constructor === Error && !erro.code ? erro.message : "Fila ausente ou inválida.");

@@ -37,8 +37,9 @@ function conferirLote(id, ops, comum) {
   }
 }
 
-export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: lida, esperaMs = 180000, antesDeEnviar, depoisDeEnviar }) {
-  conferirLote(id, ops, comum);
+// Com `consulta`, só lê: roda escopo.mjs sobre a posição remota e não grava nada.
+export async function publicar({ cwd = process.cwd(), id, ops, comum, consulta, esperado: lida, esperaMs = 180000, antesDeEnviar, depoisDeEnviar }) {
+  if (!consulta) conferirLote(id, ops, comum);
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_REPLACE_OBJECTS: "1", LC_ALL: "C" };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[k];
   const git = async (args, o = {}) => (await executar("git", ["-c", "core.hooksPath=" + (process.platform === "win32" ? "NUL" : "/dev/null"), ...args],
@@ -111,9 +112,11 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
           linhas.push([sha, nome]);
         }
         if (!linhas.length) await conferirInicio(pai);
-        const daCLI = ops.some(o => o.evento === "retomar") ? await revisoesDaCLI(pai) : {};
+        const daCLI = consulta || ops.some(o => o.evento === "retomar") ? await revisoesDaCLI(pai) : {};
         const arquivos = Object.fromEntries(linhas.map(([sha, nome]) => [nome.slice(0, -5), sha]));
         for (const [nome, bytes] of await lerBlobs(linhas)) writeFileSync(join(pasta, nome), bytes);
+        if (consulta) return JSON.parse((await executar(process.execPath, [join(pasta, "escopo.mjs"), ...consulta],
+          { cwd: pasta, input: JSON.stringify({ fila: { pai, arquivos, ...daCLI } }) })).saida);
         if (!arquivos[id] && vistos.has(id.toLowerCase() + ".json")) throw Error("Identificador irregular: difere de outro só por maiúsculas");
         if (tentativas === 1) original = arquivos[id];
         else if (arquivos[id] !== original) throw Error("A própria tarefa mudou. Releia e confira antes de gravar");
@@ -157,7 +160,7 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, esperado: 
         } catch (erro) { recusa = String(erro.saida ?? "") + String(erro.erros ?? ""); }
         await depoisDeEnviar?.();
         // A releitura decide, inclusive quando a conexão cai depois do envio.
-        const ponta = await buscar();
+        const ponta = await buscar().catch(cause => { if (!("code" in cause)) throw cause; throw Error("Gravação não confirmada. Confira o acesso e o registro remoto antes de repetir", { cause }); });
         const entrou = await git(["merge-base", "--is-ancestor", filho, ponta]).then(() => true, () => false);
         if (entrou) return { sha: filho, tentativas,
           vigente: await str(["rev-parse", ponta + ":" + caminho]) === novo, versao: atual(), impedida, estado };

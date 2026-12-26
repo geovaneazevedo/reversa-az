@@ -85,7 +85,7 @@ test('8.17 projeto classifica e busca acha pelo assunto sem escolher no empate',
 
 test('8.17 relato de tarefa com pedido traz o ponto de retomada',t=>{
   const b=bancada(t,[dono('a','chat-1'),tarefa('antiga',{colaboracao:aberta('antiga','chat-1')})])
-  const ponto={feito:'Requisitos escritos',falta:'Plano',pasta:'copia-a',ramo:'ramo-a',commit:null}
+  const ponto={feito:'Requisitos escritos',falta:'Plano',decisoes:'Nenhuma',pasta:'copia-a',ramo:'ramo-a',commit:null}
   b.reservar('a'); b.reservar('antiga')
   assert.match(b.relatar('a',{},1),/ponto de retomada/i)
   assert.match(b.relatar('a',{ponto:{...ponto,falta:''}},1),/ponto de retomada/i)

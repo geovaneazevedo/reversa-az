@@ -326,11 +326,21 @@ function insistir(acao) {
   }
 }
 
+const chaveDeAcesso = /github_pat_\w|AKIA[A-Z0-9]{16}|glpat-[\w-]{20}|xox[abeprs]-[\w-]{10}|npm_[A-Za-z0-9]{36}|AIza[\w-]{35}|sbp_[0-9a-f]{40}|eyJ[\w-]{10,}\.eyJ/;
+
+// A mensagem nunca repete o conteúdo recusado.
+function recusarCredencial({ fila, ...dados }) {
+  const tudo = JSON.stringify(dados);
+  if (/:\/\/[^\s\/":@]*:[^\s\/"@]+@/.test(tudo)) throw Error("Há um endereço com usuário e senha neste registro. Retire a credencial antes de gravar");
+  if (chaveDeAcesso.test(tudo)) throw Error("Há uma chave de acesso neste registro. Retire a credencial antes de gravar");
+  // Fora destes campos, "senha:" pode ser só o assunto da tarefa.
+  if (/senha\s*[:=]/i.test(JSON.stringify([dados.ponto, dados.sinais, dados.copia]))) throw Error("Há uma senha neste registro. Retire a credencial antes de gravar ou reescreva sem dois-pontos nem igual");
+}
+
 function aplicar(id, esperado, op) {
   if (!id || !idPattern.test(id)) throw Error("Informe ID e versão da leitura");
   // O histórico é compartilhado e não se apaga. Só vale na gravação, sem recusar registros antigos.
-  const { fila, ...dados } = op;
-  if (/:\/\/[^\s\/":@]*:[^\s\/"@]+@/.test(JSON.stringify(dados))) throw Error("Há um endereço com usuário e senha neste registro. Retire a credencial antes de gravar");
+  recusarCredencial(op);
   const arquivo = new URL("./" + id + ".json", import.meta.url);
   const temp = new URL("./" + id + ".json.tmp", import.meta.url);
   // A fila participa da mesma decisão de reserva. A trava local cobre todos os IDs.

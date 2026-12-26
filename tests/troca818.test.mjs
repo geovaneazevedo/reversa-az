@@ -316,3 +316,13 @@ test('8.18 endereço com usuário e senha não é gravado em campo nenhum',t=>{
   assert.deepEqual(b.ler('a'),antes)
   com({efeito:'Migração em ssh://git@servidor/app e http://localhost:3000/@ana'},{},2)
 })
+
+test('8.18 chave de acesso não é gravada e texto comum sobre senha continua aceito',t=>{
+  const b=ativa(t), antes=b.ler('a'), n='A1b2C3d4E5'.repeat(4)
+  const com=(p,extra={},rc=1)=>b.relatar('a',{situacao:'progresso',prova:'pr/1',ponto:ponto(p),...extra},rc)
+  const chaves=['github_pat_'+n,'AKIA'+'ABCDEFGHIJKLMNOP','glpat-'+n.slice(0,20),'xoxb-'+n,'npm_'+n.slice(0,36),'AIza'+n.slice(0,35),'sbp_'+'0a1b'.repeat(10),'eyJ'+n+'.eyJ'+n]
+  for(const x of chaves) { const r=com({efeito:'gh auth '+x}); assert.match(r,/chave de acesso/,x); assert.ok(!r.includes(x)) }
+  for(const x of ['senha=FAKE','Senha : FAKE']) { const r=com({efeito:'Trocar '+x}); assert.match(r,/senha/i); assert.doesNotMatch(r,/FAKE/) }
+  assert.match(com({},{prova:chaves[0]}),/chave de acesso/); assert.deepEqual(b.ler('a'),antes)
+  com({efeito:'Migração da tela de senha em andamento'},{prova:'Tela de senha: validada'},2)
+})

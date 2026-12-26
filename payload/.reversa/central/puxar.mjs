@@ -29,6 +29,19 @@ function nomeDoRamo(s) {
 const parcial = pasta => ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer"]
   .some(r => existsSync(git(pasta, ["rev-parse", "--path-format=absolute", "--git-path", r]))) || lista(pasta, ["ls-files", "-u", "-z"]).length > 0;
 
+// Arquivos marcados para o Git não ver costumam ser configuração deste computador. Não vão para a cópia, só para o aviso.
+function mudancasOcultas(raiz, indice, tmp) {
+  if (!existsSync(indice)) return [];
+  const marcados = lista(raiz, ["ls-files", "-v", "-z"]).filter(l => /^[a-zS] /.test(l)).map(l => l.slice(2)).filter(n => existsSync(join(raiz, n)));
+  if (!marcados.length) return [];
+  const env = { GIT_INDEX_FILE: join(tmp, "ocultos") }, input = marcados.join("\0") + "\0";
+  copyFileSync(indice, env.GIT_INDEX_FILE);
+  for (const marca of ["--no-assume-unchanged", "--no-skip-worktree"]) git(raiz, ["update-index", marca, "-z", "--stdin"], { env, input });
+  tentar(raiz, ["update-index", "-q", "--refresh"], { env });
+  const mudados = new Set(lista(raiz, ["diff-files", "--name-only", "-z"], { env }));
+  return marcados.filter(n => mudados.has(n));
+}
+
 // Fotografa a pasta antiga com um índice temporário. O índice e os arquivos dela não mudam.
 // O agente anterior pode estar gravando. Só valem duas leituras iguais, no mesmo commit e ramo.
 function fotografar(antiga, ramo, aoLer) {
@@ -42,9 +55,7 @@ function fotografar(antiga, ramo, aoLer) {
     if (existsSync(indice)) copyFileSync(indice, env.GIT_INDEX_FILE);
     // Uma barra no fim indica outro repositório dentro da pasta. Ele não faz parte deste trabalho.
     const fora = lista(raiz, ["ls-files", "--others", "--exclude-standard", "-z"]), internos = fora.filter(n => n.endsWith("/")), novos = fora.filter(n => !n.endsWith("/"));
-    // Uma mudança marcada para o Git não ver também é trabalho não salvo. A marca só sai do índice temporário.
-    const ocultos = lista(raiz, ["ls-files", "-v", "-z"], { env }).filter(l => /^[a-z] /.test(l)).map(l => l.slice(2));
-    if (ocultos.length) git(raiz, ["update-index", "--no-assume-unchanged", "-z", "--stdin"], { env, input: ocultos.join("\0") + "\0" });
+    const ocultas = mudancasOcultas(raiz, indice, tmp);
     let bytes = 0;
     for (const n of novos.slice(0, LIMITE + 1)) bytes += lstatSync(join(raiz, n), { throwIfNoEntry: false })?.size ?? 0;
     const excesso = novos.length > LIMITE || bytes > BYTES;
@@ -54,6 +65,7 @@ function fotografar(antiga, ramo, aoLer) {
     const arvore = git(raiz, ["write-tree"], { env });
     return { base, arvore, mudancas: lista(raiz, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", base, arvore]).length,
       aviso: [excesso && novos.length + " arquivos novos não salvos ficaram na pasta antiga. Traga só os da tarefa",
+        ocultas.length && "Mudanças escondidas do Git ficaram só na pasta antiga: " + ocultas.slice(0, 5).join(", "),
         internos.length && "Outro repositório dentro da pasta antiga não veio: " + internos.slice(0, 5).join(", ")].filter(Boolean).join(". ") || undefined };
   }
   try {
@@ -203,18 +215,20 @@ export const buscarTarefa = (assunto, cwd = process.cwd()) => publicar({ cwd, co
 const detalhe = (id, cwd) => publicar({ cwd, consulta: ["--tarefa", id] });
 
 // A tarefa pode mudar de mãos de novo. Confere antes de criar a pasta e antes de dizer que está pronta.
-async function tentarCopia(cwd, raiz, antes, copia, autor) {
+async function tentarCopia(cwd, raiz, antes, copia, autor, aoCopiar) {
   const minha = async () => {
     const t = await detalhe(antes.id, cwd);
     if (!t || identidade(t.conversa) !== identidade(autor) || t.pasta !== copia.pasta) throw Error("A tarefa já está com outra conversa. Não trabalhe nela");
   };
+  let r;
   try {
     await minha();
-    const r = copiar(cwd, raiz, antes, copia);
+    r = copiar(cwd, raiz, antes, copia);
+    aoCopiar?.();
     await minha();
     return r;
   } catch (erro) {
-    return { situacao: "pendente", ...copia, aviso: mensagem(erro) + ". Confira a Central. Se a tarefa ainda for desta conversa, corrija e use --copiar" };
+    return { situacao: "pendente", ...copia, aviso: (r?.aviso ? r.aviso + ". " : "") + mensagem(erro) + ". Confira a Central. Se a tarefa ainda for desta conversa, corrija e use --copiar" };
   }
 }
 
@@ -258,11 +272,11 @@ export async function puxar({ cwd = process.cwd(), id, autor, plataforma, pedido
 }
 
 // Refaz só a cópia, sem nova troca.
-export async function recopiar(id, autor, cwd = process.cwd()) {
+export async function recopiar(id, autor, cwd = process.cwd(), aoCopiar) {
   const t = await detalhe(id, cwd), c = t?.copia;
   if (!c || identidade(t.conversa) !== identidade(autor) || t.pasta !== c.pasta) throw Error("Só a conversa que assumiu a tarefa refaz a cópia dela");
   const nova = { pasta: c.pasta, ramo: c.ramo };
-  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem }, nova, autor);
+  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem }, nova, autor, aoCopiar);
 }
 
 if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {

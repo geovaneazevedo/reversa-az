@@ -264,11 +264,13 @@ test('8.18 candidato registrado que ficou fora da cópia é avisado',async t=>{
   assert.equal(r.base,ponto); assert.match(r.aviso,new RegExp('candidato '+sha.slice(0,7)))
 })
 
-test('8.18 mudança escondida do Git vem na cópia e repositório interno é avisado',async t=>{
-  const c=cena(t), { copiar }=await direto(); c.la('update-index','--assume-unchanged','muda.txt'); writeFileSync(join(c.onde,'muda.txt'),'dois\n')
-  mkdirSync(join(c.onde,'sdk')); c.git('init','-q',join(c.onde,'sdk')); writeFileSync(join(c.onde,'sdk','x.txt'),'x\n')
+test('8.18 mudança escondida do Git e repositório interno ficam na pasta antiga e são avisados',async t=>{
+  const c=cena(t), { copiar }=await direto(); c.la('update-index','--assume-unchanged','muda.txt'); c.la('update-index','--skip-worktree','some.txt','.gitignore')
+  writeFileSync(join(c.onde,'muda.txt'),'dois\n'); writeFileSync(join(c.onde,'some.txt'),'local\n'); mkdirSync(join(c.onde,'sdk')); c.git('init','-q',join(c.onde,'sdk')); writeFileSync(join(c.onde,'sdk','x.txt'),'x\n')
   const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao'},c.destino)
-  assert.equal(readFileSync(join(c.destino.pasta,'muda.txt'),'utf8'),'dois\n'); assert.match(r.aviso,/sdk/); assert.match(c.la('ls-files','-v','muda.txt'),/^h /)
+  assert.equal(readFileSync(join(c.destino.pasta,'muda.txt'),'utf8'),'um\n'); assert.equal(readFileSync(join(c.destino.pasta,'some.txt'),'utf8'),'x\n')
+  assert.match(r.aviso,/sdk/); assert.match(r.aviso,/muda\.txt, some\.txt/); assert.doesNotMatch(r.aviso,/gitignore/)
+  assert.match(c.la('ls-files','-v','muda.txt'),/^h /); assert.match(c.la('ls-files','-v','some.txt'),/^S /)
 })
 
 test('8.18 pasta atrás do publicado é sempre citada e a pasta guardada aparece mesmo se a nova cópia falhar',async t=>{
@@ -282,4 +284,10 @@ test('8.18 pasta atrás do publicado é sempre citada e a pasta guardada aparece
   c.la('commit','-q','--allow-empty','-m','novo'); c.la('push','-q','origin','claude/cotacao'); c.la('reset','-q','--hard',velho)
   c.la('update-index','--assume-unchanged','muda.txt'); writeFileSync(join(c.onde,'muda.txt'),'dois\n')
   const q=copiar(c.cwd,c.cwd,a,{pasta:join(c.dir,'n3'),ramo:'codex/n3'}); assert.ok(q.aviso.includes(c.onde))
+})
+
+test('8.18 falha depois da cópia ainda mostra onde a anterior foi guardada',async t=>{
+  const c=cena(t), { recopiar }=await direto(); c.cli(['a'],ordem({copia:c.destino}))
+  const r=await recopiar('a','chat-2',c.cwd,()=>c.git('remote','set-url','origin',join(c.dir,'sem-rede')))
+  assert.equal(r.situacao,'pendente'); assert.match(r.aviso??r.motivo,/nova-anterior-1/)
 })

@@ -58,9 +58,11 @@ function duasRodadas(){
   const {tarefa:x,sha}=tarefaEmRevisao(true)
   confirmar(x)
   const novos=x.eventos.slice(x.eventos.findIndex(e=>e.etapa==='implementacao'))
-  const outro='c'.repeat(40)
+  const outro='c'.repeat(40),inicio=Date.parse(x.eventos.find(e=>e.tipo==='candidato').at)
   for(const e of novos){
-    const copia={...e,at:haMin(20)}
+    // O recibo chega mais tarde e não entra no intervalo entre candidatos.
+    const depois=['testes','revisao'].includes(e.etapa)?30000:0
+    const copia={...e,at:new Date(inicio+1200000+depois).toISOString()}
     if(e.acao)copia.acao+='2'
     if(e.prova)copia.prova+='2'
     if(e.provaEntrega)copia.provaEntrega+='2'
@@ -79,7 +81,7 @@ test('8.19 duas negativas confirmadas orientam retrabalho, sem reusar aprovaçã
   assert.equal(tempos.candidatos,2)
   assert.equal(tempos.reprovacoes,2)
   assert.equal(tempos.integracaoMs,null)
-  assert.equal(tempos.entreCandidatosMs,Date.parse(x.eventos.at(-1).at)-Date.parse(x.eventos[0].at))
+  assert.equal(tempos.entreCandidatosMs,1200000)
   assert.ok(!JSON.stringify(tempos).includes('p/testes'))
   x.eventos.pop()
   x.etapa='revisao'

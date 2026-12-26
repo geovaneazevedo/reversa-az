@@ -248,3 +248,14 @@ test('8.18 quem já deu um parecer visual assume sem indicar executor',t=>{
     {...c,evento:'auditar',autor:'chat-1',destino:dest,prova:'s/1'},{...c,evento:'responder',...dest,prova:'s/2'}]})])
   avisar(b); assumir(b); assert.equal(b.ler('a').responsavel,nova)
 })
+
+test('8.18 retomadas seguidas não refazem a responsabilidade das conversas do meio',t=>{
+  const sha='c'.repeat(40), g=autor=>({autor,plataforma:'claude'}), si=n=>({ultima:null,agentes:0,maquina:'outra',conferencia:'ok',confirmacao:'cf/'+n})
+  const troca=(autor,n,extra)=>[{evento:'pedir',...g(autor),chave:'v'+n,destino:g(autor),motivo:'x',origem:'Operador',prova:'v/'+n,posicao:0,at:haMin(90-20*n)},
+    {evento:'retomar',...g(autor),chave:'v'+n,sinais:si(n),...extra,prova:'w/'+n,posicao:0,at:haMin(85-20*n)}]
+  const m={chave:'p1',assunto:'Ver',sha,posicao:0,at:haMin(20)}
+  const b=bancada(t,[tarefa('a',{responsavel:'caio',refs:{branch:'ramo-a',worktree:'copia-a',sha},colaboracao:[...aberta('a','chat-1'),
+    ...troca('bia',1,{executor:'alex'}),...troca('caio',2),{evento:'recursos',...g('caio'),arquivos:['docs/a'],modulos:['a'],prova:'r/1',posicao:0,at:haMin(30)},
+    {...m,evento:'auditar',...g('caio'),destino:g('alex'),prova:'s/1'},{...m,evento:'responder',...g('alex'),prova:'s/2'}]})])
+  avisar(b); assumir(b); assert.equal(b.ler('a').responsavel,nova)
+})

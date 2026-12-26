@@ -90,7 +90,7 @@ function ramoSalvo(cwd, id, ramo) {
 function pastaSalva(cwd, id, pasta, ramo) {
   const { remoto, situacao } = comparar(cwd, id, ramo);
   if (situacao === "remoto") return { base: remoto, aviso: "O ramo publicado estava à frente da pasta antiga e foi usado" +
-    (git(pasta, ["status", "--porcelain"]) ? ". As mudanças não salvas ficaram em " + pasta + ". Compare antes de continuar" : "") };
+    (git(pasta, ["status", "--porcelain", "--untracked-files=normal"]) ? ". As mudanças não salvas ficaram em " + pasta + ". Compare antes de continuar" : "") };
   return { pasta, ramo, aviso: situacao === "sem consulta" ? semConsulta : situacao === "divergiram"
     ? "A pasta antiga e o ramo publicado divergiram. A cópia seguiu a pasta. Concilie com o publicado antes de continuar" : undefined };
 }
@@ -172,8 +172,11 @@ function conferirNome(cwd, ramo) {
   if (publicados === undefined) throw Error("Não foi possível consultar os ramos publicados. Confira a conexão");
   const nomes = publicados.split("\n").map(l => l.split("\t")[1]);
   if (nomes.includes(nome)) throw Error("O ramo novo já existe no remoto. Escolha outro");
-  if (nomes.some(n => n?.startsWith(nome + "/") || acima.includes(n)) || git(cwd, ["for-each-ref", "--count=1", nome + "/"]) ||
-      acima.some(r => tentar(cwd, ["rev-parse", "--verify", "-q", r]) !== undefined))
+  // No Windows e no Mac, nomes que só mudam em maiúsculas ocupam o mesmo lugar no disco.
+  const menor = nome.toLowerCase(), locais = git(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads/"]).split("\n")
+    .filter(n => n && n !== nome).map(n => n.toLowerCase());
+  if (nomes.some(n => n?.startsWith(nome + "/") || acima.includes(n)) ||
+      locais.some(n => n === menor || n.startsWith(menor + "/") || menor.startsWith(n + "/")))
     throw Error("Já existe um ramo com o mesmo começo desse nome. Escolha outro");
 }
 

@@ -216,8 +216,10 @@ test('8.18 repetir a cópia usa a pasta que o último ponto indicava',t=>{
 
 test('8.18 pasta atrás do ramo publicado não entrega versão velha',async t=>{
   const c=cena(t), { copiar }=await direto(), velho=c.la('rev-parse','HEAD'), a={id:'a',pasta:c.onde,ramo:'claude/cotacao'}
-  c.la('commit','-q','--allow-empty','-m','novo'); const novo=c.la('rev-parse','HEAD'); c.la('push','-q','origin','claude/cotacao'); c.la('reset','-q','--hard',velho); sujar(c)
-  let r=copiar(c.cwd,c.cwd,a,c.destino)
+  c.la('commit','-q','--allow-empty','-m','novo'); const novo=c.la('rev-parse','HEAD'); c.la('push','-q','origin','claude/cotacao'); c.la('reset','-q','--hard',velho)
+  c.git('config','status.showUntrackedFiles','no'); writeFileSync(join(c.onde,'solto.txt'),'x\n')
+  let r=copiar(c.cwd,c.cwd,a,{pasta:join(c.dir,'n1'),ramo:'codex/n1'}); assert.match(r.aviso,/ficaram em/); rmSync(join(c.onde,'solto.txt')); sujar(c)
+  r=copiar(c.cwd,c.cwd,a,c.destino)
   assert.equal(r.base,novo); assert.equal(r.naoSalvos,null); assert.match(r.aviso,/ficaram em/); assert.equal(existsSync(join(c.onde,'novo.txt')),true)
   c.la('commit','-q','--allow-empty','-m','outro'); const local=c.la('rev-parse','HEAD')
   r=copiar(c.cwd,c.cwd,a,{pasta:join(c.dir,'n2'),ramo:'codex/n2'})
@@ -240,5 +242,5 @@ test('8.18 nome de ramo que briga com outro é recusado antes da troca',t=>{
   c.git('branch','codex/cotacao/x','main'); recusa(); c.git('branch','-D','codex/cotacao/x')
   c.git('push','-q','origin','main:refs/heads/codex/cotacao/y'); recusa()
   c.git('push','-q','origin',':refs/heads/codex/cotacao/y')
-  c.git('branch','foco','main'); c.destino.ramo='foco/x'; recusa()
+  c.git('branch','foco','main'); c.destino.ramo='foco/x'; recusa(); c.destino.ramo='FOCO/x'; recusa(); c.destino.ramo='Claude'; recusa()
 })

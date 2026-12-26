@@ -238,9 +238,9 @@ export function reconstruir(t) {
   const inicial = t.eventos.find(x => x.tipo === "reserva");
   let candidato = inicial ? inicial.base : t.refs.sha;
   // O responsável atual pode ter sido atribuído depois de uma solicitação antiga.
-  // Uma retomada sem executor deixa a própria titular responsável, só a partir dela.
-  const atribuicao = e => !["confirmar", "assumir", "retomar"].includes(e.evento) ? undefined :
-    e.executor ?? (e.evento === "retomar" && e.autor === t.responsavel ? e.autor : undefined);
+  // Uma retomada também muda o responsável, mesmo sem executor. O nome atual vale só a partir da última mudança.
+  const atribuicao = e => e.evento === "retomar" || ["confirmar", "assumir"].includes(e.evento) && e.executor !== undefined;
+  const ultimaAtribuicao = t.colaboracao.findLast(atribuicao);
   let responsavel = t.colaboracao.some(atribuicao) ? undefined : t.responsavel;
   const implementadores = new Set();
   function avancar(ate) {
@@ -303,7 +303,7 @@ export function reconstruir(t) {
         v.conferirRecursos = true;
       }
       if (v.analise) v.analise.reconferir = true;
-      if (atribuicao(e)) responsavel = atribuicao(e);
+      if (atribuicao(e)) responsavel = e.executor ?? (e === ultimaAtribuicao ? t.responsavel : undefined);
     }
     if (!v.titular && e.evento === "pedir") {
       const anteriores = t.eventos.slice(0, posicao);

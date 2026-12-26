@@ -1,0 +1,75 @@
+// Consulta local, sem checkout. Só os módulos instalados executam código.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { check, consultarFila, leituraIndividual, tempos } from "./check.mjs";
+import { candidato, idPattern, lerJson, validarRegistros } from "./rito.mjs";
+
+function git(args, input) {
+  return execFileSync("git", ["--no-replace-objects", "--no-optional-locks", ...args],
+    { input, env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" },
+      windowsHide: true, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 128 * 1024 * 1024 });
+}
+
+function conferirPai(pai) {
+  if (!candidato(pai) || git(["rev-parse", "--verify", "refs/remotes/origin/codex/reversa-central"]).toString().trim() !== pai)
+    throw Error("posição");
+}
+
+function lerPosicao(pai) {
+  conferirPai(pai);
+  const arvore = git(["ls-tree", "-z", pai + ":.reversa/central"]);
+  const registros = [], arquivos = Object.create(null), vistos = new Set();
+  for (const linha of new TextDecoder("utf-8", { fatal: true }).decode(arvore).split("\0")) {
+    if (!linha) continue;
+    const m = /^100644 blob ([0-9a-f]{40})\t([a-zA-Z0-9_-]+)\.json$/.exec(linha);
+    if (!m) {
+      if (/^100644 blob [0-9a-f]{40}\tREADME\.md$/.test(linha)) continue;
+      throw Error();
+    }
+    const [, sha, id] = m;
+    if (vistos.has(id.toLowerCase())) throw Error();
+    vistos.add(id.toLowerCase());
+    registros.push(id + ".json");
+    arquivos[id] = sha;
+  }
+  if (!registros.length) throw Error();
+  const entrada = registros.map(nome => arquivos[nome.slice(0, -5)] + "\n").join("");
+  const bytes = git(["cat-file", "--batch"], entrada);
+  let inicio = 0;
+  const fila = validarRegistros(registros, arquivos, check, nome => {
+    const fim = bytes.indexOf(10, inicio);
+    if (fim < 0) throw Error();
+    const header = /^([0-9a-f]{40}) blob (\d+)$/.exec(bytes.toString("ascii", inicio, fim));
+    if (!header || header[1] !== arquivos[nome.slice(0, -5)]) throw Error();
+    const proximo = fim + 1 + Number(header[2]);
+    if (bytes[proximo] !== 10) throw Error();
+    inicio = proximo + 1;
+    return bytes.subarray(fim + 1, proximo);
+  });
+  if (inicio !== bytes.length) throw Error();
+  return fila;
+}
+
+try {
+  const args = process.argv.slice(2), medir = args[0] === "--tempos";
+  const id = args[medir ? 1 : 0];
+  const op = lerJson(readFileSync(0, "utf8"));
+  if (args.length !== (medir ? 2 : 1) || op.fila !== undefined) throw Error();
+  const fila = lerPosicao(op.pai);
+  let resultado;
+  if (!medir && ["--ciclo", "--parar"].includes(id)) {
+    resultado = consultarFila(op, true, fila);
+    if (id === "--parar" && !resultado.ciclo.podeParar) process.exitCode = 3;
+    else if (!resultado.recomendacao) process.exitCode = 2;
+  } else {
+    if (!idPattern.test(id) || !fila.itens.has(id)) throw Error();
+    const { tarefa, atual, versao } = fila.itens.get(id);
+    resultado = medir ? tempos(tarefa) : leituraIndividual(tarefa, atual, versao);
+    if (!medir && (atual.aguardar || atual.espera)) process.exitCode = 2;
+  }
+  conferirPai(op.pai);
+  console.log(JSON.stringify(resultado, null, 2));
+} catch {
+  console.error("Confira a posição Git local, a fila inteira e o contexto da consulta. Não repita ações.");
+  process.exitCode = 1;
+}

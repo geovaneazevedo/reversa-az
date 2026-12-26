@@ -148,6 +148,33 @@ O padrão são quatro subagentes de desenvolvimento por conversa. Se o operador 
 
 Se o operador reduzir ou retirar a autorização, use o novo número ou omita o campo. Reservas ativas terminam normalmente. A Central confere formato, faixa e uso da prova, mas não lê o chat. A titular responde pela veracidade do pedido. Sem migração. Clientes anteriores leem esses registros e mantêm o limite de quatro nas próprias reservas.
 
+## Consulta e encerramento 8.19
+
+### Consultar sem criar cópias da fila
+
+Atualize e confira a referência privada conforme o protocolo do projeto. Na raiz confiável do projeto, prefira `node .reversa/central/consulta.mjs --ciclo`. Passe pela entrada padrão o contexto habitual de `check.mjs --ciclo`, trocando `fila` por `pai` com os 40 dígitos do commit confirmado. Mantenha a sessão, os planos, a capacidade, a pausa e as autorizações individuais. A consulta lê somente a posição local de `origin/codex/reversa-central`. Ela não busca atualizações remotas e não cria pastas de consulta. Confira o remoto antes de agir.
+
+Também aceita `--parar`, `ID` e `--tempos ID`. Para as duas formas individuais, basta o JSON com `pai`. Os códigos 0, 2 e 3 preservam a semântica de `check.mjs`. Código 1 exige conferir a posição, o formato e a integridade da fila. A consulta exige os objetos disponíveis localmente, uma fila com pelo menos uma tarefa, registros JSON comuns, marcador README opcional e no máximo 128 MiB de saída por operação Git. Para o primeiro acesso, filas legadas, limite excedido ou Git incompatível, use o procedimento verificado de `check.mjs`. Nenhuma falha de leitura autoriza repetir uma ação. Use `check.mjs --aguardar` no fluxo de espera já existente.
+
+As consultas de ciclo, espera e parada passam a resumir por padrão. Quem compara todos os cartões da fila deve indicar `"resumo":false`. A saída de `--fila` continua completa. Em cada transição confira prazos e `ciclo.retornos` antes de reservar trabalho. Confirme também a tarefa individual e suas provas originais antes de agir. O resumo omite cartões, mas valida a fila toda.
+
+### Corrigir a causa e preservar as provas
+
+- A leitura individual de uma tarefa do rito 4 apresenta `evidencias` com as ações confirmadas de TDD e testes. Confira a prova pelo identificador da ação no registro original. A referência ao TDD é histórica. Um teste vermelho do mesmo defeito e da mesma base pode servir ao diagnóstico e ao TDD. Preserve os recibos e a conferência independente. Não faça uma segunda reprodução idêntica apenas por mudar de skill.
+- Quando houver estado compartilhado, acesso a dados ou gravações, liste antes do código o estado inicial, a intervenção concorrente e o resultado esperado. Cubra resposta atrasada, repetição, falha parcial, isolamento entre contas e a recuperação depois de fechar a sessão conforme o escopo. Use banco TEST isolado e dados fictícios. Nunca deduza permissão de produção.
+- `ciclo.alertas` com `rever-causa` sinaliza uma implementação pendente após pelo menos duas reprovações confirmadas na tarefa. Confira se os achados estão relacionados. Se estiverem, revise a causa comum e complete os testes de regressão antes de propor outra versão. Para divergências de texto ou escopo, compare os critérios relevantes. Não crie rodadas obrigatórias extras.
+- Mantenha o executor da implementação e dos testes quando autorizado e disponível. Preserve a separação da revisão independente. A CI pode correr em paralelo à revisão quando autorizada. Confira SHA, base, ambiente, comando, escopo e resultado antes de citar uma execução existente. Um teste obrigatório ausente, pulado ou inconclusivo impede aprovação. Mudou o candidato, repita testes, revisão e CI.
+- Após 15 minutos desde o último sinal de uma reserva de revisão ou CI sem entrega, `conferir-monitor` ou `conferir-ci` orienta verificar o estado uma vez e conciliar. A Central não consulta o provedor de CI. Preserve as regras de pausa, conciliação, autorização e independência. O aviso não dispara chamadas, cancelamentos ou integrações.
+- `--tempos ID` informa também número de candidatos, reprovações confirmadas, cancelamentos, intervalo entre primeiro e último candidato e tempos da primeira reserva até integração e fecho. Sem os eventos correspondentes, o intervalo é nulo. Compare tarefas semelhantes, mantendo pausas e reaberturas visíveis. Meça tokens de cada ferramenta nos respectivos relatórios de uso.
+
+### Espaço ao encerrar
+
+Durante o trabalho, prefira consultas sem checkout e mantenha somente as cópias independentes necessárias. Identifique o responsável pelos temporários e descarte no fim de cada comando apenas os temporários exclusivos que ele próprio criou, quando não restar prova ou efeito a conciliar.
+
+Ao encerrar, rode `node .reversa/central/espaco.mjs` na raiz da cópia que está avaliando. O comando é somente uma simulação. Ele soma bytes lógicos de áreas conhecidas, sem seguir vínculos nem enumerar nomes na saída. Pode levar tempo em árvores grandes. `protegida` aponta impedimentos evidentes. Um resultado falso nunca autoriza exclusão. Arquivos compartilhados e itens inacessíveis impedem inferir o espaço recuperável. Registre em poucas linhas o que pode ser recriado, o que deve ficar e o espaço medido. A medição não altera a fila nem bloqueia o fecho.
+
+Para limpar sob autorização, reconfira a posição da Central, integração, titularidade, ramo, commit, processos, vínculos, mudanças, arquivos ignorados e dependências de outras cópias. Preserve dados de banco, evidências, segredos, backups, conversas, ambientes compartilhados e tudo que estiver em dúvida. Nunca apague manualmente o histórico versionado. Retire cópias Git dispensáveis pelo Git, uma por vez, sem forçar e mantendo os ramos. Confira a recuperação real pelo espaço livre no disco.
+
 ## Ritmo da execução 8.12
 
 Use `"resumo":true` no objeto de entrada de `node check.mjs --ciclo`, `--aguardar` ou `--parar` nas consultas frequentes. A validação alcança todos os arquivos, inclusive tarefas omitidas da saída. O resumo mostra os cartões de IDs declarados, operação, etapa, bloqueios ou motivos e o ciclo, incluindo decisões. Leia a tarefa completa e a prova com `node check.mjs ID` antes de agir. Reuse a mesma fotografia já validada para consulta e leitura dirigida quando o pai remoto ainda for o mesmo. Mudança de pai, nova decisão, escrita ou conflito exigem reconferência. Nunca use um resumo como autorização.
@@ -320,13 +347,13 @@ O aceite técnico imediato permanece restrito à chave selecionada. Com a plataf
 
 Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha.
 
-**Substitua a 8.14.0 pela 8.18.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
+**Substitua a 8.14.0 pela 8.19.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
 
 O monitor só pode repetir a entrega se o Git recusar o envio por avanço concorrente e a Central confirmar um novo commit descendente com histórico íntegro. O limite é de três tentativas de entrega no total, sempre com o mesmo parecer. Uma falha genérica de escrita exige conciliação.
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.18.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.19.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
@@ -369,7 +396,7 @@ Desde a 8.15.0, a CLI informa o motivo na mesma resposta. O resultado imediato, 
 
 O motivo é uma indicação da CLI. Ele não aprova, não reprova e não autoriza outra chamada. A alternativa, as vagas e o orçamento seguem as mesmas regras. Um valor fora da lista é descartado e a categoria fica sem `motivo`. A palavra `inconclusivo` sozinha continua aceita, também sem `motivo`. Um campo adicional gera `AZ_FORMATO`. Um indício de reprovação sempre prevalece e exige conciliação. Tentativas anteriores continuam sem motivo. O monitor 8.14.2 lê os registros novos e ignora esse campo.
 
-O monitor 8.18.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+O monitor 8.19.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 

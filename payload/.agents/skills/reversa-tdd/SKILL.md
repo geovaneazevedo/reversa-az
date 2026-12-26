@@ -32,6 +32,12 @@ Formato da linha: `tdd: <forma> — <onde mora o teste>` ou
 
 Confirme a descoberta dos testes e observe a falha esperada antes da correção. Em progress.jsonl, registre comando e contagem final. Para uma ponte, preserve a mesma suíte antes e depois. Rode as verificações exigidas no projeto.
 
+## Aproveitar a prova certa
+
+Se a reprodução do mesmo defeito já foi executada no mesmo estado inicial, confira comando, caso, ambiente e motivo da falha. Vincule essa evidência ao TDD com o recibo próprio da etapa. Na dúvida, reproduza de novo. Registre a execução verde depois da alteração. Um recibo do candidato anterior não vale para o novo.
+
+Para gravações ou estado compartilhado, antecipe os casos relevantes de resposta atrasada, nova tentativa, falha parcial e troca de conta. Use somente TEST isolado com dados fictícios. Depois de duas reprovações relacionadas, confira o que os casos têm em comum e cubra as variações antes de corrigir outra vez.
+
 ## O que continua absoluto
 
 - **Nada é consertado de passagem.** Defeito fora do escopo vira decisão do

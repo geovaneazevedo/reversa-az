@@ -29,6 +29,8 @@ function nomeDoRamo(s) {
 const parcial = pasta => ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer"]
   .some(r => existsSync(git(pasta, ["rev-parse", "--path-format=absolute", "--git-path", r]))) || lista(pasta, ["ls-files", "-u", "-z"]).length > 0;
 
+const citar = nomes => nomes.slice(0, 5).join(", ") + (nomes.length > 5 ? " e mais " + (nomes.length - 5) : "");
+
 // Arquivos marcados para o Git não ver costumam ser configuração deste computador. Não vão para a cópia, só para o aviso.
 function mudancasOcultas(raiz, indice, tmp) {
   if (!existsSync(indice)) return [];
@@ -38,7 +40,8 @@ function mudancasOcultas(raiz, indice, tmp) {
   copyFileSync(indice, env.GIT_INDEX_FILE);
   for (const marca of ["--no-assume-unchanged", "--no-skip-worktree"]) git(raiz, ["update-index", marca, "-z", "--stdin"], { env, input });
   tentar(raiz, ["update-index", "-q", "--refresh"], { env });
-  const mudados = new Set(lista(raiz, ["diff-files", "--name-only", "-z"], { env }));
+  const mudados = new Set([...lista(raiz, ["diff-files", "--name-only", "-z"], { env }),
+    ...lista(raiz, ["diff-index", "--cached", "--no-renames", "--name-only", "-z", "HEAD"], { env })]);
   return marcados.filter(n => mudados.has(n));
 }
 
@@ -62,11 +65,13 @@ function fotografar(antiga, ramo, aoLer) {
     git(raiz, ["add", "-u", "."], { env });
     if (novos.length && !excesso)
       git(raiz, ["--literal-pathspecs", "add", "--sparse", "--pathspec-from-file=-", "--pathspec-file-nul"], { env, input: novos.join("\0") });
+    // O que já estava preparado antes da marca também fica fora. Só o índice temporário muda.
+    if (ocultas.length) git(raiz, ["--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"], { env, input: ocultas.join("\0") });
     const arvore = git(raiz, ["write-tree"], { env });
     return { base, arvore, mudancas: lista(raiz, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", base, arvore]).length,
       aviso: [excesso && novos.length + " arquivos novos não salvos ficaram na pasta antiga. Traga só os da tarefa",
-        ocultas.length && "Mudanças escondidas do Git ficaram só na pasta antiga: " + ocultas.slice(0, 5).join(", "),
-        internos.length && "Outro repositório dentro da pasta antiga não veio: " + internos.slice(0, 5).join(", ")].filter(Boolean).join(". ") || undefined };
+        ocultas.length && "Mudanças escondidas do Git ficaram só na pasta antiga: " + citar(ocultas),
+        internos.length && "Outro repositório dentro da pasta antiga não veio: " + citar(internos)].filter(Boolean).join(". ") || undefined };
   }
   try {
     for (let vez = 1; vez <= 3; vez++) {

@@ -264,3 +264,13 @@ test('8.18 prova de ponto com efeito precisa poder ser confirmada depois',t=>{
   const b=ativa(t), com=(prova,rc)=>b.relatar('a',{situacao:'progresso',prova,ponto:ponto({efeito:'Mudança no banco'})},rc)
   assert.match(com('deploy/42\nlote 1',1),/prova curta/i); assert.match(com('x'.repeat(121),1),/prova curta/i); com('deploy/42')
 })
+
+test('8.18 quem trabalha em modo direto assume com reserva ativa e continua sem subagente',t=>{
+  const b=ativa(t), g={autor:nova,plataforma:'gemini'}; avisar(b,{destino:g,...g}); assumir(b,g)
+  b.colaborar('a',{evento:'recursos',...g,arquivos:['docs/a'],modulos:['a'],prova:'r/2'})
+  const sub=(extra,rc=0)=>b.mudar('a',{tipo:'continuidade',evento:'substituir-executor',...g,executor:nova,etapa:'requirements',anterior:'req-a',acao:'req-b',
+    proxima:'Refazer a etapa',motivo:'Troca pedida',origem:'Operador',prova:'troca/3',...extra},rc)
+  sub({},1); sub({modo:'direto',executor:'outro'},1); sub({modo:'direto',plataforma:'codex'},1); sub({modo:'direto'})
+  b.reservar('a',nova,{plataforma:'gemini',modo:'direto',executor:nova,acao:'req-b',acesso:{turno:'t',area:copia.pasta,escrita:true,git:true,testes:true,prova:'ac/9'}})
+  assert.deepEqual(b.run(['check.mjs','a'],{},2).pendentes,['req-b'])
+})

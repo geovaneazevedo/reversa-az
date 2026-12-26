@@ -73,7 +73,7 @@ function registrar(tarefa, op, atual) {
     const ultima = tarefa.eventos.findLast(item => ["reserva", "recibo", "cancelamento"].includes(item.tipo));
     if (atual.pendentes.length || ultima?.tipo !== "cancelamento" || ultima.acao !== anterior ||
         atual.confirmadas.includes(acao) || atual.canceladas.includes(acao)) throw Error("Confira o cancelamento");
-    const atribuicao = { autor, executor, etapa, plataforma: op.plataforma, modo: "subagentes" };
+    const atribuicao = { autor, executor, etapa, plataforma: op.plataforma, modo: op.modo ?? "subagentes", auditoriaProduto: c.auditoriaProduto };
     if (atual.colaboracao && op.plataforma !== atual.colaboracao.titular.plataforma)
       throw Error("Confira a plataforma da titular");
     conferirDelegacao(atribuicao, fila);

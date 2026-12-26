@@ -291,3 +291,13 @@ test('8.18 falha depois da cópia ainda mostra onde a anterior foi guardada',asy
   const r=await recopiar('a','chat-2',c.cwd,()=>c.git('remote','set-url','origin',join(c.dir,'sem-rede')))
   assert.equal(r.situacao,'pendente'); assert.match(r.aviso??r.motivo,/nova-anterior-1/)
 })
+
+test('8.18 configuração escondida que já estava preparada no Git também não vai na cópia',async t=>{
+  const c=cena(t), { copiar }=await direto(), nomes=['c1','c2','c3','c4','c5','c6']
+  writeFileSync(join(c.onde,'muda.txt'),'segredo\n'); for(const n of nomes) writeFileSync(join(c.onde,n),'segredo\n')
+  c.la('add','muda.txt',...nomes); c.la('update-index','--assume-unchanged','muda.txt',...nomes)
+  writeFileSync(join(c.onde,'some.txt'),'trabalho\n'); c.la('add','some.txt')
+  const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao'},c.destino), n=f=>join(c.destino.pasta,f)
+  assert.equal(readFileSync(n('muda.txt'),'utf8'),'um\n'); assert.equal(existsSync(n('c1')),false); assert.equal(readFileSync(n('some.txt'),'utf8'),'trabalho\n')
+  assert.match(r.aviso,/c1.*e mais 2/); assert.match(c.la('diff','--cached','--name-only'),/muda\.txt/); assert.match(c.la('ls-files','-v','muda.txt'),/^h /)
+})

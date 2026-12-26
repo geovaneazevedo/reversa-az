@@ -371,3 +371,13 @@ test('8.18 pasta anterior vem do último ponto de quem tinha a tarefa',t=>{
   const r=c.cli(['a'],ordem({copia:c.destino})); assert.equal(r.rc,0,r.erro)
   assert.equal(c.cli(['--tarefa','a']).saida.veioDe,'pasta-mudada')
 })
+
+test('8.18 ramo que o computador não consegue guardar é recusado antes da troca',{skip:process.platform!=='win32'},t=>{
+  const c=cena(t), antes=c.ponta(), ramos=()=>c.git('for-each-ref','--format=%(refname)','refs/heads/'), eram=ramos()
+  const r=c.cli(['a'],ordem({copia:{...c.destino,ramo:'codex/api->web'}})); assert.equal(r.rc,1); assert.match(r.erro,/ramo/); assert.equal(c.ponta(),antes); assert.equal(ramos(),eram)
+})
+
+test('8.18 pedido não substitui os sinais que o comando calcula',t=>{
+  const c=cena(t), antes=c.ponta(), r=c.cli(['a'],ordem({copia:c.destino,sinais:{maquina:'outra'}}))
+  assert.equal(r.rc,1); assert.match(r.erro,/efeito, confirmacao e revisao/); assert.equal(c.ponta(),antes)
+})

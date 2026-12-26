@@ -302,3 +302,9 @@ test('8.18 executor que a nova plataforma não aceita é recusado antes da troca
   assert.match(assumir(b,{executor:'chat-3'},1),/titular não pode ser a executora/)
   assert.deepEqual(b.ler('a'),antes); assumir(b,{executor:'auditor-2'}); assert.equal(b.ler('a').responsavel,'auditor-2')
 })
+
+test('8.18 sinais da troca imediata só aceitam data, contagem e lugar',t=>{
+  const b=ativa(t); avisar(b); const antes=b.ler('a'), s={ultima:haMin(0),agentes:1,maquina:'local',conferencia:'ok'}
+  for(const x of [{maquina:'password=FAKE'},{ultima:'password=FAKE'},{agentes:'password=FAKE'},{agentes:{x:'y'}}]) assumir(b,{sinais:{...s,...x}},1)
+  assert.deepEqual(b.ler('a'),antes); assumir(b,{sinais:{...s,ultima:'2026-01-01T00:00:00Z'}})
+})

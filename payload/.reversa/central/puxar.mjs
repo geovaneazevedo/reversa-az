@@ -214,6 +214,14 @@ function ensaiarPasta(pasta) {
   finally { for (const p of criadas) try { rmdirSync(p); } catch { /* não chegou a existir ou já tem conteúdo */ } }
 }
 
+// O sistema de arquivos recusa nomes de ramo que o Git aceita. Cria e remove a referência antes da troca.
+function ensaiarRamo(cwd, ramo) {
+  const ref = "refs/heads/" + ramo, base = git(cwd, ["rev-parse", "HEAD"]);
+  try { git(cwd, ["update-ref", ref, base, "0".repeat(base.length)]); }
+  catch (erro) { throw Error("O ramo novo não pode ser criado neste computador. Escolha outro nome", { cause: erro }); }
+  git(cwd, ["update-ref", "-d", ref, base]);
+}
+
 function conferirDestino(cwd, { pasta, ramo }) {
   conferirPasta(cwd, pasta);
   if (typeof ramo !== "string" || ramo.includes("\ufffd") || ramo.startsWith("refs/") || tentar(cwd, ["check-ref-format", "--branch", ramo]) !== ramo)
@@ -222,6 +230,7 @@ function conferirDestino(cwd, { pasta, ramo }) {
     if (tentar(cwd, ["rev-parse", "--verify", "-q", r + ramo]) !== undefined) throw Error("O ramo novo já existe. Escolha outro");
   conferirNome(cwd, ramo);
   ensaiarPasta(pasta);
+  ensaiarRamo(cwd, ramo);
 }
 
 // Outro computador pode ter publicado o mesmo nome sem que este saiba.
@@ -266,6 +275,7 @@ async function tentarCopia(cwd, raiz, antes, copia, autor, aoCopiar) {
 export async function puxar({ cwd = process.cwd(), id, autor, plataforma, pedido, conferencia, copia, sinais, executor, de, aoLer, aoAssumir }) {
   const raiz = principal(cwd);
   if (!pedido || typeof pedido.prova !== "string") throw Error("A troca exige o pedido do operador feito nesta conversa");
+  if (Object.keys(sinais ?? {}).some(k => !["efeito", "confirmacao", "revisao"].includes(k))) throw Error("Em sinais, envie só efeito, confirmacao e revisao");
   const marca = createHash("sha256").update(JSON.stringify([id, autor, pedido.prova])).digest("hex").slice(0, 8);
   const nova = { pasta: join(dirname(raiz), basename(raiz) + "-" + id + "-" + marca), ramo: plataforma + "/" + id + "-" + marca, ...copia };
   conferirDestino(cwd, nova);

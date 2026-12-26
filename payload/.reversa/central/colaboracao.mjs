@@ -72,6 +72,9 @@ function conferirSinais(e, pedido) {
   if (pedido.imediato) {
     // A ordem do operador dispensa a espera. Quem assume usa pasta e ramo próprios, porque a antiga pode continuar ativa.
     exigir(formato && texto(s.conferencia), "Confira a tarefa antes de assumir");
+    exigir(Number.isSafeInteger(s.agentes) && s.agentes >= 0 && ["local", "outra"].includes(s.maquina) &&
+      (s.ultima === null || typeof s.ultima === "string" && /^[\dTZ:.+-]+$/.test(s.ultima) && Number.isFinite(Date.parse(s.ultima))),
+      "Confira a data, a contagem e o lugar nos sinais");
     exigir(e.copia && Object.keys(e.copia).sort().join() === "dePasta,deRamo,pasta,ramo" && Object.values(e.copia).every(texto),
       "Informe a cópia própria, com pasta e ramo novos");
     return;

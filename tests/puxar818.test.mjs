@@ -270,3 +270,16 @@ test('8.18 mudança escondida do Git vem na cópia e repositório interno é avi
   const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao'},c.destino)
   assert.equal(readFileSync(join(c.destino.pasta,'muda.txt'),'utf8'),'dois\n'); assert.match(r.aviso,/sdk/); assert.match(c.la('ls-files','-v','muda.txt'),/^h /)
 })
+
+test('8.18 pasta atrás do publicado é sempre citada e a pasta guardada aparece mesmo se a nova cópia falhar',async t=>{
+  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao'}, velho=c.la('rev-parse','HEAD')
+  const barra={...c.destino,pasta:c.destino.pasta+'/'}; copiar(c.cwd,c.cwd,a,barra); writeFileSync(join(c.destino.pasta,'meu.txt'),'meu\n')
+  const r=copiar(c.cwd,c.cwd,a,barra); assert.match(r.aviso,/nova-anterior-1/); assert.equal(readFileSync(join(c.destino.pasta+'-anterior-1','meu.txt'),'utf8'),'meu\n')
+  writeFileSync(join(c.onde,'novo.txt'),'n\n'); c.git('config','filter.quebra.smudge','false'); c.git('config','filter.quebra.clean','cat'); c.git('config','filter.quebra.required','true')
+  writeFileSync(join(c.git('rev-parse','--path-format=absolute','--git-common-dir'),'info','attributes'),'novo.txt filter=quebra\n')
+  assert.throws(()=>copiar(c.cwd,c.cwd,a,barra),/nova-anterior-2/)
+  rmSync(join(c.git('rev-parse','--path-format=absolute','--git-common-dir'),'info','attributes')); rmSync(join(c.onde,'novo.txt'))
+  c.la('commit','-q','--allow-empty','-m','novo'); c.la('push','-q','origin','claude/cotacao'); c.la('reset','-q','--hard',velho)
+  c.la('update-index','--assume-unchanged','muda.txt'); writeFileSync(join(c.onde,'muda.txt'),'dois\n')
+  const q=copiar(c.cwd,c.cwd,a,{pasta:join(c.dir,'n3'),ramo:'codex/n3'}); assert.ok(q.aviso.includes(c.onde))
+})

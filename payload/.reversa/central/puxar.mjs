@@ -93,8 +93,8 @@ function ramoSalvo(cwd, id, ramo) {
 // A pasta antiga pode ter ficado para trás se o trabalho seguiu em outro computador.
 function pastaSalva(cwd, id, pasta, ramo) {
   const { remoto, situacao } = comparar(cwd, id, ramo);
-  if (situacao === "remoto") return { base: remoto, aviso: "O ramo publicado estava à frente da pasta antiga e foi usado" +
-    (git(pasta, ["status", "--porcelain", "--untracked-files=normal"]) ? ". As mudanças não salvas ficaram em " + pasta + ". Compare antes de continuar" : "") };
+  if (situacao === "remoto") return { base: remoto, aviso: "O ramo publicado estava à frente da pasta antiga e foi usado. " +
+    "As mudanças não salvas, se houver, ficaram em " + pasta + ". Compare antes de continuar" };
   return { pasta, ramo, aviso: situacao === "sem consulta" ? semConsulta : situacao === "divergiram"
     ? "A pasta antiga e o ramo publicado divergiram. A cópia seguiu a pasta. Concilie com o publicado antes de continuar" : undefined };
 }
@@ -123,9 +123,10 @@ function guardar(cwd, pasta, ramo, base) {
   if (comum(pasta) !== comum(cwd) || real(git(pasta, ["rev-parse", "--show-toplevel"])) !== real(pasta) ||
       git(pasta, ["branch", "--show-current"]) !== ramo || git(pasta, ["rev-parse", "HEAD"]) !== base || parcial(pasta))
     throw Error("A pasta nova já existe com outro conteúdo e foi preservada. Compare as duas antes de continuar");
+  const inicio = resolve(pasta) + "-anterior-";
   let n = 1;
-  while (existsSync(pasta + "-anterior-" + n)) n++;
-  const guardada = pasta + "-anterior-" + n;
+  while (existsSync(inicio + n)) n++;
+  const guardada = inicio + n;
   // Só solta o ramo, para a cópia nova usar o mesmo nome.
   git(pasta, ["update-ref", "--no-deref", "HEAD", base]);
   try { git(cwd, ["worktree", "move", pasta, guardada]); }
@@ -143,14 +144,16 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
   conferirNome(cwd, ramo);
   if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo e foi preservado");
   const guardada = existsSync(pasta) ? guardar(cwd, pasta, ramo, foto.base) : undefined;
-  conferirPasta(cwd, pasta);
-  git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
+  try {
+    conferirPasta(cwd, pasta);
+    git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
+    if (foto.mudancas) git(pasta, ["restore", "--source=" + foto.arvore, "--worktree", "--", "."]);
+  } catch (erro) { throw guardada ? Error(mensagem(erro) + ". " + guardada, { cause: erro }) : erro; }
   // A troca já valeu. Se faltar algo registrado na Central, a cópia sai com o aviso.
   const faltam = [["último ponto, commit", antes.pontoVigente?.commit], ["candidato", antes.sha]]
     .filter(([, c]) => /^[0-9a-f]{40}$/.test(c ?? "") && tentar(cwd, ["merge-base", "--is-ancestor", c, foto.base]) === undefined)
     .map(([nome, c]) => nome + " " + c.slice(0, 7));
   const falta = faltam.length ? "Registrado na Central, mas fora desta cópia: " + faltam.join("; ") + ". Localize antes de continuar" : undefined;
-  if (foto.mudancas) git(pasta, ["restore", "--source=" + foto.arvore, "--worktree", "--", "."]);
   return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([guardada, falta, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
 }
 

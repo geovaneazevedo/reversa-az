@@ -57,7 +57,7 @@ function detalhar(fila, item) {
   return { ...resumir(item), pontoVigente: pontoEntre(trocas.at(-1), Infinity),
     pontoDaOrigem: trocas.length > 1 ? pontoEntre(trocas.at(-2), trocas.at(-1)) : undefined, versao: item.versao, plataforma: titular?.plataforma, pasta: t.refs.worktree, ramo: t.refs.branch, sha: t.refs.sha,
     acoes: atual.retomada.map(r => ({ etapa: r.etapa, acao: r.acao, executor: r.executor, situacao: r.situacao, desde: r.at })),
-    decisoes: t.decisoes, copia: mudancas.at(-1)?.copia, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
+    decisoes: t.decisoes, copia: mudancas.at(-1)?.copia, copiaDaOrigem: mudancas.at(-2)?.copia, saiu: atual.colaboracao?.saida ? true : undefined, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
     espera: atual.estado === "concluida" ? undefined : exigirV8().esperaDaTroca(t, atual, fila.revisoes) };
 }
 

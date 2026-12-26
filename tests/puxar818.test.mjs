@@ -110,6 +110,10 @@ test('8.18 a consulta devolve a versão que protege a gravação',t=>{
   assert.match(saida[0].versao,/^[0-9a-f]{64}$/)
 })
 
+// Requisitos entregues: a próxima etapa é o aceite do operador.
+const passarRequisitos=o=>{ const at=new Date().toISOString(), q={at,autor:'chat-2',etapa:'requirements',acao:'req',skill:'reversa-requirements',proxima:'x'}
+  o.eventos.push({...q,tipo:'reserva',base:null,executor:'sub-1',plataforma:'codex',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',acesso:{turno:'t',area:o.refs.worktree,escrita:true,git:true,testes:true,prova:'ac/1'}},
+    {...q,tipo:'relato',autor:'sub-1',base:null,sha:null,situacao:'entrega',prova:'p/1'},{...q,tipo:'recibo',sha:null,provaEntrega:'p/1',prova:'c/1'}) }
 const direto=()=>import('../payload/.reversa/central/puxar.mjs')
 const outraAssume=c=>{ const o=c.ler('a'); o.colaboracao[0].autor='chat-3'; c.gravar('a',o) }
 
@@ -312,15 +316,21 @@ test('8.18 lugar do último ponto que não está aqui é avisado e não mistura 
 })
 
 test('8.18 último ponto em unidade que não existe neste computador não derruba a cópia',async t=>{
-  const c=cena(t), { copiar }=await direto(), fora='Q:\\dev\\projeto'; writeFileSync(join(c.onde,'novo.txt'),'n\n')
+  const c=cena(t), { copiar }=await direto(), letra=[...'QRSTUVWXYZ'].find(l=>!existsSync(l+':\\')), fora=letra+':\\dev\\projeto'; if(!letra) return t.skip('Sem letra de unidade livre'); writeFileSync(join(c.onde,'novo.txt'),'n\n')
   const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao',pontoVigente:{pasta:fora,ramo:'claude/cotacao',commit:null}},c.destino)
   assert.ok(r.aviso.includes(fora)); assert.equal(readFileSync(join(c.destino.pasta,'novo.txt'),'utf8'),'n\n')
   if(process.platform==='win32') { const p=c.ponta(), x=c.cli(['a'],ordem({copia:{pasta:fora,ramo:'codex/q'}})); assert.equal(x.rc,1); assert.match(x.erro,/unidade/); assert.equal(c.ponta(),p) }
 })
 
-test('8.18 cópia não é refeita depois que a conversa saiu da tarefa',t=>{
-  const c=cena(t); c.cli(['a'],ordem({copia:c.destino})); const o=c.ler('a')
+for(const [situacao,extra] of [['livre',{}],['aguardando',{etapa:'escopo'}]]) test('8.18 cópia não é refeita depois que a conversa saiu da tarefa: '+situacao,t=>{
+  const c=cena(t); c.cli(['a'],ordem({copia:c.destino})); const o=c.ler('a'); if(extra.etapa) { o.mudanca='defeito'; o.expresso=true; passarRequisitos(o) }
   o.colaboracao.push({evento:'recursos',autor:'chat-2',plataforma:'codex',posicao:o.eventos.length,at:new Date().toISOString(),arquivos:['docs/a'],modulos:['a'],prova:'rec/1'},
     {evento:'sair',autor:'chat-2',plataforma:'codex',posicao:o.eventos.length,at:new Date().toISOString(),chave:'saida',feito:'x',pendencias:'y',referencia:'z',proxima:'w',prova:'sair/1'}); c.gravar('a',o)
-  assert.equal(c.cli(['--tarefa','a']).saida?.situacao,'livre'); assert.match(c.cli(['--copiar','a','chat-2']).erro,/Só a conversa que assumiu/); assert.equal(existsSync(c.destino.pasta+'-anterior-1'),false)
+  assert.equal(c.cli(['--tarefa','a']).saida?.situacao,situacao); assert.match(c.cli(['--copiar','a','chat-2']).erro,/Só a conversa que assumiu/); assert.equal(existsSync(c.destino.pasta+'-anterior-1'),false)
+})
+
+test('8.18 origem que é cópia de outra troca sem ponto pede conferir a pasta anterior',async t=>{
+  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao',copia:{pasta:c.onde,ramo:'claude/cotacao',dePasta:'pasta-de-antes',deRamo:'x'}}
+  assert.match(copiar(c.cwd,c.cwd,a,c.destino).aviso,/pasta-de-antes/)
+  const r=copiar(c.cwd,c.cwd,{...a,pontoVigente:{pasta:c.onde,ramo:'claude/cotacao',commit:null}},{pasta:join(c.dir,'n2'),ramo:'codex/n2'}); assert.equal(r.aviso,undefined)
 })

@@ -178,7 +178,9 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
     .filter(([, c]) => /^[0-9a-f]{40}$/.test(c ?? "") && tentar(cwd, ["merge-base", "--is-ancestor", c, foto.base]) === undefined)
     .map(([nome, c]) => nome + " " + c.slice(0, 7));
   const falta = faltam.length ? "Registrado na Central, mas fora desta cópia: " + faltam.join("; ") + ". Localize antes de continuar" : undefined;
-  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([guardada, falta, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
+  // Uma troca interrompida pode ter deixado a origem sem o que não estava salvo.
+  const semPonto = o.pasta && !antes.pontoVigente && antes.copia?.dePasta && "A pasta de origem veio de outra troca e não tem ponto próprio. Confira se algo ficou em " + antes.copia.dePasta;
+  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([guardada, falta, semPonto, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
 }
 
 // Segue junções e links da parte do caminho que já existe.
@@ -226,14 +228,14 @@ const principal = cwd => lista(cwd, ["worktree", "list", "--porcelain", "-z"])[0
 const mensagem = erro => erro.constructor === Error && !erro.code && erro.status === undefined ? erro.message : "Falha local do Git ou do sistema";
 
 export const buscarTarefa = (assunto, cwd = process.cwd()) => publicar({ cwd, consulta: ["--buscar", assunto] });
-const semTitular = t => ["livre", "concluida", "substituida"].includes(t.situacao);
+const semTitular = t => t.saiu || ["livre", "concluida", "substituida"].includes(t.situacao);
 const detalhe = (id, cwd) => publicar({ cwd, consulta: ["--tarefa", id] });
 
 // A tarefa pode mudar de mãos de novo. Confere antes de criar a pasta e antes de dizer que está pronta.
 async function tentarCopia(cwd, raiz, antes, copia, autor, aoCopiar) {
   const minha = async () => {
     const t = await detalhe(antes.id, cwd);
-    if (!t || semTitular(t) || identidade(t.conversa) !== identidade(autor) || t.pasta !== copia.pasta) throw Error("A tarefa não está mais com esta conversa. Não trabalhe nela");
+    if (!t || semTitular(t) || identidade(t.conversa) !== identidade(autor) || t.pasta !== copia.pasta) throw Error("A tarefa já está com outra conversa ou foi liberada. Não trabalhe nela");
   };
   let r;
   try {
@@ -258,7 +260,7 @@ export async function puxar({ cwd = process.cwd(), id, autor, plataforma, pedido
     const antes = await detalhe(id, cwd);
     if (!antes) throw Error("Tarefa não encontrada. Procure pelo assunto");
     if (["concluida", "substituida"].includes(antes.situacao)) throw Error("Esta tarefa já terminou ou foi substituída");
-    if (!antes.conversa || antes.situacao === "livre") throw Error("Esta tarefa não está com outra conversa. Use abrir ou assumir");
+    if (!antes.conversa || semTitular(antes)) throw Error("Esta tarefa não está com outra conversa. Use abrir ou assumir");
     if (identidade(antes.conversa) === identidade(autor)) throw Error("Esta conversa já cuida da tarefa");
     // O operador autorizou tirar a tarefa de quem a busca mostrou.
     if (typeof de !== "string" || identidade(de) !== identidade(antes.conversa))
@@ -291,7 +293,7 @@ export async function recopiar(id, autor, cwd = process.cwd(), aoCopiar) {
   const t = await detalhe(id, cwd), c = t?.copia;
   if (!c || semTitular(t) || identidade(t.conversa) !== identidade(autor) || t.pasta !== c.pasta) throw Error("Só a conversa que assumiu a tarefa refaz a cópia dela");
   const nova = { pasta: c.pasta, ramo: c.ramo };
-  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem }, nova, autor, aoCopiar);
+  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem, copia: t.copiaDaOrigem }, nova, autor, aoCopiar);
 }
 
 if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {

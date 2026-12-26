@@ -118,6 +118,7 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
   const pronta = existsSync(pasta), ponta = tentar(cwd, ["rev-parse", "--verify", "-q", "refs/heads/" + ramo]);
   if (!pronta) {
     conferirPasta(cwd, pasta);
+    conferirRemoto(cwd, ramo);
     if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo");
     git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
   } else completar(cwd, pasta, ramo, foto);
@@ -147,6 +148,14 @@ function conferirDestino(cwd, { pasta, ramo }) {
     throw Error("Confira o nome do ramo novo");
   for (const r of ["refs/heads/", "refs/remotes/origin/"])
     if (tentar(cwd, ["rev-parse", "--verify", "-q", r + ramo]) !== undefined) throw Error("O ramo novo já existe. Escolha outro");
+  conferirRemoto(cwd, ramo);
+}
+
+// Outro computador pode ter publicado o mesmo nome sem que este saiba.
+function conferirRemoto(cwd, ramo) {
+  const r = tentar(cwd, ["ls-remote", "origin", "refs/heads/" + ramo]);
+  if (r === undefined) throw Error("Não foi possível consultar os ramos publicados. Confira a conexão");
+  if (r) throw Error("O ramo novo já existe no remoto. Escolha outro");
 }
 
 const principal = cwd => lista(cwd, ["worktree", "list", "--porcelain", "-z"])[0].slice(9);
@@ -215,7 +224,7 @@ export async function recopiar(id, autor, cwd = process.cwd()) {
   const t = await detalhe(id, cwd), c = t?.copia;
   if (!c || identidade(t.conversa) !== identidade(autor) || t.pasta !== c.pasta) throw Error("Só a conversa que assumiu a tarefa refaz a cópia dela");
   const nova = { pasta: c.pasta, ramo: c.ramo };
-  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: undefined }, nova, autor);
+  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem }, nova, autor);
 }
 
 if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {

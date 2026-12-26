@@ -119,7 +119,8 @@ function transferencia(v, e, avisar, pendente) {
     v.titular = agente(e);
     delete v.transferencia;
     // A aprovação foi dada com outra conversa na tarefa. O operador pode decidir de novo.
-    for (const s of v.sugestoes) if (s.decisao && !s.execucao) s.redecidir = true;
+    for (const s of v.sugestoes) if (s.decisao?.aprovada && !s.execucao) s.redecidir = true;
+    (v.anteriores ??= []).push(origem.autor);
     avisar(origem);
     return;
   }
@@ -548,7 +549,8 @@ export function registrar(t, op, atual, fila) {
     const s = atual.colaboracao?.sugestoes.findLast(s => s.chave === e.chave);
     exigir(s && s.sha === t.refs.sha && !atual.espera && !atual.aguardar, "Confira candidato, espera e parecer");
     // A aprovação dada antes da retomada não vale para a conversa que perdeu a tarefa nem para os agentes dela.
-    if (e.evento === "executar") exigir(mesmo(vAtual.titular, e) || !s.redecidir, "A tarefa mudou de conversa depois da aprovação. Só a titular atual executa");
+    if (e.evento === "executar") exigir(mesmo(vAtual.titular, e) || !s.redecidir &&
+      !vAtual.anteriores?.some(a => quem(a) === quem(e.autor)), "A tarefa mudou de conversa depois da aprovação. Peça nova decisão do operador. A conversa anterior não executa");
   }
   if (["enfileirar", "reconferir", "integrar", "desfazer", "integrado"].includes(e.evento)) {
     const conciliacao = ["desfazer", "integrado"].includes(e.evento);

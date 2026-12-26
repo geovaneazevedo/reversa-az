@@ -197,3 +197,19 @@ test('8.18 cópia parcial é completada sem tocar em trabalho novo',t=>{
   writeFileSync(n('muda.txt'),'meu\n')
   r=c.cli(['--copiar','a','chat-2']); assert.equal(r.rc,2); assert.equal(readFileSync(n('muda.txt'),'utf8'),'meu\n')
 })
+
+test('8.18 ramo novo que já existe só no remoto é recusado antes da troca',t=>{
+  const c=cena(t), antes=c.ponta(); c.git('push','-q','origin','main:refs/heads/codex/cotacao'); c.git('update-ref','-d','refs/remotes/origin/codex/cotacao')
+  const r=c.cli(['a'],ordem({copia:c.destino})); assert.equal(r.rc,1); assert.match(r.erro,/já existe/); assert.equal(c.ponta(),antes)
+})
+
+test('8.18 repetir a cópia usa a pasta que o último ponto indicava',t=>{
+  const c=cena(t), movida=join(c.dir,'movida'); c.git('worktree','move',c.onde,movida); writeFileSync(join(movida,'novo.txt'),'novo\n')
+  const o=c.ler('a'), r=extra=>({autor:'exec-a',etapa:'requirements',acao:'req-a',proxima:'x',...extra})
+  o.eventos=[r({tipo:'reserva',autor:'chat-1',skill:'reversa-requirements',base:null,executor:'exec-a',plataforma:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',at:haMin(50),acesso:{turno:'t',area:c.onde,escrita:true,git:true,testes:true,prova:'ac'}}),
+    r({tipo:'relato',skill:'reversa-requirements',base:null,sha:null,situacao:'progresso',prova:'pg',at:haMin(45),ponto:{feito:'x',falta:'y',decisoes:'Nenhuma',pasta:movida,ramo:'claude/cotacao',commit:null}})]
+  c.gravar('a',o)
+  assert.equal(c.cli(['a'],ordem({copia:c.destino})).saida.copia.naoSalvos,1)
+  c.git('worktree','remove','--force',c.destino.pasta); c.git('branch','-D',c.destino.ramo)
+  assert.equal(c.cli(['--copiar','a','chat-2']).saida.naoSalvos,1)
+})

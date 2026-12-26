@@ -31,7 +31,9 @@ function conferirExecutor(tarefa, op, sha, dados = op) {
     throw Error("Indique executor distinto da coordenação");
   const responsavel = identidade(executor) === identidade(tarefa.responsavel);
   // A titular que constava como responsável delega esta ação, sem trocar a autoria do histórico.
-  const delegada = delega(dados.plataforma) && dados.modo === "subagentes" && tarefa.colaboracao &&
+  // Quem retomou a tarefa pode delegar em qualquer ferramenta.
+  const retomou = tarefa.colaboracao?.some(e => e.evento === "retomar" && e.autor === dados.autor);
+  const delegada = (delega(dados.plataforma) || retomou) && dados.modo === "subagentes" && tarefa.colaboracao &&
     dados.autor === tarefa.responsavel;
   if (etapa === "implementacao" && !direto && !responsavel && !delegada) throw Error("Implementação fora da atribuição");
   if (etapa === "revisao" && (responsavel || tarefa.eventos.some(e =>

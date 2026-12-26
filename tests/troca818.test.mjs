@@ -209,3 +209,35 @@ test('8.18 confirmação já usada não serve a outra retomada comum',t=>{
   assert.match(assumir(b,{copia:undefined,sinais:s},1),/confirma/i)
   assumir(b,{copia:undefined,sinais:{...s,confirmacao:'conf/2'}})
 })
+
+const comSugestao=(aprovada)=>{ const sha='c'.repeat(40), c={plataforma:'claude',posicao:0,at:haMin(5)}
+  return tarefa('a',{refs:{branch:'ramo-a',worktree:'copia-a',sha},colaboracao:[...aberta('a','chat-1'),
+    {...c,evento:'auditar',autor:'chat-1',chave:'p1',assunto:'Ver',sha,destino:{autor:'aud',plataforma:'claude'},prova:'s/1'},
+    {...c,evento:'responder',autor:'aud',chave:'p1',assunto:'Ver',sha,prova:'s/2'},
+    {...c,evento:'sugerir',autor:'aud',chave:'s1',assunto:'Mudar',parecer:'p1',revisao:1,tela:false,prova:'s/3'},
+    {...c,evento:'decidir',autor:'chat-1',chave:'s1',revisao:1,origem:'Operador',aprovada,...(aprovada&&{executar:'claude'}),prova:'s/4'}]}) }
+const redecidir=(b,rc)=>b.colaborar('a',{evento:'decidir',autor:nova,plataforma:'codex',chave:'s1',revisao:1,origem:'Operador',aprovada:true,executar:'claude',prova:'s/6'},rc)
+const trocada=(t,aprovada)=>{ const b=bancada(t,[comSugestao(aprovada)]); avisar(b); assumir(b)
+  b.colaborar('a',{evento:'recursos',autor:nova,plataforma:'codex',arquivos:['docs/a'],modulos:['a'],prova:'r/2'}); return b }
+
+test('8.18 nova aprovação para a mesma ferramenta não devolve a execução à conversa antiga',t=>{
+  const b=trocada(t,true); redecidir(b)
+  assert.match(b.colaborar('a',{evento:'executar',autor:'chat-1',chave:'s1',revisao:1,prova:'s/7'},1),/mudou de conversa/)
+  b.colaborar('a',{evento:'executar',autor:'chat-5',chave:'s1',revisao:1,prova:'s/8'})
+})
+
+test('8.18 sugestão recusada continua recusada depois da troca',t=>{ redecidir(trocada(t,false),1) })
+
+test('8.18 nas outras ferramentas a nova titular também delega a implementação',t=>{
+  const eventos=[], c=etapa=>({at:haMin(40),autor:'chat-1',etapa,proxima:'x'})
+  for(const etapa of ['requirements','escopo','tdd']) {
+    if(etapa==='escopo') { eventos.push({...c(etapa),tipo:'operador',origem:'Operador',prova:'ok'}); continue }
+    const q={...c(etapa),acao:etapa,skill:etapa==='tdd'?'reversa-tdd':'reversa-requirements'}, prova=etapa==='tdd'?'vermelho: x':'p/1'
+    eventos.push({...q,tipo:'reserva',base:null,executor:exec('a'),plataforma:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',acesso:{turno:'t',area:'copia-a',escrita:true,git:true,testes:true,prova:'ac/'+etapa}},
+      {...q,tipo:'relato',autor:exec('a'),base:null,sha:null,situacao:'entrega',prova},{...q,tipo:'recibo',sha:null,provaEntrega:prova,prova:'c/'+etapa})
+  }
+  const g={autor:nova,plataforma:'gemini'}
+  const b=bancada(t,[tarefa('a',{mudanca:'defeito',expresso:true,etapa:'implementacao',eventos,colaboracao:aberta('a','chat-1')})])
+  avisar(b,{...g,destino:g}); assumir(b,g); b.colaborar('a',{evento:'recursos',...g,arquivos:['docs/a'],modulos:['a'],prova:'r/2'})
+  b.reservar('a',nova,{plataforma:'gemini',etapa:'implementacao',acao:'imp',skill:'reversa-coding',executor:'sub-g',acesso:{turno:'t',area:copia.pasta,escrita:true,git:true,testes:true,prova:'ac/9'}})
+})

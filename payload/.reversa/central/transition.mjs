@@ -326,11 +326,14 @@ function insistir(acao) {
   }
 }
 
-const chaveDeAcesso = /github_pat_\w|AKIA[A-Z0-9]{16}|glpat-[\w-]{20}|xox[abeprs]-[\w-]{10}|npm_[A-Za-z0-9]{36}|AIza[\w-]{35}|sbp_[0-9a-f]{40}|eyJ[\w-]{10,}\.eyJ/;
+const chaveDeAcesso = /github_pat_\w{40}|AKIA[A-Z0-9]{16}|glpat-[\w-]{20}|xox[abeprs]-[\w-]{10}|npm_[A-Za-z0-9]{36}|AIza[\w-]{35}|sbp_[0-9a-f]{40}|eyJ[\w-]{10,}\.eyJ/;
 
 // A mensagem nunca repete o conteúdo recusado.
-function recusarCredencial({ fila, ...dados }) {
-  const tudo = JSON.stringify(dados);
+// O que a tarefa já trazia não é exposição nova, e recusar a repetição a prenderia.
+function recusarCredencial({ fila, ...op }, tarefa) {
+  const conhecidos = new Set();
+  JSON.stringify(tarefa ?? null, (_, v) => { if (typeof v === "string") conhecidos.add(v); return v; });
+  const tudo = JSON.stringify(op, (_, v) => conhecidos.has(v) ? undefined : v), dados = JSON.parse(tudo);
   if (/:\/\/[^\s\/":@]*:[^\s\/"@]+@/.test(tudo)) throw Error("Há um endereço com usuário e senha neste registro. Retire a credencial antes de gravar");
   if (chaveDeAcesso.test(tudo)) throw Error("Há uma chave de acesso neste registro. Retire a credencial antes de gravar");
   // Nos demais campos, "senha:" pode ser só o assunto da tarefa. A prova do efeito, a pasta e o ramo são
@@ -341,8 +344,6 @@ function recusarCredencial({ fila, ...dados }) {
 
 function aplicar(id, esperado, op) {
   if (!id || !idPattern.test(id)) throw Error("Informe ID e versão da leitura");
-  // O histórico é compartilhado e não se apaga. Só vale na gravação, sem recusar registros antigos.
-  recusarCredencial(op);
   const arquivo = new URL("./" + id + ".json", import.meta.url);
   const temp = new URL("./" + id + ".json.tmp", import.meta.url);
   // A fila participa da mesma decisão de reserva. A trava local cobre todos os IDs.
@@ -352,12 +353,14 @@ function aplicar(id, esperado, op) {
   try {
     const nova = esperado === "nova";
     let tarefa;
-    if (nova) tarefa = entrada(id, op, arquivo);
+    // O histórico é compartilhado e não se apaga. A conferência só vale na gravação.
+    if (nova) { recusarCredencial(op); tarefa = entrada(id, op, arquivo); }
     else {
       if (!lstatSync(arquivo).isFile()) throw Error("Registro irregular");
       const bytes = readFileSync(arquivo);
       if (versao(bytes) !== esperado) throw Error("Versão mudou. Releia a central");
       tarefa = lerJson(bytes);
+      recusarCredencial(op, tarefa);
     }
     if (tarefa.id !== id) throw Error("Identificador divergente");
     conferirFormato(tarefa);

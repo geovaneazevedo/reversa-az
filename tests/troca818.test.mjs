@@ -333,3 +333,12 @@ test('8.18 o que a troca precisa repetir nunca é recusado depois de aceito',t=>
   com({ramo},{prova:'Tela de senha: validada'}); com({ramo,efeito:'Mudança no banco'}); avisar(b)
   assumir(b,{sinais:confirmar('deploy/42','chat-2/confirmo')})
 })
+
+test('8.18 texto que a tarefa já trazia da 8.17 nunca é recusado, só o novo é conferido',t=>{
+  const chave='github_pat_'+'A1b2C3d4E5'.repeat(4), url='postgresql://app:FAKE@db/x'
+  for(const plano of ['github_pat_rotation',chave,url]) {
+    const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),continuidade:{plano,versao:'1',prioridade:1,prova:'plano/a',historico:[]}})]), p={plano}
+    b.reservar('a','chat-1',p); avisar(b,p); assumir(b,p)
+    assert.match(avisar(b,{...p,chave:'outra',prova:'troca/9',motivo:'Usar '+chave+'x'},1),/chave de acesso/)
+  }
+})

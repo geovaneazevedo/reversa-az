@@ -371,7 +371,7 @@ test('8.17 segunda retomada troca a indicação de executor que ninguém usou',t
 
 test('8.17 campos novos recusam dado sensível e pendência malformada na entrada',t=>{
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1'),pedidos:[{...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(60)}]})]); b.reservar('a')
-  const ponto={feito:'x',falta:'y',pasta:'password=FAKE',ramo:'ramo-a',commit:null}
+  const ponto={feito:'x',falta:'y',decisoes:'Nenhuma',pasta:'password=FAKE',ramo:'ramo-a',commit:null}
   assert.match(b.relatar('a',{ponto},1),/ponto/i); b.relatar('a',{ponto:{...ponto,pasta:'C:\\dev\\copia a'}})
   const c=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})]); c.reservar('a'); pedir(c); recuar(c)
   retomar(c,{sinais:sinais({confirmacao:{x:'password=FAKE'}})},1)

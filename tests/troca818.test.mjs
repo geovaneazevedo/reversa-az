@@ -1,0 +1,138 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { aberta, bancada, exec, haMin, pedido, tarefa } from './apoio817.mjs'
+
+const nova='chat-2', dest={autor:nova,plataforma:'codex'}, copia={pasta:'copia-nova',ramo:'codex/a-nova'}
+const avisar=(b,extra={},rc=0)=>b.colaborar('a',{evento:'pedir',autor:nova,plataforma:'codex',chave:'troca',destino:dest,imediato:true,
+  motivo:'Ordem do operador',origem:'Operador',prova:'troca/1',pedido:pedido('chat-2/assuma'),...extra},rc)
+const assumir=(b,extra={},rc=0)=>b.colaborar('a',{evento:'retomar',autor:nova,plataforma:'codex',chave:'troca',copia,
+  sinais:{ultima:haMin(0),agentes:1,maquina:'local',conferencia:'Pasta e commits conferidos'},prova:'troca/2',...extra},rc)
+const ativa=t=>{ const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')}),tarefa('b',{colaboracao:aberta('b','chat-3')})]); b.reservar('a'); return b }
+const ponto=(extra={})=>({feito:'Requisitos',falta:'Plano',decisoes:'Nenhuma',pasta:'copia-a',ramo:'ramo-a',commit:null,...extra})
+const editar=(b,f)=>{ const o=b.ler('a'); f(o); b.salvar(o) }
+
+test('8.18 ordem do operador troca na hora mesmo com a titular ativa, entre plataformas',t=>{
+  const b=ativa(t); avisar(b); assumir(b)
+  const o=b.ler('a'), r=b.run(['check.mjs','a'],{},2)
+  assert.deepEqual(r.colaboracao.titular,dest)
+  assert.deepEqual(r.canceladas,['req-a']); assert.deepEqual(r.pendentes,[])
+  assert.equal(o.refs.worktree,copia.pasta); assert.equal(o.refs.branch,copia.ramo)
+  assert.ok(r.colaboracao.avisos.some(a=>a.evento==='retomar'&&a.sessao==='chat-1'&&a.destinatario==='claude'))
+  assert.equal(o.pedidos.at(-1).conversa,nova); assert.equal(o.pedidos.at(-1).aviso,undefined)
+})
+
+test('8.18 depois da troca a conversa antiga e o executor dela não gravam mais',t=>{
+  const b=ativa(t); avisar(b); assumir(b)
+  const antes=b.ler('a')
+  assert.equal(typeof b.relatar('a',{},1),'string')
+  assert.equal(typeof b.reservar('a','chat-1',{acao:'req-2'},1),'string')
+  assert.equal(typeof b.colaborar('a',{evento:'recursos',autor:'chat-1',arquivos:['docs/a'],modulos:[],prova:'r/1'},1),'string')
+  assert.deepEqual(b.ler('a'),antes)
+  b.colaborar('a',{evento:'recursos',autor:nova,plataforma:'codex',arquivos:['docs/a'],modulos:['a'],prova:'r/2'})
+})
+
+for(const [nome,op] of [
+  ['sem pedido do operador',{pedido:undefined}],
+  ['pedido de outra origem',{pedido:pedido('chat-2/x',{origem:'Agente'})}],
+  ['aviso sem a origem do operador',{origem:'Agente'}],
+  ['marca que não é verdadeira',{imediato:'sim'}],
+]) test('8.18 troca imediata recusada: '+nome,t=>{
+  const b=ativa(t), antes=b.ler('a'); avisar(b,op,1); assert.deepEqual(b.ler('a'),antes)
+})
+
+test('8.18 pedido já usado não autoriza outra troca',t=>{
+  const b=ativa(t); avisar(b); assumir(b)
+  avisar(b,{autor:'chat-1',plataforma:'claude',destino:{autor:'chat-1',plataforma:'claude'},chave:'volta',prova:'troca/3'},1)
+})
+
+for(const [nome,op] of [
+  ['sem a cópia própria',{copia:undefined}],
+  ['na pasta antiga',{copia:{...copia,pasta:'COPIA-A'}}],
+  ['no ramo antigo',{copia:{...copia,ramo:'ramo-a'}}],
+  ['na pasta de outra tarefa',{copia:{...copia,pasta:'copia-b'}}],
+  ['no ramo de outra tarefa',{copia:{...copia,ramo:'refs/heads/ramo-b'}}],
+  ['com campo a mais na cópia',{copia:{...copia,outro:'x'}}],
+  ['sem conferência',{sinais:{ultima:null,agentes:0,maquina:'local',conferencia:''}}],
+]) test('8.18 assumir recusado: '+nome,t=>{
+  const b=ativa(t); avisar(b); const antes=b.ler('a'); assumir(b,op,1); assert.deepEqual(b.ler('a'),antes)
+})
+
+test('8.18 cópia própria só entra na troca imediata',t=>{
+  const b=ativa(t); avisar(b,{imediato:undefined}); assumir(b,{},1)
+  editar(b,o=>{ for(const e of o.eventos) e.at=haMin(40); o.colaboracao.at(-1).at=haMin(5) })
+  const sinais={ultima:haMin(30),agentes:0,maquina:'local',conferencia:'Conferido'}
+  assert.match(assumir(b,{sinais},1),/c[óo]pia/i)
+  assumir(b,{sinais,copia:undefined})
+  assert.equal(b.ler('a').refs.worktree,'copia-a')
+})
+
+test('8.18 ordem do operador vence um aviso recente e a oferta feita a outra conversa',t=>{
+  const outro={autor:'chat-4',plataforma:'claude'}
+  const b=bancada(t,[tarefa('a',{colaboracao:aberta('a','chat-1')})])
+  b.colaborar('a',{evento:'pedir',autor:'chat-1',chave:'oferta',destino:outro,motivo:'Passar',prova:'o/1'})
+  b.colaborar('a',{evento:'entregar',autor:'chat-1',chave:'oferta',feito:'x',pendencias:'y',referencia:'z',prova:'o/2'})
+  avisar(b); assumir(b)
+  const v=b.run(['check.mjs','a'],{},0).colaboracao
+  assert.equal(v.titular.autor,nova)
+  assert.ok(v.avisos.some(a=>a.sessao==='chat-4'&&a.chave==='troca'))
+})
+
+test('8.18 efeito externo declarado segura a troca até novo ponto ou confirmação',t=>{
+  const b=ativa(t)
+  b.relatar('a',{situacao:'progresso',prova:'prog/1',ponto:ponto({efeito:'Mudança no banco de teste'})})
+  avisar(b); const antes=b.ler('a')
+  assert.match(assumir(b,{},1),/efeito externo.*banco de teste/i)
+  assert.deepEqual(b.ler('a'),antes)
+  assumir(b,{sinais:{ultima:null,agentes:0,maquina:'local',conferencia:'Banco conferido',confirmacao:'chat-2/confirmo'}})
+  const c=ativa(t)
+  c.relatar('a',{situacao:'progresso',prova:'prog/1',ponto:ponto({efeito:'Mudança no banco'})})
+  c.relatar('a',{situacao:'progresso',prova:'prog/2',ponto:ponto()})
+  avisar(c); assumir(c)
+})
+
+test('8.18 a retomada comum continua com as mesmas esperas',t=>{
+  const b=ativa(t); avisar(b,{imediato:undefined})
+  assert.match(assumir(b,{copia:undefined},1),/atividade recente|dois minutos/i)
+})
+
+test('8.18 ponto exige decisões e vale também no relato de progresso',t=>{
+  const b=ativa(t); editar(b,o=>{ o.pedidos=[{...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(5)}] })
+  const { decisoes, ...antigo }=ponto()
+  assert.match(b.relatar('a',{ponto:antigo},1),/decis/i)
+  assert.match(b.relatar('a',{situacao:'progresso',prova:'p/1'},1),/ponto de retomada/i)
+  assert.match(b.relatar('a',{situacao:'progresso',prova:'p/1',ponto:ponto({efeito:''})},1),/ponto de retomada/i)
+  b.relatar('a',{situacao:'progresso',prova:'p/1',ponto:ponto()})
+  b.relatar('a',{ponto:ponto()})
+  assert.equal(b.ler('a').eventos.at(-1).ponto.decisoes,'Nenhuma')
+})
+
+test('8.18 ciclo lembra a reserva sem ponto há mais de trinta minutos',t=>{
+  const b=ativa(t); editar(b,o=>{ o.pedidos=[{...pedido(),conversa:'chat-1',plataforma:'claude',at:haMin(5)}] })
+  const ciclo=()=>b.run(['check.mjs','--ciclo'],{resumo:true,plano:undefined,versao:undefined,planos:[{plano:'demo',versao:'1'}],
+    sessao:{autor:'chat-1',plataforma:'claude',intencao:'continuar',autorizadas:[{id:'a',plano:'demo',versao:'1',prova:'plano/a'}]}},2).ciclo.pontos
+  assert.deepEqual(ciclo(),[])
+  editar(b,o=>{ o.eventos.at(-1).at=haMin(31) })
+  assert.deepEqual(ciclo(),[{id:'a',etapa:'requirements',acao:'req-a'}])
+  b.relatar('a',{situacao:'progresso',prova:'p/1',ponto:ponto()})
+  assert.deepEqual(ciclo(),[])
+})
+
+test('8.18 quem implementou antes da troca não revisa depois',t=>{
+  const b=ativa(t); avisar(b)
+  assumir(b,{executor:nova},1); assumir(b,{executor:'exec-novo'})
+  assert.equal(b.ler('a').responsavel,'exec-novo')
+})
+
+test('8.18 efeito de uma parte não some com o ponto de outra e termina com a reserva',async()=>{
+  const { esperaDaTroca }=await import('../payload/.reversa/central/colaboracao.mjs')
+  const t={id:'a',eventos:[{acao:'x',ponto:ponto({efeito:'Mudança no banco'})},{acao:'y',ponto:ponto()}]}
+  const atual=(...acoes)=>({retomada:acoes.map(acao=>({acao})),titulares:{},colaboracao:{pedidos:[]}})
+  assert.match(esperaDaTroca(t,atual('x','y'),{}),/Mudança no banco/)
+  assert.equal(esperaDaTroca(t,atual('y'),{}),undefined)
+})
+
+test('8.18 entrega com efeito externo aberto é recusada',t=>{
+  const b=ativa(t), antes=b.ler('a')
+  assert.match(b.relatar('a',{ponto:ponto({efeito:'Mudança no banco'})},1),/efeito/i)
+  assert.deepEqual(b.ler('a'),antes)
+})

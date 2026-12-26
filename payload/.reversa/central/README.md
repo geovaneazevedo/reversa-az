@@ -23,9 +23,45 @@ Os três comandos leem a fila completa pela entrada padrão, como `check.mjs --f
 
 `fechar` exige `pendencias`. Use `[]` para declarar que nada resta. Cada item traz `descricao` e uma `sucessora` existente ou a `decisao` do operador. Confira antes as ações abertas em `actions.md` e transforme em pendência o que ainda precisa ser feito.
 
-Em tarefa com `pedidos`, todo relato de entrega leva `ponto` com `feito`, `falta`, `pasta`, `ramo` e `commit`, que pode ser `null`. A revisão dispensa o campo. Em etapa longa, publique relatos de progresso com o ponto e faça commits parciais no ramo da tarefa. O que não foi salvo no Git fica só na pasta deste computador.
+Em tarefa com `pedidos`, todo relato de entrega e de progresso leva `ponto` com `feito`, `falta`, `decisoes`, `pasta`, `ramo` e `commit`, que pode ser `null`. Em `decisoes`, escreva as escolhas já feitas e o motivo, ou “Nenhuma”. A revisão dispensa o campo. Escreva o que outra conversa precisa para continuar sem perguntar nada. Em etapa longa, publique um relato de progresso ao terminar cada parte e faça commits parciais no ramo da tarefa. `ciclo.pontos` lembra as reservas com mais de 30 minutos sem ponto novo.
+
+Antes de uma ação externa que não pode ser cortada no meio, como uma mudança no banco, publique um ponto com `efeito` e a descrição dela. Depois de conferir o resultado, publique outro sem `efeito`. A entrega com `efeito` é recusada. Enquanto ele existir, a troca imediata espera.
+
+### Troca pedida pelo operador (8.18)
+
+Quando o operador pede para esta conversa assumir uma tarefa que está com outra, a troca é feita na hora, mesmo que a outra ainda esteja ativa. Vale entre Codex, Claude Code e as demais ferramentas. Nunca assuma por iniciativa própria.
+
+1. Localize pelo assunto. O comando busca a fila sozinho, não grava nada e mostra com quem está, a última atividade registrada, o ponto e, em `espera`, o que impede a troca agora.
+
+```powershell
+node .reversa/central/puxar.mjs --buscar "página da cotação"
+```
+
+2. Se houver mais de uma tarefa parecida, mostre os nomes e pergunte qual. Se o pedido já disse qual é e que é para assumir, siga. Senão, pergunte uma única vez, com o assunto, com quem está e o que falta: “Você autoriza puxar esta tarefa para cá?”.
+3. Assuma com o pedido real do operador. A mesma gravação avisa a conversa anterior, cancela as reservas dela e troca a titular. Depois o comando cria uma pasta e um ramo novos e leva também o que não foi salvo na pasta antiga, sem alterá-la.
+
+```json
+{"autor":"chat-b","plataforma":"codex","pedido":{"origem":"Operador","resumo":"Assumir a página da cotação","prova":"chat-b/pedido-1"},"conferencia":"Pedido claro no chat. Ponto e commits lidos"}
+```
+
+```powershell
+Get-Content -Raw pedido.json | node .reversa/central/puxar.mjs ID
+```
+
+Pasta e ramo são escolhidos pelo comando. Para definir, envie `copia` com `pasta` completa e `ramo`. Na etapa `implementacao`, indique o novo agente em `executor`.
+
+4. Trabalhe só na pasta nova. Leia `copia.aviso`: se a pasta antiga está em outro computador ou em outro ramo, o que não foi salvo nela não veio. Avise o operador. Declare `recursos` e, se havia uma reserva, registre `substituir-executor` como na retomada abaixo.
+5. Código 2 informa que a tarefa já é desta conversa, mas a cópia não ficou pronta. Corrija a causa e use `node .reversa/central/puxar.mjs --copiar ID CONVERSA`. Não repita a troca nem trabalhe na pasta antiga. O código 1 depois de “Gravação não confirmada” exige reler a Central antes de repetir.
+
+A troca só espera uma integração em curso, uma revisão técnica da CLI sem desfecho ou um `efeito` externo declarado. Diga ao operador qual é. Para um efeito, confira o resultado real e, com a confirmação do operador, envie `"sinais":{"confirmacao":"prova"}`. Para uma revisão presa há mais de 15 minutos, concilie e informe `"sinais":{"revisao":"prova"}`.
+
+A Central não desliga o agente anterior. Ela recusa novas gravações dele nesta tarefa, e a pasta separada protege os arquivos. Um push, uma mudança no banco ou um merge que ele faça por fora não passam pela Central. Se a outra conversa ainda estiver aberta, peça ao operador para interrompê-la. O PR já aberto continua no ramo antigo: compare os dois ramos antes de enviar para ele e nunca force o envio. O ramo antigo e a pasta antiga ficam como estavam.
+
+Cópias anteriores à 8.18.0 recusam a fila inteira depois de uma troca imediata. Atualize antes o monitor externo e todas as cópias em uso.
 
 ### Retomar uma conversa fechada
+
+Use este caminho quando o operador quer continuar um trabalho parado, sem pedir a troca imediata.
 
 O pedido do operador para continuar um trabalho autoriza conferir se a conversa anterior parou. O tempo sozinho nunca transfere uma tarefa.
 
@@ -120,7 +156,7 @@ Na sessão ativa, verifique prazos vencidos e depois `ciclo.retornos` antes da p
 Em plataformas que permitem trabalho curto em modo direto, prefira uma única publicação para relato e recibo quando as duas provas já estiverem disponíveis. Mantenha a reserva anterior publicada e relida. Execute a skill, confira o resultado e só então use `transition.mjs ID VERSAO` com a fila completa e os campos habituais do retorno. Informe a base e o SHA atuais, a skill exata, a prova da execução em `provaEntrega` e outra prova da conferência em `prova`. Exemplo de campos a acrescentar ao contexto válido de uma reserva de requisitos:
 
 ```json
-{"tipo":"entrega-direta","etapa":"requirements","acao":"req","skill":"reversa-requirements","situacao":"entrega","autor":"sessao-a","executor":"sessao-a","plataforma":"gemini","base":null,"sha":null,"provaEntrega":"requisitos/1","prova":"conferencia/1","ponto":{"feito":"Requisitos escritos","falta":"Validar qualidade","pasta":"copia-a","ramo":"demo-a","commit":null},"proxima":"Validar qualidade"}
+{"tipo":"entrega-direta","etapa":"requirements","acao":"req","skill":"reversa-requirements","situacao":"entrega","autor":"sessao-a","executor":"sessao-a","plataforma":"gemini","base":null,"sha":null,"provaEntrega":"requisitos/1","prova":"conferencia/1","ponto":{"feito":"Requisitos escritos","falta":"Validar qualidade","decisoes":"Nenhuma","pasta":"copia-a","ramo":"demo-a","commit":null},"proxima":"Validar qualidade"}
 ```
 
 Requer rito 4, plano e versão vigentes, pausa falsa, colaboração ativa e reserva direta da própria titular sem progresso anterior. Vale para requirements, qualidade, esclarecimentos, plano, acoes, tdd, implementacao, impacto, regressao, adendo e testes. Preserve campos específicos, incluindo versão de tela na implementação, comando e total real nos testes e prova vermelha quando exigida. No trabalho longo ou com confirmação pendente, envie o relato imediatamente pelo fluxo separado. Conserve o percurso separado para subagentes, auditoria, mockup, CI e revisão. Não agrupe habilidades, decisões, novos candidatos ou reserva com execução. Confira os dois eventos na mesma publicação condicional e releia a confirmação. Após interrupção, reconcilie antes de repetir.
@@ -281,13 +317,13 @@ O aceite técnico imediato permanece restrito à chave selecionada. Com a plataf
 
 Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha.
 
-**Substitua a 8.14.0 pela 8.17.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
+**Substitua a 8.14.0 pela 8.18.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
 
 O monitor só pode repetir a entrega se o Git recusar o envio por avanço concorrente e a Central confirmar um novo commit descendente com histórico íntegro. O limite é de três tentativas de entrega no total, sempre com o mesmo parecer. Uma falha genérica de escrita exige conciliação.
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.17.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.18.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
 
@@ -330,7 +366,7 @@ Desde a 8.15.0, a CLI informa o motivo na mesma resposta. O resultado imediato, 
 
 O motivo é uma indicação da CLI. Ele não aprova, não reprova e não autoriza outra chamada. A alternativa, as vagas e o orçamento seguem as mesmas regras. Um valor fora da lista é descartado e a categoria fica sem `motivo`. A palavra `inconclusivo` sozinha continua aceita, também sem `motivo`. Um campo adicional gera `AZ_FORMATO`. Um indício de reprovação sempre prevalece e exige conciliação. Tentativas anteriores continuam sem motivo. O monitor 8.14.2 lê os registros novos e ignora esse campo.
 
-O monitor 8.17.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+O monitor 8.18.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 

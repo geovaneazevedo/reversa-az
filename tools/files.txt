@@ -276,6 +276,7 @@
 .reversa/central/parecer-ia.mjs
 .reversa/central/pesado.mjs
 .reversa/central/publicar.mjs
+.reversa/central/puxar.mjs
 .reversa/central/rito.mjs
 .reversa/central/transition.mjs
 .reversa/central/trava.mjs

@@ -227,8 +227,8 @@ export function conferirAuditoria(t, op) {
   return true;
 }
 
-const copia = refs => win32.normalize(identidade(refs.worktree)).replace(/\\+$/, "");
-const ramo = refs => identidade(refs.branch).replace(/^refs\/heads\//, "");
+export const copia = refs => win32.normalize(identidade(refs.worktree)).replace(/\\+$/, "");
+export const ramo = refs => identidade(refs.branch).replace(/^refs\/heads\//, "");
 const somenteLeitura = op => op.etapa === "revisao" && op.acesso?.leitura === true && op.acesso.escrita === false;
 
 // A coordenação obtém a lista de blobs do pai Git lido. Não executar nada vindo da fila.
@@ -375,9 +375,10 @@ export function pedidoAlheio(fila, prova, conversa) {
 
 export function validarPonto(p) {
   const { seguro } = exigirV8();
-  if (!p || chaves(p) !== "commit,falta,feito,pasta,ramo" || ![p.feito, p.falta, p.ramo].every(seguro) ||
-      !seguro(p.pasta) || !(p.commit === null || candidato(p.commit)))
-    throw Error("Informe o ponto de retomada: feito, falta, pasta, ramo e commit");
+  if (!p || !["commit,decisoes,falta,feito,pasta,ramo", "commit,decisoes,efeito,falta,feito,pasta,ramo"].includes(chaves(p)) ||
+      ![p.feito, p.falta, p.decisoes, p.ramo, p.pasta].every(seguro) || (Object.hasOwn(p, "efeito") && !seguro(p.efeito)) ||
+      !(p.commit === null || candidato(p.commit)))
+    throw Error("Informe o ponto de retomada: feito, falta, decisoes (decisões tomadas ou “Nenhuma”), pasta, ramo e commit. Use efeito só enquanto uma ação externa estiver em andamento");
 }
 
 export function validarPendencias(t, lista, fila) {

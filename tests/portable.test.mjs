@@ -115,7 +115,7 @@ function exercise(directory, project, plataforma, review, { sha, ...analysis }) 
     if (etapa === 'implementacao' && task.responsavel !== autor) transition({ ...action, executor: 'another' }, 1)
     transition(action)
     transition({ ...action, autor: executor, tipo: 'relato', situacao: 'entrega', prova, base: sha, sha,
-      ponto: { feito: etapa, falta: 'Next step', pasta: 'sandbox', ramo: 'demo', commit: sha },
+      ponto: { feito: etapa, falta: 'Next step', decisoes: 'None', pasta: 'sandbox', ramo: 'demo', commit: sha },
       ...(etapa === 'testes' && { comando: 'node --test', total: 1 }) }, 2)
     transition({ ...action, tipo: 'retorno', sha, provaEntrega: prova, prova: 'checked/' + etapa })
   }

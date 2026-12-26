@@ -227,7 +227,7 @@ function planejar(fila, sessao, prontas, capacidade, vagasAutorizadas) {
 function orientar(fila, sessao, tarefas, proxima, pausa) {
   if (sessao?.intencao !== "continuar" || typeof pausa !== "boolean")
     throw Error("Confira a sessão, as autorizações e a pausa antes de decidir");
-  const retornos = [], confirmarEnvio = [], reconferir = [], decisoes = [], acompanhar = [], conferir = [];
+  const retornos = [], confirmarEnvio = [], reconferir = [], decisoes = [], acompanhar = [], conferir = [], pontos = [];
   let esperaMs = null;
   const agora = Date.now();
   for (const { id, motivo, etapa } of tarefas) {
@@ -242,6 +242,12 @@ function orientar(fila, sessao, tarefas, proxima, pausa) {
         for (const r of atual.retomada)
           if (r.situacao === "entrega" && atual.titulares[r.acao] === sessao.autor && r.sha === t.refs.sha)
             retornos.push({ id, etapa: r.etapa, acao: r.acao });
+      }
+      // Lembrete, sem bloqueio: outra conversa só continua o que estiver escrito.
+      for (const r of comPedido(t) ? atual.retomada : []) {
+        if (r.situacao === "entrega" || r.etapa === "revisao" || atual.titulares[r.acao] !== sessao.autor) continue;
+        const visto = t.eventos.findLast(e => e.acao === r.acao && (e.tipo === "reserva" || e.ponto));
+        if (agora - Date.parse(visto.at) > 1800000) pontos.push({ id, etapa: r.etapa, acao: r.acao });
       }
       acompanhar.push(id);
       continue;
@@ -266,7 +272,7 @@ function orientar(fila, sessao, tarefas, proxima, pausa) {
   }
   const podeParar = !proxima && !confirmarEnvio.length && !reconferir.length && esperaMs === null && !acompanhar.length && !conferir.length;
   retornos.sort((a, b) => Number(b.etapa === "revisao") - Number(a.etapa === "revisao"));
-  return { proxima, retornos, confirmarEnvio, reconferir, esperaMs, acompanhar, conferir, podeParar, decisoes };
+  return { proxima, retornos, confirmarEnvio, reconferir, esperaMs, acompanhar, conferir, pontos, podeParar, decisoes };
 }
 
 function consultarFila(op, ciclo) {

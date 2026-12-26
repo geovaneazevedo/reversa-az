@@ -46,7 +46,7 @@ function recursos(e, t) {
 const campos = {
   abrir: "preferencia arquivos modulos analise", recursos: "arquivos modulos analise", preferencia: "preferencia",
   sair: "feito pendencias referencia proxima", assumir: "executor autorizacao",
-  pedir: "destino motivo origem", recusar: "motivo", entregar: "feito pendencias referencia", confirmar: "executor", retomar: "executor sinais",
+  pedir: "destino motivo origem imediato", recusar: "motivo", entregar: "feito pendencias referencia", confirmar: "executor", retomar: "executor sinais copia",
   ajuda: "assunto artefato destino", auditar: "assunto sha artefato destino tecnico", responder: "assunto sha artefato veredito",
   sugerir: "assunto parecer revisao tela", decidir: "revisao origem aprovada executar",
   previa: "revisao origem artefato", executar: "revisao",
@@ -59,7 +59,7 @@ function validarEvento(e, provas) {
   provas.add(e.prova);
   const permitidos = ("evento autor plataforma prova chave at posicao " + campos[e.evento]).split(" ");
   exigir(Object.entries(e).every(([nome, valor]) => permitidos.includes(nome) &&
-    (typeof valor === "string" ? texto(valor) : ["arquivos", "modulos", "destino", "artefato", "analise", "sinais"].includes(nome) ||
+    (typeof valor === "string" ? texto(valor) : ["arquivos", "modulos", "destino", "artefato", "analise", "sinais", "copia"].includes(nome) ||
       typeof valor === "boolean" || Number.isSafeInteger(valor))), "Campo inesperado ou conteúdo sensível na V8");
   if (e.artefato !== undefined) validarArtefato(e.artefato);
 }
@@ -67,8 +67,17 @@ function validarEvento(e, provas) {
 // O tempo sozinho não transfere. Aviso, silêncio, ausência de agentes e conferência valem juntos.
 function conferirSinais(e, pedido) {
   const s = e.sinais, at = Date.parse(e.at), aviso = Date.parse(pedido.at);
-  exigir(s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao", "revisao"].includes(k)) &&
-    [s.confirmacao, s.revisao].every(x => x === undefined || texto(x)) &&
+  const formato = s && Object.keys(s).every(k => ["ultima", "agentes", "maquina", "conferencia", "confirmacao", "revisao"].includes(k)) &&
+    [s.confirmacao, s.revisao].every(x => x === undefined || texto(x));
+  if (pedido.imediato) {
+    // A ordem do operador dispensa a espera. Quem assume usa pasta e ramo próprios, porque a antiga pode continuar ativa.
+    exigir(formato && texto(s.conferencia), "Confira a tarefa antes de assumir");
+    exigir(e.copia && Object.keys(e.copia).sort().join() === "dePasta,deRamo,pasta,ramo" && Object.values(e.copia).every(texto),
+      "Informe a cópia própria, com pasta e ramo novos");
+    return;
+  }
+  exigir(e.copia === undefined, "A cópia própria só vale na troca imediata");
+  exigir(formato &&
     s.agentes === 0 && texto(s.conferencia) && at - aviso >= 120000,
     "Aguarde dois minutos após o aviso, sem agentes ativos, e confira arquivos, commits e PR");
   const data = typeof s.ultima === "string" ? Date.parse(s.ultima) : NaN;
@@ -88,11 +97,12 @@ function transferencia(v, e, avisar, pendente) {
     // Quem avisou também pode ter fechado. Um novo pedido do operador reinicia a espera.
     const abandonado = pedido && !atual && e.origem === "Operador" &&
       Date.parse(e.at) - Date.parse((pedido.entrega ?? pedido).at) >= 900000;
-    exigir((!pedido || abandonado) && texto(e.motivo) && plataforma(d?.plataforma) &&
+    exigir(e.imediato === undefined || e.imediato === true && !atual && e.origem === "Operador", "A troca imediata exige a ordem do operador nesta conversa");
+    exigir((!pedido || abandonado || e.imediato) && texto(e.motivo) && plataforma(d?.plataforma) &&
       texto(d.autor) && d.autor.toLowerCase() !== v.titular.autor.toLowerCase() &&
       isDeepStrictEqual(d, agente(d)) && (atual || (mesmo(e, d) && e.origem === "Operador")),
       "Pedido concorrente ou destino inválido");
-    if (abandonado && !mesmo(pedido.destino, e)) avisar(pedido.destino);
+    if (pedido && !mesmo(pedido.destino, e)) avisar(pedido.destino);
     v.transferencia = e;
     avisar(atual ? d : origem);
     return;
@@ -410,6 +420,26 @@ export function rotaTecnica(id, v, p) {
   return { origem, interna: true, codigo: p.chave.slice(12) };
 }
 
+// A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
+function revisaoSemDesfecho(t, atual, revisoes, sinais) {
+  for (const p of atual.colaboracao.pedidos) {
+    const codigo = rotaTecnica(t.id, atual.colaboracao, p)?.codigo;
+    if (!codigo || !p.acao || !Object.hasOwn(atual.titulares, p.acao)) continue;
+    if (!revisoes) return "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI";
+    if (Object.hasOwn(revisoes, codigo) && !(Date.now() - revisoes[codigo] >= 900000 && sinais?.revisao !== undefined))
+      return "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador";
+  }
+}
+
+// O que nem a ordem do operador interrompe no meio. A busca mostra e a gravação confere.
+export function esperaDaTroca(t, atual, revisoes, sinais) {
+  if (atual.colaboracao?.integracao?.evento === "integrar") return "Integração em andamento. Aguarde o resultado";
+  // Cada reserva aberta responde pelo próprio efeito. O ponto de outra parte não o encerra.
+  const efeito = atual.retomada.map(r => t.eventos.findLast(e => e.acao === r.acao && e.ponto)?.ponto.efeito).find(Boolean);
+  if (efeito && !texto(sinais?.confirmacao)) return "Efeito externo em andamento: " + efeito + ". Confira o resultado real e peça a confirmação do operador";
+  return atual.colaboracao && revisaoSemDesfecho(t, atual, revisoes, sinais);
+}
+
 // Passa cada reserva para a nova titular e a cancela. O histórico da execução permanece.
 function encerrarReservas(t, op, atual) {
   const pedido = atual.colaboracao?.transferencia;
@@ -422,16 +452,9 @@ function encerrarReservas(t, op, atual) {
       p.sha === x.sha && (x.chave === p.chave || x.acao === p.acao));
   const depois = [...t.eventos, ...t.colaboracao, ...(t.continuidade?.historico ?? [])]
     .some(x => x !== pedido && !parecer(x) && autores.has(quem(x.autor)) && Date.parse(x.at) > Date.parse(pedido.at) - 900000);
-  exigir(!depois, "A titular registrou atividade recente. Aguarde a resposta dela");
-  // A tentativa da CLI pode terminar depois do aviso. Só o desfecho ou a conciliação do operador libera a reserva.
-  for (const p of atual.colaboracao.pedidos) {
-    const codigo = rota(p);
-    if (!codigo || !p.acao || !Object.hasOwn(atual.titulares, p.acao)) continue;
-    exigir(op.fila?.revisoes, "Há revisão técnica reservada. Use publicar.mjs para conferir a tentativa da CLI");
-    if (!Object.hasOwn(op.fila.revisoes, codigo)) continue;
-    exigir(Date.now() - op.fila.revisoes[codigo] >= 900000 && op.sinais.revisao !== undefined,
-      "A revisão da CLI ainda não terminou. Aguarde o resultado ou concilie a tentativa com o operador");
-  }
+  exigir(pedido.imediato || !depois, "A titular registrou atividade recente. Aguarde a resposta dela");
+  const espera = pedido.imediato ? esperaDaTroca(t, atual, op.fila?.revisoes, op.sinais) : revisaoSemDesfecho(t, atual, op.fila?.revisoes, op.sinais);
+  exigir(!espera, espera);
   const at = new Date().toISOString();
   // Um parecer já dado segue para o recibo da nova titular. A pendência posterior à aprovação a invalida, mesmo com relatos depois.
   // No pedido técnico conta a partir da resposta do revisor, não da transcrição. A reprovação sempre segue.
@@ -449,7 +472,7 @@ function encerrarReservas(t, op, atual) {
     exigir(!avaliada(acao) || op.executor === undefined || quem(executor) !== quem(op.executor),
       "Quem revisou não assume a execução antes do recibo do parecer");
     const comum = { at, autor: op.autor, etapa, acao, proxima: t.proxima };
-    t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: "Conversa anterior parada", prova: op.prova + "/reserva" },
+    t.eventos.push({ ...comum, tipo: "transferencia", de, para: op.autor, motivo: pedido.imediato ? "Troca pedida pelo operador" : "Conversa anterior parada", prova: op.prova + "/reserva" },
       // O parecer não se perde: a nova titular registra o recibo antes de prosseguir.
       ...(avaliada(acao) ? [] : [{ ...comum, tipo: "cancelamento", prova: op.prova + "/cancelamento" }]));
     // Só o retorno da ação reabriria a tarefa. Ela foi cancelada aqui.

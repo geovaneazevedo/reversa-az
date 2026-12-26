@@ -225,6 +225,7 @@ function planejar(fila, sessao, prontas, capacidade, vagasAutorizadas) {
 
 // A posição lida orienta o coordenador. Só transition registra uma decisão ou reserva.
 function orientar(fila, sessao, tarefas, proxima, pausa) {
+  const alertas = [];
   if (sessao?.intencao !== "continuar" || typeof pausa !== "boolean")
     throw Error("Confira a sessão, as autorizações e a pausa antes de decidir");
   const retornos = [], confirmarEnvio = [], reconferir = [], decisoes = [], acompanhar = [], conferir = [], pontos = [];
@@ -237,11 +238,19 @@ function orientar(fila, sessao, tarefas, proxima, pausa) {
       if (!e.envioDe && ["tecnica", "resposta", "padrao"].includes(e.evento))
         decisoes.push({ id, evento: e.evento, pergunta: e.pergunta, resposta: e.resposta, motivo: e.motivo, prova: e.prova });
     if (pausa || atual.estado === "concluida" || (fila.exclusiva && fila.exclusiva !== id)) continue;
+    if (atual.estado === "aberta" && atual.seguinte === "implementacao" && !atual.aguardar && !atual.espera) {
+      const { reprovacoes } = historico(t);
+      if (reprovacoes >= 2) alertas.push({ id, etapa, motivo: "rever-causa", reprovacoes });
+    }
     if (atual.retomada.length && !atual.espera && !atual.bloqueios.length && !atual.dependencias.length) {
       if (atual.estado === "aberta" && !atual.colaboracao?.transferencia && !atual.colaboracao?.saida) {
-        for (const r of atual.retomada)
-          if (r.situacao === "entrega" && atual.titulares[r.acao] === sessao.autor && r.sha === t.refs.sha)
+        for (const r of atual.retomada) {
+          if (atual.titulares[r.acao] !== sessao.autor) continue;
+          if (r.situacao === "entrega" && r.sha === t.refs.sha)
             retornos.push({ id, etapa: r.etapa, acao: r.acao });
+          else if (r.situacao !== "entrega" && ["revisao", "ci"].includes(r.etapa) && agora - Date.parse(r.at) >= 900000)
+            alertas.push({ id, etapa: r.etapa, motivo: r.etapa === "ci" ? "conferir-ci" : "conferir-monitor" });
+        }
       }
       // Lembrete, sem bloqueio: outra conversa só continua o que estiver escrito.
       for (const r of comPedido(t) ? atual.retomada : []) {
@@ -272,10 +281,10 @@ function orientar(fila, sessao, tarefas, proxima, pausa) {
   }
   const podeParar = !proxima && !confirmarEnvio.length && !reconferir.length && esperaMs === null && !acompanhar.length && !conferir.length;
   retornos.sort((a, b) => Number(b.etapa === "revisao") - Number(a.etapa === "revisao"));
-  return { proxima, retornos, confirmarEnvio, reconferir, esperaMs, acompanhar, conferir, pontos, podeParar, decisoes };
+  return { proxima, retornos, confirmarEnvio, reconferir, esperaMs, acompanhar, conferir, pontos, alertas, podeParar, decisoes };
 }
 
-function consultarFila(op, ciclo) {
+export function consultarFila(op, ciclo, posicao) {
   const planos = new Map();
   if (Object.hasOwn(op, "planos")) {
     if (!Array.isArray(op.planos) || Object.hasOwn(op, "plano") || Object.hasOwn(op, "versao"))
@@ -287,7 +296,7 @@ function consultarFila(op, ciclo) {
     }
   } else planos.set(op.plano, op.versao);
   const sessao = validarSessao(op, planos);
-  const fila = lerFila(op.fila, check);
+  const fila = posicao ?? lerFila(op.fila, check);
   const { capacidade } = op;
   if (![capacidade?.desenvolvimento, capacidade?.auditoria].every(n => Number.isSafeInteger(n) && n >= 0))
     throw Error("Informe as vagas locais disponíveis");
@@ -348,7 +357,7 @@ function consultarFila(op, ciclo) {
   const elegiveis = prontas.map(t => t.id);
   const andamento = ciclo && orientar(fila, sessao, tarefas, elegiveis[0] ?? null, op.pausa);
   if (ciclo && delega(sessao.plataforma)) andamento.despachos = planejar(fila, sessao, prontas, capacidade, vagasAutorizadas);
-  if (op.resumo === true && ciclo) {
+  if (op.resumo !== false && ciclo) {
     const resumir = ({ id, etapa, motivo, operacao }) => ({ id, etapa, motivo, operacao });
     return { recomendacao: prontas.length ? resumir(prontas[0]) : null, elegiveis,
       tarefas: tarefas.filter(t => sessao?.provas.has(t.id)).map(resumir),
@@ -358,8 +367,31 @@ function consultarFila(op, ciclo) {
     ...(ciclo && { ciclo: andamento }) };
 }
 
+// Índice de recibos, nunca uma dispensa de testes. A prova vermelha antecede o candidato.
+function historico(tarefa) {
+  const entregas = new Map(), evidencias = {};
+  let reprovacoes = 0;
+  for (const e of tarefa.eventos) {
+    if (e.tipo === "candidato") {
+      evidencias.candidato = e.sha;
+      delete evidencias.testes;
+    }
+    if (e.tipo === "relato" && e.situacao === "entrega") entregas.set(e.acao, e);
+    if (e.tipo === "pendencia" || e.tipo === "cancelamento") entregas.delete(e.acao);
+    if (e.tipo !== "recibo") continue;
+    const r = entregas.get(e.acao);
+    if (!r) continue;
+    if (e.etapa === "revisao" && r.veredito === "reprovado") reprovacoes++;
+    if (e.etapa === "tdd") evidencias.tdd = e.acao;
+    if (e.etapa === "testes" && r.sha && r.sha === evidencias.candidato)
+      evidencias.testes = { acao: e.acao, total: r.total };
+    entregas.delete(e.acao);
+  }
+  return { reprovacoes, evidencias };
+}
+
 // Tempos de parede entre eventos. Não representam CPU, tokens ou trabalho exclusivo.
-function tempos(tarefa) {
+export function tempos(tarefa) {
   const etapas = [], abertas = new Map();
   const intervalo = (a, b) => b >= a ? b - a : null;
   for (const e of tarefa.eventos) {
@@ -382,7 +414,18 @@ function tempos(tarefa) {
     if (e.tipo === "recibo") r.linha.conferenciaMs = intervalo(r.entrega, at);
     if (e.tipo === "cancelamento" || e.tipo === "recibo") abertas.delete(e.acao);
   }
-  return { id: tarefa.id, etapas };
+  const candidatos = tarefa.eventos.filter(e => e.tipo === "candidato");
+  const primeira = tarefa.eventos.find(e => e.tipo === "reserva");
+  const integrado = tarefa.colaboracao?.findLast(e => e.evento === "integrado");
+  const duracao = (a, b) => intervalo(Date.parse(a?.at), Date.parse(b?.at));
+  return { id: tarefa.id, etapas, candidatos: candidatos.length, reprovacoes: historico(tarefa).reprovacoes,
+    cancelamentos: tarefa.eventos.filter(e => e.tipo === "cancelamento").length,
+    entreCandidatosMs: duracao(candidatos[0], candidatos.at(-1)), integracaoMs: duracao(primeira, integrado),
+    fechoMs: duracao(primeira, tarefa.eventos.find(e => e.tipo === "fechar")) };
+}
+
+export function leituraIndividual(tarefa, estado, versao) {
+  return { ...estado, versao, ...(tarefa.rito === 4 && { evidencias: historico(tarefa).evidencias }) };
 }
 
 function iniciarExecucao(e, completa) {
@@ -592,7 +635,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (task?.id !== id) throw Error("identificador divergente");
       conferirFormato(task);
       const result = check(task);
-      console.log(JSON.stringify(medir ? tempos(task) : { ...result, versao: versao(bytes) }, null, 2));
+      console.log(JSON.stringify(medir ? tempos(task) : leituraIndividual(task, result, versao(bytes)), null, 2));
       if (!medir && (result.aguardar || result.espera)) {
         console.error("Conferir espera, bloqueios, dependências e recibos antes de prosseguir. Não repetir ações.");
         process.exitCode = 2;

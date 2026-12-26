@@ -234,19 +234,25 @@ const somenteLeitura = op => op.etapa === "revisao" && op.acesso?.leitura === tr
 // A coordenação obtém a lista de blobs do pai Git lido. Não executar nada vindo da fila.
 export function lerFila(fila, check, escrita = false) {
   const { pai, arquivos } = fila ?? {};
-  const itens = new Map();
   const nomes = readdirSync(new URL("./", import.meta.url));
   const registros = nomes.filter(nome => nome.endsWith(".json"));
   if ((!escrita && nomes.includes("central.lock")) || !candidato(pai) || !arquivos || Array.isArray(arquivos) || Object.keys(arquivos).length !== registros.length ||
       nomes.some(nome => nome.endsWith(".json.tmp"))) throw Error("Releia a fila completa");
-  const abertas = [];
+  return validarRegistros(registros, arquivos, check, nome => {
+    const url = new URL(nome, import.meta.url);
+    if (!lstatSync(url).isFile()) throw Error("Arquivo irregular na fila");
+    return readFileSync(url);
+  });
+}
+
+// Mesma conferência para arquivos locais e para blobs lidos diretamente do Git.
+export function validarRegistros(registros, arquivos, check, ler) {
+  const itens = new Map(), abertas = [];
   let exclusiva;
   for (const nome of registros) {
     const chave = nome.slice(0, -5);
     if (!idPattern.test(chave) || !Object.hasOwn(arquivos, chave)) throw Error("Lista da fila divergente");
-    const url = new URL(nome, import.meta.url);
-    if (!lstatSync(url).isFile()) throw Error("Arquivo irregular na fila");
-    const bytes = readFileSync(url);
+    const bytes = ler(nome);
     const blob = createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex");
     if (arquivos[chave] !== blob) throw Error("Versão da fila mudou");
     const tarefa = lerJson(bytes);

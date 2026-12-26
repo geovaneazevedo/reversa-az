@@ -270,7 +270,9 @@
 .reversa/central/caixa.mjs
 .reversa/central/check.mjs
 .reversa/central/colaboracao.mjs
+.reversa/central/consulta.mjs
 .reversa/central/escopo.mjs
+.reversa/central/espaco.mjs
 .reversa/central/impacto.mjs
 .reversa/central/monitor.mjs
 .reversa/central/parecer-ia.mjs

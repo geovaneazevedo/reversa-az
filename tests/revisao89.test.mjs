@@ -860,7 +860,7 @@ test('8.12 Claude recebe alerta no ciclo para o parecer negativo sem aceitar, re
     assert.equal(r.status,rc,r.stderr)
     return JSON.parse(r.stdout)
   }
-  const completo=ciclo({}), curto=ciclo({resumo:true})
+  const completo=ciclo({resumo:false}), curto=ciclo({resumo:true})
   assert.deepEqual(curto.ciclo,completo.ciclo)
   assert.deepEqual(curto.ciclo.retornos,[{id:'catalogo',etapa:'revisao',acao:'revisao'}])
   assert.equal(curto.ciclo.podeParar,false)

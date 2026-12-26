@@ -2,6 +2,12 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.19.0
+
+[Consultas em memória e encerramento](payload/.reversa/central/README.md#consulta-e-encerramento-819) reduzem a criação de temporários. O ciclo avisa sobre revisões e CI sem entrega e sugere conferir a causa após reprovações repetidas. A leitura individual identifica provas confirmadas, o diagnóstico mede retrabalho e o relatório de espaço é somente leitura.
+
+**Migração.** Não há reescrita de tarefas. As consultas de ciclo, espera e parada usam resumo por padrão. Para a saída extensa, defina `"resumo":false`. A leitura individual e os tempos ganham campos. Atualize os consumidores de JSON estrito e os módulos da Central juntos, inclusive o adaptador de revisão externo. Preserve fila, reservas e conciliações em curso. O novo leitor requer uma referência Git local conferida com os objetos disponíveis na máquina. O procedimento anterior continua disponível. A versão não agenda serviços, não limpa cópias automaticamente e não concede novas permissões.
+
 ## v8.18.0
 
 O operador pode [pedir que uma conversa assuma a tarefa de outra](payload/.reversa/central/README.md#troca-pedida-pelo-operador-818), entre ferramentas diferentes e mesmo com a anterior ativa. `puxar.mjs` localiza pelo assunto, troca a titular numa única gravação e cria pasta e ramo próprios com o trabalho que ainda não foi salvo. A pasta antiga não é alterada. A troca exige um pedido inédito do operador e só espera uma integração em curso, uma revisão da CLI sem desfecho ou um efeito externo declarado.

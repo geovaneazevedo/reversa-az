@@ -460,6 +460,8 @@ test("Claude 2.1 envia contrato explícito para o assunto e conserva a validaç�
   cli.saida = claude(JSON.stringify(evidencia), { duration_ms: 42, stop_reason: "end_turn", session_id:"ficticia" });
   assert.deepEqual(await revisao({ plataforma:"claude", conteudo:pacote }), evidencia);
   const guia = cli.chamadas[0].args.at(-1);
+  assert.match(guia, /todos os defeitos concretos/);
+  assert.match(guia, /respostas tardias/);
   assert.match(guia, /erro, falha, defeito ou regressão/);
   assert.doesNotMatch(guia, /evite até negações/);
   assert.match(guia, /dois-pontos e barras em expressões técnicas, sem links ou caminhos/);

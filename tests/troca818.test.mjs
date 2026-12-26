@@ -324,5 +324,12 @@ test('8.18 chave de acesso não é gravada e texto comum sobre senha continua ac
   for(const x of chaves) { const r=com({efeito:'gh auth '+x}); assert.match(r,/chave de acesso/,x); assert.ok(!r.includes(x)) }
   for(const x of ['senha=FAKE','Senha : FAKE']) { const r=com({efeito:'Trocar '+x}); assert.match(r,/senha/i); assert.doesNotMatch(r,/FAKE/) }
   assert.match(com({},{prova:chaves[0]}),/chave de acesso/); assert.deepEqual(b.ler('a'),antes)
-  com({efeito:'Migração da tela de senha em andamento'},{prova:'Tela de senha: validada'},2)
+  com({feito:'Tela de senha em andamento'},{prova:'Tela de senha: validada'},2)
+})
+
+test('8.18 o que a troca precisa repetir nunca é recusado depois de aceito',t=>{
+  const b=ativa(t), ramo='ajuste-senha=novo', com=(p,extra={},rc=2)=>b.relatar('a',{situacao:'progresso',prova:'deploy/42',ponto:ponto(p),...extra},rc)
+  assert.match(com({efeito:'Mudança no banco'},{prova:'Tela de senha: validada'},1),/senha/i)
+  com({ramo},{prova:'Tela de senha: validada'}); com({ramo,efeito:'Mudança no banco'}); avisar(b)
+  assumir(b,{sinais:confirmar('deploy/42','chat-2/confirmo')})
 })

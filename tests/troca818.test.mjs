@@ -308,3 +308,11 @@ test('8.18 sinais da troca imediata só aceitam data, contagem e lugar',t=>{
   for(const x of [{maquina:'password=FAKE'},{ultima:'password=FAKE'},{agentes:'password=FAKE'},{agentes:{x:'y'}}]) assumir(b,{sinais:{...s,...x}},1)
   assert.deepEqual(b.ler('a'),antes); assumir(b,{sinais:{...s,ultima:'2026-01-01T00:00:00Z'}})
 })
+
+test('8.18 endereço com usuário e senha não é gravado em campo nenhum',t=>{
+  const b=ativa(t), antes=b.ler('a'), url='DATABASE_URL=postgresql://app:FAKE@db:5432/app'
+  const com=(p,extra={},rc=1)=>b.relatar('a',{situacao:'progresso',prova:'pr/1',ponto:ponto(p),...extra},rc)
+  for(const r of [com({efeito:url}),com({falta:'redis://:FAKE@localhost/0'}),com({},{prova:url}),avisar(b,{pedido:pedido('chat-2/x',{resumo:url})},1)]) { assert.match(r,/usuário e senha/); assert.doesNotMatch(r,/FAKE/) }
+  assert.deepEqual(b.ler('a'),antes)
+  com({efeito:'Migração em ssh://git@servidor/app e http://localhost:3000/@ana'},{},2)
+})

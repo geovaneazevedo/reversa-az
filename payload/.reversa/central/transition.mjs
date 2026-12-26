@@ -328,6 +328,9 @@ function insistir(acao) {
 
 function aplicar(id, esperado, op) {
   if (!id || !idPattern.test(id)) throw Error("Informe ID e versão da leitura");
+  // O histórico é compartilhado e não se apaga. Só vale na gravação, sem recusar registros antigos.
+  const { fila, ...dados } = op;
+  if (/:\/\/[^\s\/":@]*:[^\s\/"@]+@/.test(JSON.stringify(dados))) throw Error("Há um endereço com usuário e senha neste registro. Retire a credencial antes de gravar");
   const arquivo = new URL("./" + id + ".json", import.meta.url);
   const temp = new URL("./" + id + ".json.tmp", import.meta.url);
   // A fila participa da mesma decisão de reserva. A trava local cobre todos os IDs.

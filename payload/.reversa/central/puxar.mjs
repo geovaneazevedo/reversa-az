@@ -97,14 +97,15 @@ function pastaSalva(cwd, id, pasta, ramo) {
 
 // O trabalho salvo vem do ramo. O não salvo só vem da pasta que está nesse ramo, neste computador.
 function origemDaCopia(cwd, raiz, t) {
-  const casa = comum(cwd), lugares = [[t.pasta, t.ramo], [t.pontoVigente?.pasta, t.pontoVigente?.ramo]].filter(([p, r]) => p && r)
+  const casa = comum(cwd), lugares = [[t.pontoVigente?.pasta, t.pontoVigente?.ramo], [t.pasta, t.ramo]].filter(([p, r]) => p && r)
     .map(([p, r]) => [p, nomeDoRamo(r)]).filter(([, r]) => r);
-  for (const [p, ramo] of lugares) {
-    const pasta = resolve(raiz, p);
-    if (existsSync(pasta) && comum(pasta) === casa && tentar(pasta, ["branch", "--show-current"]) === ramo) return pastaSalva(cwd, t.id, pasta, ramo);
-  }
   const aviso = "A pasta antiga não está neste computador ou não está no ramo da tarefa. O que não foi salvo nela não veio";
-  for (const [, ramo] of lugares) {
+  // O último ponto é mais recente que o ramo de abertura. Em cada ramo, a pasta vem antes do que está salvo.
+  for (const ramo of new Set(lugares.map(l => l[1]))) {
+    for (const [p, r] of lugares) {
+      const pasta = resolve(raiz, p);
+      if (r === ramo && existsSync(pasta) && comum(pasta) === casa && tentar(pasta, ["branch", "--show-current"]) === ramo) return pastaSalva(cwd, t.id, pasta, ramo);
+    }
     const o = ramoSalvo(cwd, t.id, ramo);
     if (o) return { base: o.base, aviso: aviso + (o.aviso ?? "") };
   }
@@ -135,8 +136,11 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
     if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo");
     git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
   } else completar(cwd, pasta, ramo, foto);
+  const commit = antes.pontoVigente?.commit;
+  const falta = commit && tentar(cwd, ["merge-base", "--is-ancestor", commit, foto.base]) === undefined
+    ? "O último ponto registrou o commit " + commit.slice(0, 7) + ", que não está nesta cópia. Localize-o antes de continuar" : undefined;
   if (foto.mudancas) git(pasta, ["restore", "--source=" + foto.arvore, "--worktree", "--", "."]);
-  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
+  return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: [...new Set([falta, o.aviso, foto.aviso])].filter(Boolean).join(". ") || undefined };
 }
 
 // Segue junções e links da parte do caminho que já existe.

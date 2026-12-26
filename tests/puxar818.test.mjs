@@ -244,3 +244,11 @@ test('8.18 nome de ramo que briga com outro é recusado antes da troca',t=>{
   c.git('push','-q','origin',':refs/heads/codex/cotacao/y')
   c.git('branch','foco','main'); c.destino.ramo='foco/x'; recusa(); c.destino.ramo='FOCO/x'; recusa(); c.destino.ramo='Claude'; recusa()
 })
+
+test('8.18 ramo do último ponto vem antes do ramo de abertura e commit ausente é avisado',async t=>{
+  const c=cena(t), { copiar }=await direto(), nada=join(c.dir,'nada'), velho=c.la('rev-parse','HEAD')
+  c.la('checkout','-qb','claude/cotacao-2'); c.la('commit','-q','--allow-empty','-m','novo'); const novo=c.la('rev-parse','HEAD'); c.la('checkout','-q','--detach')
+  const a=(ramo,commit)=>({id:'a',pasta:nada,ramo:'claude/cotacao',pontoVigente:{pasta:nada,ramo,commit}})
+  let r=copiar(c.cwd,c.cwd,a('claude/cotacao-2',novo),c.destino); assert.equal(r.base,novo); assert.doesNotMatch(r.aviso,/último ponto/)
+  r=copiar(c.cwd,c.cwd,a('sumiu','d'.repeat(40)),{pasta:join(c.dir,'n2'),ramo:'codex/n2'}); assert.equal(r.base,velho); assert.match(r.aviso,/último ponto.*ddddddd/)
+})

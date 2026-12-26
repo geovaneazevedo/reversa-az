@@ -178,6 +178,9 @@ function transicao(tarefa, op) {
     if (!origem || op.base !== tarefa.refs.sha || !text(prova)) throw Error("Confira a reserva, base e prova");
     conferirExecutor(tarefa, { autor: origem.autor, executor: autor, etapa }, sha, origem);
     if (comPedido(tarefa) && ["progresso", "entrega"].includes(op.situacao) && etapa !== "revisao" || op.ponto !== undefined) validarPonto(op.ponto);
+    // O operador confirma o efeito por essa prova, que precisa caber nos sinais da troca.
+    if (op.ponto?.efeito && !(exigirV8().seguro(prova.trim()) && prova.trim().length <= 120))
+      throw Error("Use uma prova curta, em uma linha e com até 120 caracteres, no ponto com efeito externo");
     if (op.situacao === "entrega" && op.ponto?.efeito) throw Error("Confira o efeito externo antes da entrega. Entregue com um ponto sem efeito");
     eventos.push({ at, tipo, autor, etapa, acao, base: op.base, sha, situacao: op.situacao, prova: prova.trim(),
       ...observacao, ponto: op.ponto, ...(v4 && { skill, unidade, versaoTela, comando, total, veredito }) });

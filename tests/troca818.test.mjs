@@ -259,3 +259,8 @@ test('8.18 retomadas seguidas não refazem a responsabilidade das conversas do m
     {...m,evento:'auditar',...g('caio'),destino:g('alex'),prova:'s/1'},{...m,evento:'responder',...g('alex'),prova:'s/2'}]})])
   avisar(b); assumir(b); assert.equal(b.ler('a').responsavel,nova)
 })
+
+test('8.18 prova de ponto com efeito precisa poder ser confirmada depois',t=>{
+  const b=ativa(t), com=(prova,rc)=>b.relatar('a',{situacao:'progresso',prova,ponto:ponto({efeito:'Mudança no banco'})},rc)
+  assert.match(com('deploy/42\nlote 1',1),/prova curta/i); assert.match(com('x'.repeat(121),1),/prova curta/i); com('deploy/42')
+})

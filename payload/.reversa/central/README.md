@@ -25,7 +25,7 @@ Os três comandos leem a fila completa pela entrada padrão, como `check.mjs --f
 
 Em tarefa com `pedidos`, todo relato de entrega e de progresso leva `ponto` com `feito`, `falta`, `decisoes`, `pasta`, `ramo` e `commit`, que pode ser `null`. Em `decisoes`, escreva as escolhas já feitas e o motivo, ou “Nenhuma”. A revisão dispensa o campo. Escreva o que outra conversa precisa para continuar sem perguntar nada. Em etapa longa, publique um relato de progresso ao terminar cada parte e faça commits parciais no ramo da tarefa. `ciclo.pontos` lembra as reservas com mais de 30 minutos sem ponto novo.
 
-Antes de uma ação externa que não pode ser cortada no meio, como uma mudança no banco, publique um ponto com `efeito` e a descrição dela. Depois de conferir o resultado, publique outro sem `efeito`. A entrega com `efeito` é recusada. Enquanto ele existir, a troca imediata espera.
+Antes de uma ação externa que não pode ser cortada no meio, como uma mudança no banco, publique um ponto com `efeito`, a descrição dela e uma prova curta, em uma linha de até 120 caracteres. Depois de conferir o resultado, publique outro sem `efeito`. A entrega com `efeito` é recusada. Enquanto ele existir, a troca imediata espera.
 
 ### Troca pedida pelo operador (8.18)
 

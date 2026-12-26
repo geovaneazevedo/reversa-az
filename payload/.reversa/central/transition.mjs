@@ -339,7 +339,7 @@ function recusarCredencial({ fila, ...op }, tarefa) {
   // Nos demais campos, "senha:" pode ser só o assunto da tarefa. A prova do efeito, a pasta e o ramo são
   // repetidos por quem assume. A prova é conferida aqui, ao nascer, e a repetição nunca é recusada.
   const { ponto, sinais, prova } = dados;
-  if (/senha\s*[:=]/i.test(JSON.stringify([ponto?.feito, ponto?.falta, ponto?.decisoes, ponto?.efeito, ponto?.efeito && prova, sinais?.conferencia, sinais?.confirmacao]))) throw Error("Há uma senha neste registro. Retire a credencial antes de gravar ou reescreva sem dois-pontos nem igual");
+  if (/senha\s*[:=]/i.test(JSON.stringify([ponto?.feito, ponto?.falta, ponto?.decisoes, ponto?.efeito, op.ponto?.efeito && prova, sinais?.conferencia, sinais?.confirmacao]))) throw Error("Há uma senha neste registro. Retire a credencial antes de gravar ou reescreva sem dois-pontos nem igual");
 }
 
 function aplicar(id, esperado, op) {

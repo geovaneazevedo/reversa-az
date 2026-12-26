@@ -342,3 +342,8 @@ test('8.18 texto que a tarefa já trazia da 8.17 nunca é recusado, só o novo �
     assert.match(avisar(b,{...p,chave:'outra',prova:'troca/9',motivo:'Usar '+chave+'x'},1),/chave de acesso/)
   }
 })
+
+test('8.18 prova nova é conferida mesmo quando o efeito se repete',t=>{
+  const b=ativa(t), com=(prova,rc)=>b.relatar('a',{situacao:'progresso',prova,ponto:ponto({efeito:'Mudança no banco'})},rc)
+  com('deploy/42',2); assert.match(com('deploy com senha=FAKE',1),/senha/i); com('deploy/43',2)
+})

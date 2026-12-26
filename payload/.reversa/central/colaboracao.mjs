@@ -252,6 +252,7 @@ export function reconstruir(t) {
         candidato = x.sha;
         delete v.pedidoTecnico;
       }
+      if (x.etapa === "implementacao" && x.tipo === "reserva") v.implementou = x.plataforma;
       if (x.etapa === "implementacao" && ["reserva", "relato", "prova"].includes(x.tipo))
         implementadores.add((x.executor ?? x.autor).trim().toLowerCase());
       if (v.titular && ["reserva", "operador", "impedimento", "fechar", "candidato"].includes(x.tipo))
@@ -418,7 +419,9 @@ export const alternativa = codigo => sha256("az89/" + codigo);
 export function rotaTecnica(id, v, p) {
   const cli = p.destino?.plataforma, executor = p.destino?.autor;
   if (!p.tecnico) return;
-  const principal = q => ["claude", "codex"].includes(q.destino?.plataforma) && q.plataforma !== q.destino?.plataforma && q.destino?.autor === "az89-" + q.destino?.plataforma;
+  // Depois de uma troca, a ferramenta que implementou pode ser outra que a da titular. Basta cruzar com uma delas.
+  const cruza = q => q.plataforma !== q.destino.plataforma || (v.implementou !== undefined && v.implementou !== q.destino.plataforma);
+  const principal = q => ["claude", "codex"].includes(q.destino?.plataforma) && cruza(q) && q.destino?.autor === "az89-" + q.destino?.plataforma;
   if (!executor?.startsWith("az89-interno-")) return principal(p) ? { origem: p, interna: false, codigo: codigoTentativa(id, p.chave) } : undefined;
   const origem = v.pedidos.find(q => q.tecnico && principal(q) && q.sha === p.sha && q.autor === p.autor && q.assunto === p.assunto &&
     p.chave === "alternativa-" + alternativa(codigoTentativa(id, q.chave)));

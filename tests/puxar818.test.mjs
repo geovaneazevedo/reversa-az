@@ -310,3 +310,17 @@ test('8.18 lugar do último ponto que não está aqui é avisado e não mistura 
   assert.equal(n(d.pasta,'muda.txt'),'velho\n'); assert.ok(r.aviso.includes(nada))
   r=copiar(c.cwd,c.cwd,{...a('claude/cotacao'),pontoVigente:{pasta:c.onde,ramo:'claude/cotacao',commit:null}},{pasta:join(c.dir,'n3'),ramo:'codex/n3'}); assert.equal(r.aviso,undefined)
 })
+
+test('8.18 último ponto em unidade que não existe neste computador não derruba a cópia',async t=>{
+  const c=cena(t), { copiar }=await direto(), fora='Q:\\dev\\projeto'; writeFileSync(join(c.onde,'novo.txt'),'n\n')
+  const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao',pontoVigente:{pasta:fora,ramo:'claude/cotacao',commit:null}},c.destino)
+  assert.ok(r.aviso.includes(fora)); assert.equal(readFileSync(join(c.destino.pasta,'novo.txt'),'utf8'),'n\n')
+  if(process.platform==='win32') { const p=c.ponta(), x=c.cli(['a'],ordem({copia:{pasta:fora,ramo:'codex/q'}})); assert.equal(x.rc,1); assert.match(x.erro,/unidade/); assert.equal(c.ponta(),p) }
+})
+
+test('8.18 cópia não é refeita depois que a conversa saiu da tarefa',t=>{
+  const c=cena(t); c.cli(['a'],ordem({copia:c.destino})); const o=c.ler('a')
+  o.colaboracao.push({evento:'recursos',autor:'chat-2',plataforma:'codex',posicao:o.eventos.length,at:new Date().toISOString(),arquivos:['docs/a'],modulos:['a'],prova:'rec/1'},
+    {evento:'sair',autor:'chat-2',plataforma:'codex',posicao:o.eventos.length,at:new Date().toISOString(),chave:'saida',feito:'x',pendencias:'y',referencia:'z',proxima:'w',prova:'sair/1'}); c.gravar('a',o)
+  assert.equal(c.cli(['--tarefa','a']).saida?.situacao,'livre'); assert.match(c.cli(['--copiar','a','chat-2']).erro,/Só a conversa que assumiu/); assert.equal(existsSync(c.destino.pasta+'-anterior-1'),false)
+})

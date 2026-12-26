@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicar } from "./publicar.mjs";
 import { identidade, lerJson } from "./rito.mjs";
@@ -183,6 +183,7 @@ export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
 
 // Segue junções e links da parte do caminho que já existe.
 function real(caminho) {
+  if (dirname(caminho) === caminho) return caminho;
   return existsSync(caminho) ? realpathSync.native(caminho) : join(real(dirname(caminho)), basename(caminho));
 }
 function dentro(base, caminho) {
@@ -192,6 +193,7 @@ function dentro(base, caminho) {
 
 function conferirPasta(cwd, pasta) {
   if (typeof pasta !== "string" || !isAbsolute(pasta) || existsSync(pasta)) throw Error("Escolha uma pasta nova, com o caminho completo");
+  if (!existsSync(parse(pasta).root)) throw Error("A unidade da pasta escolhida não existe neste computador");
   const copias = lista(cwd, ["worktree", "list", "--porcelain", "-z"]).filter(l => l.startsWith("worktree ")).map(l => l.slice(9));
   const alvo = real(pasta);
   if ([...copias, comum(cwd)].some(c => dentro(real(resolve(c)), alvo))) throw Error("Escolha uma pasta fora das cópias existentes do projeto");
@@ -224,13 +226,14 @@ const principal = cwd => lista(cwd, ["worktree", "list", "--porcelain", "-z"])[0
 const mensagem = erro => erro.constructor === Error && !erro.code && erro.status === undefined ? erro.message : "Falha local do Git ou do sistema";
 
 export const buscarTarefa = (assunto, cwd = process.cwd()) => publicar({ cwd, consulta: ["--buscar", assunto] });
+const semTitular = t => ["livre", "concluida", "substituida"].includes(t.situacao);
 const detalhe = (id, cwd) => publicar({ cwd, consulta: ["--tarefa", id] });
 
 // A tarefa pode mudar de mãos de novo. Confere antes de criar a pasta e antes de dizer que está pronta.
 async function tentarCopia(cwd, raiz, antes, copia, autor, aoCopiar) {
   const minha = async () => {
     const t = await detalhe(antes.id, cwd);
-    if (!t || identidade(t.conversa) !== identidade(autor) || t.pasta !== copia.pasta) throw Error("A tarefa já está com outra conversa. Não trabalhe nela");
+    if (!t || semTitular(t) || identidade(t.conversa) !== identidade(autor) || t.pasta !== copia.pasta) throw Error("A tarefa não está mais com esta conversa. Não trabalhe nela");
   };
   let r;
   try {
@@ -286,7 +289,7 @@ export async function puxar({ cwd = process.cwd(), id, autor, plataforma, pedido
 // Refaz só a cópia, sem nova troca.
 export async function recopiar(id, autor, cwd = process.cwd(), aoCopiar) {
   const t = await detalhe(id, cwd), c = t?.copia;
-  if (!c || identidade(t.conversa) !== identidade(autor) || t.pasta !== c.pasta) throw Error("Só a conversa que assumiu a tarefa refaz a cópia dela");
+  if (!c || semTitular(t) || identidade(t.conversa) !== identidade(autor) || t.pasta !== c.pasta) throw Error("Só a conversa que assumiu a tarefa refaz a cópia dela");
   const nova = { pasta: c.pasta, ramo: c.ramo };
   return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: t.pontoDaOrigem }, nova, autor, aoCopiar);
 }

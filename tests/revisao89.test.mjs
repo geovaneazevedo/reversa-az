@@ -909,3 +909,15 @@ if(!existsSync('feito') && g(['ls-tree','-r','--name-only',ref]).includes('.reve
   await assert.rejects(f.publicar(true),/reconfira/i)
   assert.deepEqual(f.ler().colaboracao.map(e=>e.evento),['abrir','auditar','pedir']); assert.deepEqual(f.chamadas,[])
 })
+
+for(const de of ['claude','codex']) test('8.18 código do '+de+' assumido pela outra ferramenta ainda é revisado pela CLI indicada no guia',async t=>{
+  const f=await fixture(t,de), o=f.original, nova=de==='claude'?'codex':'claude', eu={autor:'nova',plataforma:nova}
+  const auditar=o.colaboracao.pop(), revisao=o.eventos.pop(), posicao=o.eventos.length, at=auditar.at, c={...eu,at,posicao}
+  o.colaboracao.push({...c,evento:'pedir',chave:'troca',destino:eu,imediato:true,motivo:'Troca',origem:'Operador',prova:'troca/1'},
+    {...c,evento:'retomar',chave:'troca',copia:{pasta:'nova',ramo:'nova',dePasta:'demo',deRamo:'demo'},prova:'troca/2',sinais:{ultima:null,agentes:0,maquina:'local',conferencia:'Conferido'}},
+    {...c,evento:'recursos',arquivos:['catalog.ts'],modulos:[],prova:'recursos/1',analise:o.colaboracao[0].analise},
+    {...auditar,...eu,destino:{plataforma:nova,autor:'az89-'+nova}})
+  o.eventos.push({...revisao,autor:'nova',plataforma:nova,executor:'az89-'+nova}); o.responsavel='nova'; o.refs={...o.refs,worktree:'nova',branch:'nova'}
+  assert.equal(check(o).seguinte,'revisao')
+  await f.publicar(true); assert.deepEqual(f.chamadas.map(x=>x.plataforma),[nova]); f.conferir()
+})

@@ -124,8 +124,11 @@ function completar(cwd, pasta, ramo, foto) {
   const nomes = (a, b) => lista(cwd, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", a, b]);
   const mudados = new Set(nomes(foto.base, atual.arvore));
   // Um arquivo ignorado pelo Git não aparece na leitura, mas também pode ser trabalho novo.
-  const alvo = foto.arvore ?? foto.base, id = (arvore, n) => tentar(pasta, ["rev-parse", "--verify", "-q", arvore + ":" + n]);
-  const ocupado = n => existsSync(join(pasta, n)) && id(atual.arvore, n) === undefined && tentar(pasta, ["hash-object", "--", n]) !== id(alvo, n);
+  // Vale para o próprio caminho, para o que está dentro dele e para um arquivo no lugar de uma pasta acima.
+  const alvo = foto.arvore ?? foto.base, menor = n => n.replace(/\/$/, "").toLowerCase();
+  const ignorados = lista(pasta, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"]).map(menor);
+  const igual = n => { const novo = tentar(pasta, ["hash-object", "--", n]); return novo !== undefined && novo === tentar(pasta, ["rev-parse", "--verify", "-q", alvo + ":" + n]); };
+  const ocupado = n => ignorados.some(x => x === menor(n) ? !igual(n) : x.startsWith(menor(n) + "/") || menor(n).startsWith(x + "/"));
   if (nomes(atual.arvore, alvo).some(n => mudados.has(n) || ocupado(n))) throw Error(recusa);
 }
 

@@ -267,3 +267,14 @@ test('8.18 repetir a cópia não apaga arquivo novo que o Git ignora',async t=>{
   copiar(c.cwd,c.cwd,a,c.destino)
   writeFileSync(novo,'meu\n'); assert.throws(()=>copiar(c.cwd,c.cwd,a,c.destino),/preservada/); assert.equal(readFileSync(novo,'utf8'),'meu\n')
 })
+
+test('8.18 repetir a cópia não troca por arquivo uma pasta com conteúdo ignorado, nem o contrário',async t=>{
+  const c=cena(t), { copiar }=await direto(), a={id:'a',pasta:c.onde,ramo:'claude/cotacao'}, n=(...p)=>join(c.destino.pasta,...p)
+  writeFileSync(join(c.onde,'.gitignore'),'local.env\nsolto\n'); mkdirSync(join(c.onde,'config')); writeFileSync(join(c.onde,'config','modelo.json'),'{}\n'); c.la('add','.'); c.la('commit','-qm','config')
+  rmSync(join(c.onde,'config'),{recursive:true}); writeFileSync(join(c.onde,'config'),'arquivo\n')
+  c.git('worktree','add','-q','-b',c.destino.ramo,c.destino.pasta,'claude/cotacao'); writeFileSync(n('config','local.env'),'meu\n')
+  assert.throws(()=>copiar(c.cwd,c.cwd,a,c.destino),/preservada/); assert.equal(readFileSync(n('config','local.env'),'utf8'),'meu\n')
+  rmSync(n('config','local.env')); copiar(c.cwd,c.cwd,a,c.destino); assert.equal(readFileSync(n('config'),'utf8'),'arquivo\n')
+  mkdirSync(join(c.onde,'solto')); writeFileSync(join(c.onde,'solto','x.txt'),'x\n'); c.la('add','-f','solto/x.txt'); writeFileSync(n('solto'),'meu\n')
+  assert.throws(()=>copiar(c.cwd,c.cwd,a,c.destino),/preservada/); assert.equal(readFileSync(n('solto'),'utf8'),'meu\n')
+})

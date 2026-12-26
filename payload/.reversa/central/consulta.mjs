@@ -1,12 +1,14 @@
 // Consulta local, sem checkout. Só os módulos instalados executam código.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { relative } from "node:path";
 import { check, consultarFila, leituraIndividual, tempos } from "./check.mjs";
 import { candidato, idPattern, lerJson, validarRegistros } from "./rito.mjs";
 
+const ambiente = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
 function git(args, input) {
-  return execFileSync("git", ["--no-replace-objects", "--no-optional-locks", ...args],
-    { input, env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" },
+  return execFileSync("git", ["--git-dir=.git", "--no-replace-objects", "--no-optional-locks", ...args],
+    { input, env: { ...ambiente, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" },
       windowsHide: true, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 128 * 1024 * 1024 });
 }
 
@@ -23,7 +25,8 @@ function lerPosicao(pai) {
     if (!linha) continue;
     const m = /^100644 blob ([0-9a-f]{40})\t([a-zA-Z0-9_-]+)\.json$/.exec(linha);
     if (!m) {
-      if (/^100644 blob [0-9a-f]{40}\tREADME\.md$/.test(linha)) continue;
+      // Algumas filas antigas guardam os validadores. Nunca ler esses blobs como código.
+      if (/^100644 blob [0-9a-f]{40}\t(?:README\.md|check(?:\.test)?\.mjs)$/.test(linha)) continue;
       throw Error();
     }
     const [, sha, id] = m;
@@ -51,6 +54,7 @@ function lerPosicao(pai) {
 }
 
 try {
+  if (relative(realpathSync(new URL("../../", import.meta.url)), realpathSync(".")) !== "") throw Error();
   const args = process.argv.slice(2), medir = args[0] === "--tempos";
   const id = args[medir ? 1 : 0];
   const op = lerJson(readFileSync(0, "utf8"));

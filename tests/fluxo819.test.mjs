@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync,spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
-import {mkdirSync,readFileSync,readdirSync,writeFileSync,symlinkSync} from 'node:fs'
+import {copyFileSync,mkdirSync,readFileSync,readdirSync,writeFileSync,symlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {bancada,tarefa,tarefaEmRevisao,aberta,central,plano,haMin} from './apoio817.mjs'
 
@@ -15,8 +15,9 @@ function gitDemo(b){
   return git
 }
 function cli(b,script,args,ctx,rc=0){
-  const r=spawnSync(process.execPath,[fileURLToPath(new URL(script+'.mjs',central)),...args],
-    {cwd:b.cwd,encoding:'utf8',input:JSON.stringify(ctx)})
+  const arquivo=script==='consulta'?join(b.raiz??b.cwd,'.reversa','central','consulta.mjs'):fileURLToPath(new URL(script+'.mjs',central))
+  const r=spawnSync(process.execPath,[arquivo,...args],
+    {cwd:b.cwd,env:b.env,encoding:'utf8',input:JSON.stringify(ctx)})
   assert.equal(r.status,rc,r.stderr||r.stdout)
   if(rc===1){assert.equal(r.stdout,'');return r.stderr}
   return JSON.parse(r.stdout)
@@ -103,6 +104,39 @@ test('8.19 as provas apontam só para recibos do candidato corrente e separam o 
   assert.deepEqual(b.run(['check.mjs','a'],{}).evidencias,{tdd:'tdd',candidato:x.refs.sha})
 })
 
+function instalarLeitor(dir){
+  for(const nome of ['consulta.mjs','check.mjs','rito.mjs','colaboracao.mjs'])
+    copyFileSync(new URL(nome,central),join(dir,nome))
+}
+
+test('8.19 lê o marcador e ignora módulos históricos sem os executar',t=>{
+  const b=bancada(t,[tarefa('a')]),git=gitDemo(b),dir=join(b.cwd,'.reversa','central')
+  mkdirSync(dir,{recursive:true})
+  writeFileSync(join(dir,'a.json'),readFileSync(b.path('a')))
+  writeFileSync(join(dir,'README.md'),'Central de ensaio')
+  for(const nome of ['check.mjs','check.test.mjs'])writeFileSync(join(dir,nome),'throw Error("nunca executar")')
+  git('add','.reversa');git('commit','-qm','legado')
+  const pai=git('rev-parse','HEAD'),ref='refs/remotes/origin/codex/reversa-central'
+  git('update-ref',ref,pai)
+  instalarLeitor(dir)
+  assert.equal(cli(b,'consulta',['a'],{pai}).versao,b.run(['check.mjs','a'],{}).versao)
+  git('update-index','--chmod=+x','.reversa/central/check.test.mjs')
+  git('commit','-qm','modo irregular');git('update-ref',ref,'HEAD')
+  cli(b,'consulta',['a'],{pai:git('rev-parse','HEAD')},1)
+})
+
+test('8.19 recusa consulta fora da raiz instalada e ignora redirecionamento do Git',t=>{
+  const b=bancada(t,[tarefa('a')]),git=gitDemo(b),dir=join(b.cwd,'.reversa','central')
+  mkdirSync(dir,{recursive:true})
+  writeFileSync(join(dir,'a.json'),readFileSync(b.path('a')))
+  git('add','.reversa');git('commit','-qm','base');git('update-ref','refs/remotes/origin/codex/reversa-central','HEAD')
+  instalarLeitor(dir)
+  const pai=git('rev-parse','HEAD')
+  cli({raiz:b.cwd,cwd:dir},'consulta',['a'],{pai},1)
+  const env={...process.env,GIT_DIR:join(b.cwd,'outro.git')}
+  assert.equal(cli({...b,env},'consulta',['a'],{pai}).versao,b.run(['check.mjs','a'],{}).versao)
+})
+
 test('8.19 lê a posição Git completa em memória, recusa pai antigo e registro oculto inválido',t=>{
   const b=bancada(t,[tarefa('a',{colaboracao:aberta('a',autor)}),tarefa('b')]),git=gitDemo(b)
   const dir=join(b.cwd,'.reversa','central')
@@ -110,10 +144,12 @@ test('8.19 lê a posição Git completa em memória, recusa pai antigo e registr
   for(const id of ['a','b'])writeFileSync(join(dir,id+'.json'),readFileSync(b.path(id)))
   const ref='refs/remotes/origin/codex/reversa-central'
   function publicar(){
-    git('add','.reversa');git('commit','-qm','demo');git('update-ref',ref,'HEAD')
+    git('add','.reversa',':!.reversa/central/*.mjs')
+    git('commit','-qm','demo');git('update-ref',ref,'HEAD')
     return git('rev-parse','HEAD')
   }
   const pai=publicar(),ctx={...op,...plano,pai,capacidade:{desenvolvimento:4,auditoria:3},pausa:false}
+  instalarLeitor(dir)
   const antes=readdirSync(b.cwd)
   const r=cli(b,'consulta',['--ciclo'],ctx)
   assert.deepEqual(r,ciclo(b,{},0))
@@ -185,4 +221,20 @@ test('8.19 alerta para CI atrasada respeita progresso e não equivale a recibo',
   assert.deepEqual(c.alertas,[])
   assert.deepEqual(c.retornos,[])
   assert.equal(c.podeParar,false)
+})
+
+test('8.19 mede até a confirmação da integração na fila',t=>{
+  const {tarefa:x,sha}=tarefaEmRevisao(true),base='a'.repeat(40)
+  x.eventos.at(-1).veredito='aprovado'
+  confirmar(x)
+  const r=x.eventos.find(e=>e.tipo==='reserva'&&e.etapa==='testes')
+  x.eventos.push({...r,etapa:'ci',acao:'ci',skill:'controle-ci',at:haMin(20)},
+    {tipo:'relato',etapa:'ci',acao:'ci',skill:'controle-ci',at:haMin(2),autor:r.executor,base:sha,sha,situacao:'entrega',prova:'ci/entrega'})
+  confirmar(x)
+  x.etapa='fecho'
+  const b=bancada(t,[x])
+  for(const evento of ['enfileirar','integrar','integrado'])
+    b.colaborar('a',{autor,evento,base,sha,prova:'demo/'+evento,...(evento==='integrado'?{resultado:'c'.repeat(40)}:{})})
+  const fim=b.ler('a').colaboracao.at(-1).at
+  assert.equal(b.run(['check.mjs','--tempos','a'],{}).integracaoMs,Date.parse(fim)-Date.parse(x.eventos[0].at))
 })

@@ -26,8 +26,8 @@ function nomeDoRamo(s) {
   return tentar(process.cwd(), ["check-ref-format", "refs/heads/" + nome]) === undefined ? undefined : nome;
 }
 
-const parcial = pasta => ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].some(r => tentar(pasta, ["rev-parse", "-q", "--verify", r]) !== undefined) ||
-  lista(pasta, ["ls-files", "-u", "-z"]).length > 0;
+const parcial = pasta => ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer"]
+  .some(r => existsSync(git(pasta, ["rev-parse", "--path-format=absolute", "--git-path", r]))) || lista(pasta, ["ls-files", "-u", "-z"]).length > 0;
 
 // Fotografa a pasta antiga com um índice temporário. O índice e os arquivos dela não mudam.
 // O agente anterior pode estar gravando. Só valem duas leituras iguais, no mesmo commit e ramo.
@@ -64,9 +64,27 @@ function fotografar(antiga, ramo, aoLer) {
   } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); }
 }
 
+// O ramo publicado pode estar à frente do local, que ficou parado neste computador.
+function ramoSalvo(cwd, id, ramo) {
+  const sha = r => tentar(cwd, ["rev-parse", "--verify", "-q", r + "^{commit}"]);
+  const contem = (a, b) => tentar(cwd, ["merge-base", "--is-ancestor", a, b]) !== undefined;
+  const local = sha("refs/heads/" + ramo), publicados = tentar(cwd, ["ls-remote", "origin", "refs/heads/" + ramo]);
+  if (publicados === undefined) {
+    if (!local) throw Error("Não foi possível consultar o ramo publicado. Confira a conexão");
+    return { base: local, aviso: ". Também não foi possível conferir se há commits publicados mais novos" };
+  }
+  if (!publicados) return local && { base: local };
+  const ref = "refs/reversa-az/copia/" + id;
+  git(cwd, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", "+refs/heads/" + ramo + ":" + ref]);
+  const remoto = sha(ref);
+  if (!local || contem(local, remoto)) return { base: remoto };
+  if (contem(remoto, local)) return { base: local };
+  throw Error("O ramo local e o publicado divergiram. Concilie os dois antes de copiar");
+}
+
 // O trabalho salvo vem do ramo. O não salvo só vem da pasta que está nesse ramo, neste computador.
 function origemDaCopia(cwd, raiz, t) {
-  const casa = comum(cwd), lugares = [[t.pasta, t.ramo], [t.ponto?.pasta, t.ponto?.ramo]].filter(([p, r]) => p && r)
+  const casa = comum(cwd), lugares = [[t.pasta, t.ramo], [t.pontoVigente?.pasta, t.pontoVigente?.ramo]].filter(([p, r]) => p && r)
     .map(([p, r]) => [p, nomeDoRamo(r)]).filter(([, r]) => r);
   for (const [p, ramo] of lugares) {
     const pasta = resolve(raiz, p);
@@ -74,20 +92,35 @@ function origemDaCopia(cwd, raiz, t) {
   }
   const aviso = "A pasta antiga não está neste computador ou não está no ramo da tarefa. O que não foi salvo nela não veio";
   for (const [, ramo] of lugares) {
-    const local = tentar(cwd, ["rev-parse", "--verify", "-q", "refs/heads/" + ramo + "^{commit}"]);
-    if (local) return { base: local, aviso };
-    const ref = "refs/reversa-az/copia/" + t.id;
-    if (tentar(cwd, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", "+refs/heads/" + ramo + ":" + ref]) !== undefined)
-      return { base: git(cwd, ["rev-parse", ref + "^{commit}"]), aviso };
+    const o = ramoSalvo(cwd, t.id, ramo);
+    if (o) return { base: o.base, aviso: aviso + (o.aviso ?? "") };
   }
   const sha = /^[0-9a-f]{40}$/.test(t.sha ?? "") && tentar(cwd, ["rev-parse", "--verify", "-q", t.sha + "^{commit}"]);
   if (sha) return { base: sha, aviso };
   throw Error("Nem a pasta nem o ramo da tarefa foram encontrados. Localize o trabalho salvo antes de copiar");
 }
 
+// Uma cópia que parou no meio só é completada se cada arquivo mudado nela já for igual ao da pasta antiga ou ao do commit.
+function completar(cwd, pasta, ramo, foto) {
+  const recusa = "A pasta nova já existe com outro conteúdo e foi preservada. Compare as duas antes de continuar";
+  if (comum(pasta) !== comum(cwd) || real(git(pasta, ["rev-parse", "--show-toplevel"])) !== real(pasta) ||
+      git(pasta, ["branch", "--show-current"]) !== ramo) throw Error(recusa);
+  const atual = fotografar(pasta, ramo);
+  if (atual.base !== foto.base || atual.aviso) throw Error(recusa);
+  const nomes = (a, b) => lista(cwd, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", a, b]);
+  const mudados = new Set(nomes(foto.base, atual.arvore));
+  if (nomes(atual.arvore, foto.arvore ?? foto.base).some(n => mudados.has(n))) throw Error(recusa);
+}
+
 export function copiar(cwd, raiz, antes, { pasta, ramo }, aoLer) {
   const o = origemDaCopia(cwd, raiz, antes), foto = o.pasta ? fotografar(o.pasta, o.ramo, aoLer) : o;
-  git(cwd, ["worktree", "add", "-q", "--no-track", "-b", ramo, pasta, foto.base]);
+  // A leitura da pasta antiga demora. O caminho é conferido de novo na hora de criar.
+  const pronta = existsSync(pasta), ponta = tentar(cwd, ["rev-parse", "--verify", "-q", "refs/heads/" + ramo]);
+  if (!pronta) {
+    conferirPasta(cwd, pasta);
+    if (ponta !== undefined && ponta !== foto.base) throw Error("O ramo novo já tem outro conteúdo");
+    git(cwd, ["worktree", "add", "-q", ...(ponta === undefined ? ["--no-track", "-b", ramo, pasta, foto.base] : [pasta, ramo])]);
+  } else completar(cwd, pasta, ramo, foto);
   if (foto.mudancas) git(pasta, ["restore", "--source=" + foto.arvore, "--worktree", "--", "."]);
   return { situacao: "pronta", pasta, ramo, base: foto.base, origem: o.pasta, naoSalvos: foto.mudancas ?? null, aviso: foto.aviso };
 }
@@ -101,11 +134,15 @@ function dentro(base, caminho) {
   return !r || (r !== ".." && !/^\.\.[\\/]/.test(r) && !isAbsolute(r));
 }
 
-function conferirDestino(cwd, { pasta, ramo }) {
+function conferirPasta(cwd, pasta) {
   if (typeof pasta !== "string" || !isAbsolute(pasta) || existsSync(pasta)) throw Error("Escolha uma pasta nova, com o caminho completo");
   const copias = lista(cwd, ["worktree", "list", "--porcelain", "-z"]).filter(l => l.startsWith("worktree ")).map(l => l.slice(9));
   const alvo = real(pasta);
   if ([...copias, comum(cwd)].some(c => dentro(real(resolve(c)), alvo))) throw Error("Escolha uma pasta fora das cópias existentes do projeto");
+}
+
+function conferirDestino(cwd, { pasta, ramo }) {
+  conferirPasta(cwd, pasta);
   if (typeof ramo !== "string" || ramo.startsWith("refs/") || tentar(cwd, ["check-ref-format", "--branch", ramo]) !== ramo)
     throw Error("Confira o nome do ramo novo");
   for (const r of ["refs/heads/", "refs/remotes/origin/"])
@@ -134,7 +171,7 @@ async function tentarCopia(cwd, raiz, antes, copia, autor) {
   }
 }
 
-export async function puxar({ cwd = process.cwd(), id, autor, plataforma, pedido, conferencia, copia, sinais, executor, aoLer, aoAssumir }) {
+export async function puxar({ cwd = process.cwd(), id, autor, plataforma, pedido, conferencia, copia, sinais, executor, de, aoLer, aoAssumir }) {
   const raiz = principal(cwd);
   if (!pedido || typeof pedido.prova !== "string") throw Error("A troca exige o pedido do operador feito nesta conversa");
   const marca = createHash("sha256").update(JSON.stringify([id, autor, pedido.prova])).digest("hex").slice(0, 8);
@@ -147,9 +184,12 @@ export async function puxar({ cwd = process.cwd(), id, autor, plataforma, pedido
     if (["concluida", "substituida"].includes(antes.situacao)) throw Error("Esta tarefa já terminou ou foi substituída");
     if (!antes.conversa || antes.situacao === "livre") throw Error("Esta tarefa não está com outra conversa. Use abrir ou assumir");
     if (identidade(antes.conversa) === identidade(autor)) throw Error("Esta conversa já cuida da tarefa");
+    // O operador autorizou tirar a tarefa de quem a busca mostrou.
+    if (typeof de !== "string" || identidade(de) !== identidade(antes.conversa))
+      throw Error("Informe em de com quem a busca mostrou a tarefa. Agora ela está com " + antes.conversa + ". Se mudou, confirme com o operador");
     if (!antes.versao) throw Error("A consulta não trouxe a versão da tarefa");
     primeira ??= antes;
-    if (["conversa", "pasta", "ramo"].some(k => antes[k] !== primeira[k])) throw Error("A tarefa mudou de conversa ou de pasta agora. Confira com o operador antes de assumir");
+    if (["pasta", "ramo"].some(k => antes[k] !== primeira[k])) throw Error("A tarefa mudou de pasta agora. Confira com o operador antes de assumir");
     await aoLer?.(vez);
     const base = { tipo: "colaboracao", autor, plataforma, chave: "troca-" + marca };
     const ops = [
@@ -175,8 +215,7 @@ export async function recopiar(id, autor, cwd = process.cwd()) {
   const t = await detalhe(id, cwd), c = t?.copia;
   if (!c || identidade(t.conversa) !== identidade(autor) || t.pasta !== c.pasta) throw Error("Só a conversa que assumiu a tarefa refaz a cópia dela");
   const nova = { pasta: c.pasta, ramo: c.ramo };
-  conferirDestino(cwd, nova);
-  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo }, nova, autor);
+  return tentarCopia(cwd, principal(cwd), { ...t, pasta: c.dePasta, ramo: c.deRamo, pontoVigente: undefined }, nova, autor);
 }
 
 if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))) {
@@ -184,13 +223,14 @@ if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.nat
     const [a, b, c, extra] = process.argv.slice(2);
     let r;
     if (a === "--buscar" && b?.trim() && c === undefined) r = await buscarTarefa(b);
+    else if (a === "--tarefa" && b?.trim() && c === undefined) r = await detalhe(b, process.cwd());
     else if (a === "--copiar" && b && c && extra === undefined) r = await recopiar(b, c);
     else if (a && !a.startsWith("-") && b === undefined) {
-      const { autor, plataforma, pedido, conferencia, copia, sinais, executor } = lerJson(readFileSync(0, "utf8"));
-      r = await puxar({ id: a, autor, plataforma, pedido, conferencia, copia, sinais, executor });
-    } else throw Error("Use --buscar ASSUNTO, --copiar ID CONVERSA, ou ID com o pedido em JSON na entrada");
+      const { autor, plataforma, pedido, conferencia, copia, sinais, executor, de } = lerJson(readFileSync(0, "utf8"));
+      r = await puxar({ id: a, autor, plataforma, pedido, conferencia, copia, sinais, executor, de });
+    } else throw Error("Use --buscar ASSUNTO, --tarefa ID, --copiar ID CONVERSA, ou ID com o pedido em JSON na entrada");
     console.log(JSON.stringify(r, null, 2));
-    if ((r.copia ?? r).situacao === "pendente") {
+    if ((a === "--copiar" ? r : r?.copia)?.situacao === "pendente") {
       console.error("A tarefa mudou de conversa, mas a cópia não ficou pronta. Não trabalhe na pasta antiga.");
       process.exitCode = 2;
     }

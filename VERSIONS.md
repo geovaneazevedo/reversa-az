@@ -6,9 +6,9 @@ O [framework original Reversa](https://github.com/sandeco/reversa) foi criado po
 
 O operador pode [pedir que uma conversa assuma a tarefa de outra](payload/.reversa/central/README.md#troca-pedida-pelo-operador-818), entre ferramentas diferentes e mesmo com a anterior ativa. `puxar.mjs` localiza pelo assunto, troca a titular numa única gravação e cria pasta e ramo próprios com o trabalho que ainda não foi salvo. A pasta antiga não é alterada. A troca exige um pedido inédito do operador e só espera uma integração em curso, uma revisão da CLI sem desfecho ou um efeito externo declarado.
 
-O `ponto` de retomada agora exige `decisoes` e vale também nos relatos de progresso de tarefas com `pedidos`. `ciclo.pontos` lembra as reservas sem ponto novo há mais de 30 minutos. A retomada comum de uma conversa fechada não muda.
+O `ponto` de retomada agora exige `decisoes` e vale também nos relatos de progresso de tarefas com `pedidos`. `ciclo.pontos` lembra as reservas sem ponto novo há mais de 30 minutos. A retomada comum de uma conversa fechada mantém os prazos, mas agora também espera um efeito externo declarado, recusa uma confirmação já usada e deixa a nova titular responsável quando nenhum `executor` é indicado. Uma sugestão aprovada antes de qualquer retomada pode ser decidida de novo pelo operador.
 
-Sem reescrita da fila. **Clientes anteriores recusam a fila inteira se encontrarem `imediato` ou `copia`.** Atualize antes o monitor externo e todas as cópias em uso. Um relato no formato antigo é recusado com a lista do que falta.
+Sem reescrita da fila. **Clientes anteriores recusam a fila inteira se encontrarem `imediato`, `copia`, `efeito` nos sinais ou uma sugestão decidida de novo.** Atualize antes o monitor externo e todas as cópias em uso. Um relato no formato antigo é recusado com a lista do que falta.
 
 Limites conhecidos: a Central não desliga o agente anterior nem impede ações dele fora dela, como um push. Um efeito externo só segura a troca se foi declarado. Se a pasta antiga está em outro computador, só vem o que está no ramo publicado. Acima de 2.000 arquivos novos ou 500 MB, os arquivos novos ficam na pasta antiga e o comando avisa. Submódulos e repositórios dentro da pasta não são copiados.
 

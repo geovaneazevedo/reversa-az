@@ -146,17 +146,19 @@ test('8.18 a prova de outra tarefa não autoriza a troca imediata',t=>{
 const comEfeito=b=>b.relatar('a',{situacao:'progresso',prova:'prog/1',ponto:ponto({efeito:'Mudança no banco'})})
 const confirmar=(efeito,confirmacao)=>({ultima:null,agentes:0,maquina:'local',conferencia:'Banco conferido',efeito,confirmacao})
 
-test('8.18 confirmação de efeito vale só para o ponto indicado e uma única vez',t=>{
+test('8.18 confirmação de efeito vale só para o ponto indicado e uma única vez',async t=>{
   const b=ativa(t); comEfeito(b); avisar(b)
   assert.match(assumir(b,{sinais:confirmar(undefined,'conf/1')},1),/prog\/1/)
   assumir(b,{sinais:confirmar('outro/ponto','conf/1')},1)
   editar(b,o=>{ o.colaboracao.splice(1,0,{evento:'retomar',sinais:{confirmacao:'conf/1'}}) })
-  const direto=()=>import('../payload/.reversa/central/colaboracao.mjs')
-  return direto().then(({esperaDaTroca})=>{
+  const { esperaDaTroca }=await import('../payload/.reversa/central/colaboracao.mjs')
+  {
     const o=b.ler('a'), atual={retomada:[{acao:'req-a'}],titulares:{},colaboracao:{pedidos:[]}}
     assert.match(esperaDaTroca(o,atual,{},confirmar('prog/1','conf/1')),/efeito externo/i)
     assert.equal(esperaDaTroca(o,atual,{},confirmar('prog/1','conf/2')),undefined)
-  })
+    const fila={itens:new Map([['z',{tarefa:{colaboracao:[{evento:'retomar',sinais:{revisao:'conf/9'}}]}}]])}
+    assert.match(esperaDaTroca(o,atual,{},confirmar('prog/1','conf/9'),fila),/efeito externo/i)
+  }
 })
 
 test('8.18 a retomada comum também respeita o efeito externo',t=>{
@@ -178,4 +180,32 @@ test('8.18 aprovação dada antes da troca não deixa a conversa antiga executar
   const antes=b.ler('a')
   for(const autor of ['chat-1','outro']) assert.match(b.colaborar('a',{evento:'executar',autor,chave:'s1',revisao:1,prova:'s/5'},1),/mudou de conversa/)
   assert.deepEqual(b.ler('a'),antes)
+})
+
+test('8.18 depois da troca a nova titular pode redecidir a sugestão e executá-la',t=>{
+  const sha='c'.repeat(40), c={plataforma:'claude',posicao:0,at:haMin(5)}
+  const b=bancada(t,[tarefa('a',{refs:{branch:'ramo-a',worktree:'copia-a',sha},colaboracao:[...aberta('a','chat-1'),
+    {...c,evento:'auditar',autor:'chat-1',chave:'p1',assunto:'Ver',sha,destino:{autor:'aud',plataforma:'claude'},prova:'s/1'},
+    {...c,evento:'responder',autor:'aud',chave:'p1',assunto:'Ver',sha,prova:'s/2'},
+    {...c,evento:'sugerir',autor:'aud',chave:'s1',assunto:'Mudar',parecer:'p1',revisao:1,tela:false,prova:'s/3'},
+    {...c,evento:'decidir',autor:'chat-1',chave:'s1',revisao:1,origem:'Operador',aprovada:true,executar:'claude',prova:'s/4'}]})])
+  const decidir=(prova,rc)=>b.colaborar('a',{evento:'decidir',autor:nova,plataforma:'codex',chave:'s1',revisao:1,origem:'Operador',aprovada:true,executar:'codex',prova},rc)
+  avisar(b); assumir(b); b.colaborar('a',{evento:'recursos',autor:nova,plataforma:'codex',arquivos:['docs/a'],modulos:['a'],prova:'r/2'})
+  decidir('s/6'); decidir('s/7',1)
+  b.colaborar('a',{evento:'executar',autor:nova,plataforma:'codex',chave:'s1',revisao:1,prova:'s/8'})
+  assert.equal(b.ler('a').colaboracao.filter(e=>e.evento==='decidir').length,2)
+})
+
+test('8.18 sem executor indicado a nova titular pode delegar a implementação',t=>{
+  const b=ativa(t); avisar(b); assumir(b)
+  assert.equal(b.ler('a').responsavel,nova)
+})
+
+test('8.18 confirmação já usada não serve a outra retomada comum',t=>{
+  const s={ultima:null,agentes:0,maquina:'outra',conferencia:'Conferido',confirmacao:'conf/1'}
+  const b=ativa(t), o=b.ler('b'); o.colaboracao.push({evento:'pedir',autor:'chat-9',plataforma:'claude',chave:'v',destino:{autor:'chat-9',plataforma:'claude'},motivo:'x',origem:'Operador',prova:'v/1',posicao:0,at:haMin(60)},
+    {evento:'retomar',autor:'chat-9',plataforma:'claude',chave:'v',sinais:s,prova:'v/2',posicao:0,at:haMin(50)}); b.salvar(o)
+  avisar(b,{imediato:undefined}); editar(b,o=>{ for(const e of o.eventos) e.at=haMin(40); o.colaboracao.at(-1).at=haMin(5) })
+  assert.match(assumir(b,{copia:undefined,sinais:s},1),/confirma/i)
+  assumir(b,{copia:undefined,sinais:{...s,confirmacao:'conf/2'}})
 })

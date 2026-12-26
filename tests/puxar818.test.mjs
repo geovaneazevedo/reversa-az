@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { aberta, haMin, pedido, tarefa } from './apoio817.mjs'
 import { remoto } from './remoto817.mjs'
 
-const ordem=(extra={})=>({autor:'chat-2',plataforma:'codex',pedido:pedido('chat-2/assuma'),conferencia:'Pedido claro no chat',...extra})
+const ordem=(extra={})=>({autor:'chat-2',plataforma:'codex',pedido:pedido('chat-2/assuma'),conferencia:'Pedido claro no chat',de:'chat-1',...extra})
 // A tarefa "a" tem uma cópia real, com trabalho salvo e não salvo.
 function cena(t,{pasta='trabalho',ramo='claude/cotacao',objetivo='Página da cotação por blocos'}={}) {
   const r=remoto(t), onde=join(r.dir,pasta)
@@ -115,7 +115,7 @@ const outraAssume=c=>{ const o=c.ler('a'); o.colaboracao[0].autor='chat-3'; c.gr
 
 test('8.18 outra conversa que assume no meio interrompe a troca',async t=>{
   const c=cena(t), { puxar }=await direto()
-  await assert.rejects(puxar({cwd:c.cwd,id:'a',...ordem({copia:c.destino}),aoLer:vez=>vez===1&&outraAssume(c)}),/mudou de conversa/i)
+  await assert.rejects(puxar({cwd:c.cwd,id:'a',...ordem({copia:c.destino}),aoLer:vez=>vez===1&&outraAssume(c)}),/com quem/i)
   assert.equal(c.ler('a').colaboracao[0].autor,'chat-3'); assert.equal(existsSync(c.destino.pasta),false)
 })
 
@@ -153,4 +153,47 @@ test('8.18 nome com espaço no começo vai inteiro e expressão de ramo é recus
   assert.equal(readFileSync(join(c.destino.pasta,' inicio.txt'),'utf8'),'x\n')
   c.la('commit','-q','--allow-empty','-m','mais')
   assert.throws(()=>copiar(c.cwd,c.cwd,{id:'a',pasta:join(c.dir,'nada'),ramo:'claude/cotacao~1'},{pasta:join(c.dir,'n2'),ramo:'codex/n2'}),/encontrados/)
+})
+
+test('8.18 titular diferente da mostrada ao operador interrompe a troca',t=>{
+  const c=cena(t), antes=c.ponta()
+  for(const de of [undefined,'chat-7']) { const r=c.cli(['a'],ordem({de,copia:c.destino})); assert.equal(r.rc,1); assert.match(r.erro,/com quem/i) }
+  assert.equal(c.ponta(),antes)
+})
+
+test('8.18 ramo publicado mais novo vence o local e o ponto da conversa anterior não é usado',async t=>{
+  const c=cena(t), { copiar }=await direto()
+  c.la('push','-q','origin','claude/cotacao'); const velho=c.la('rev-parse','HEAD')
+  c.la('commit','-q','--allow-empty','-m','novo'); const novo=c.la('rev-parse','HEAD'); c.la('push','-q','origin','claude/cotacao'); c.la('reset','-q','--hard',velho); c.la('checkout','-q','--detach')
+  const nada=join(c.dir,'nada')
+  const r=copiar(c.cwd,c.cwd,{id:'a',pasta:nada,ramo:'claude/cotacao'},c.destino); assert.equal(r.base,novo)
+  c.git('branch','-f','claude/cotacao',c.git('commit-tree',velho+'^{tree}','-p',velho,'-m','divergiu'))
+  assert.throws(()=>copiar(c.cwd,c.cwd,{id:'a',pasta:nada,ramo:'claude/cotacao'},{pasta:join(c.dir,'n3'),ramo:'codex/n3'}),/divergiram/)
+})
+
+test('8.18 ponto anterior a outra retomada não indica a pasta',t=>{
+  const c=cena(t), o=c.ler('a')
+  const r=(extra)=>({autor:'exec-a',etapa:'requirements',acao:'req-a',proxima:'x',...extra})
+  o.eventos=[r({tipo:'reserva',autor:'chat-1',skill:'reversa-requirements',base:null,executor:'exec-a',plataforma:'claude',modo:'subagentes',modelo:'demo',natureza:'rotina',esforco:'medio',at:haMin(50),acesso:{turno:'t',area:c.onde,escrita:true,git:true,testes:true,prova:'ac'}}),
+    r({tipo:'relato',skill:'reversa-requirements',base:null,sha:null,situacao:'progresso',prova:'pg',at:haMin(45),ponto:{feito:'x',falta:'y',decisoes:'Nenhuma',pasta:c.onde,ramo:'claude/cotacao',commit:null}}),
+    r({tipo:'cancelamento',autor:'chat-1',prova:'cx',at:haMin(44)})]
+  c.gravar('a',o); assert.equal(c.cli(['--tarefa','a']).saida.pontoVigente.pasta,c.onde)
+  o.colaboracao.push({evento:'pedir',autor:'chat-9',plataforma:'claude',chave:'v',destino:{autor:'chat-9',plataforma:'claude'},motivo:'x',origem:'Operador',prova:'v/1',posicao:3,at:haMin(40)},
+    {evento:'retomar',autor:'chat-9',plataforma:'claude',chave:'v',sinais:{ultima:null,agentes:0,maquina:'outra',conferencia:'ok',confirmacao:'cf/1'},prova:'v/2',posicao:3,at:haMin(30)})
+  c.gravar('a',o); assert.equal(c.cli(['--tarefa','a']).saida.pontoVigente,undefined)
+})
+
+test('8.18 operação do Git parada sem conflito também não entra na cópia',async t=>{
+  const c=cena(t), { copiar }=await direto(); sujar(c); mkdirSync(c.la('rev-parse','--path-format=absolute','--git-path','rebase-apply'))
+  const r=copiar(c.cwd,c.cwd,{id:'a',pasta:c.onde,ramo:'claude/cotacao'},c.destino)
+  assert.equal(r.naoSalvos,null); assert.match(r.aviso,/pela metade/)
+})
+
+test('8.18 cópia parcial é completada sem tocar em trabalho novo',t=>{
+  const c=cena(t); sujar(c); c.cli(['a'],ordem({copia:c.destino})); const n=f=>join(c.destino.pasta,f)
+  rmSync(n('novo.txt')); writeFileSync(n('muda.txt'),'um\n')
+  let r=c.cli(['--copiar','a','chat-2']); assert.equal(r.rc,0,r.erro); assert.equal(r.saida.situacao,'pronta')
+  assert.equal(readFileSync(n('novo.txt'),'utf8'),'novo\n'); assert.equal(readFileSync(n('muda.txt'),'utf8'),'dois\n')
+  writeFileSync(n('muda.txt'),'meu\n')
+  r=c.cli(['--copiar','a','chat-2']); assert.equal(r.rc,2); assert.equal(readFileSync(n('muda.txt'),'utf8'),'meu\n')
 })

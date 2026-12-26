@@ -49,7 +49,10 @@ export function projeto(fila) {
 // Tudo o que outra conversa precisa ver antes de pedir a troca ao operador.
 function detalhar(fila, item) {
   const { tarefa: t, atual } = item, titular = atual.colaboracao?.titular ?? titularLegada(t);
-  return { ...resumir(item), versao: item.versao, plataforma: titular?.plataforma, pasta: t.refs.worktree, ramo: t.refs.branch, sha: t.refs.sha,
+  // Um ponto anterior à última mudança de titular descreve a pasta de outra conversa.
+  const troca = t.colaboracao?.findLast(e => ["retomar", "confirmar", "assumir"].includes(e.evento));
+  const vigente = t.eventos.findLast((e, i) => e.ponto && i >= (troca?.posicao ?? 0))?.ponto;
+  return { ...resumir(item), pontoVigente: vigente, versao: item.versao, plataforma: titular?.plataforma, pasta: t.refs.worktree, ramo: t.refs.branch, sha: t.refs.sha,
     acoes: atual.retomada.map(r => ({ etapa: r.etapa, acao: r.acao, executor: r.executor, situacao: r.situacao, desde: r.at })),
     decisoes: t.decisoes, copia: t.colaboracao?.findLast(e => e.copia)?.copia, plano: atual.continuidade?.plano, versaoPlano: atual.continuidade?.versao,
     espera: atual.estado === "concluida" ? undefined : exigirV8().esperaDaTroca(t, atual, fila.revisoes) };

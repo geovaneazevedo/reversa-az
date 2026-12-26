@@ -561,3 +561,8 @@ test('8.18 tentativa da CLI sem desfecho segura a troca imediata',t=>{
   b.monitor={revisoes:{[hash(JSON.stringify(['a','rev']))]:Date.now()-60000}}; assert.match(assumir(1),/ainda não terminou/i)
   b.monitor={revisoes:{}}; assumir()
 })
+
+test('8.18 conexão que cai depois do envio pede conferência antes de repetir',async t=>{
+  const r=remoto(t); r.gravar('a',tarefa('a',{colaboracao:aberta('a','chat-1')}))
+  await assert.rejects(publicar({cwd:r.cwd,id:'a',ops:[reserva('a')],comum,depoisDeEnviar:()=>r.git('remote','set-url','origin',join(r.dir,'sem-rede'))}),/Gravação não confirmada/)
+})

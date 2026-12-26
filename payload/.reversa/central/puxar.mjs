@@ -122,13 +122,20 @@ function origemDaCopia(cwd, raiz, t) {
     .map(([p, r]) => [p, nomeDoRamo(r)]).filter(([, r]) => r);
   const aviso = "A pasta antiga não está neste computador ou não está no ramo da tarefa. O que não foi salvo nela não veio";
   // O último ponto é mais recente que o ramo de abertura. Em cada ramo, a pasta vem antes do que está salvo.
+  const ponto = t.pontoVigente, juntar = (...a) => a.filter(Boolean).join(". ") || undefined;
   for (const ramo of new Set(lugares.map(l => l[1]))) {
-    for (const [p, r] of lugares) {
+    // Sem o ramo do último ponto, só vale o que está salvo no de abertura. As mudanças soltas de lá são de antes.
+    const antigo = ponto?.ramo && nomeDoRamo(ponto.ramo) !== ramo && "O ramo do último ponto, " + ponto.ramo + ", não foi encontrado. A cópia usou " + ramo + ", que pode estar desatualizado";
+    for (const [p, r] of antigo ? [] : lugares) {
       const pasta = resolve(raiz, p);
-      if (r === ramo && existsSync(pasta) && comum(pasta) === casa && tentar(pasta, ["branch", "--show-current"]) === ramo) return pastaSalva(cwd, t.id, pasta, ramo);
+      if (r === ramo && existsSync(pasta) && comum(pasta) === casa && tentar(pasta, ["branch", "--show-current"]) === ramo) {
+        const o = pastaSalva(cwd, t.id, pasta, ramo);
+        return { ...o, aviso: juntar(ponto?.pasta && real(resolve(raiz, ponto.pasta)) !== real(pasta) &&
+          "O último ponto indicava a pasta " + ponto.pasta + ", que não foi usada. Confira se esta cópia está atualizada", o.aviso) };
+      }
     }
     const o = ramoSalvo(cwd, t.id, ramo);
-    if (o) return { base: o.base, aviso: aviso + (o.aviso ?? "") };
+    if (o) return { base: o.base, aviso: juntar(antigo, aviso + (o.aviso ?? "")) };
   }
   const sha = /^[0-9a-f]{40}$/.test(t.sha ?? "") && tentar(cwd, ["rev-parse", "--verify", "-q", t.sha + "^{commit}"]);
   if (sha) return { base: sha, aviso };

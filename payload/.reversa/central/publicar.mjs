@@ -160,7 +160,7 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, consulta, 
         } catch (erro) { recusa = String(erro.saida ?? "") + String(erro.erros ?? ""); }
         await depoisDeEnviar?.();
         // A releitura decide, inclusive quando a conexão cai depois do envio.
-        const ponta = await buscar();
+        const ponta = await buscar().catch(cause => { throw Error("Gravação não confirmada. Confira o acesso e o registro remoto antes de repetir", { cause }); });
         const entrou = await git(["merge-base", "--is-ancestor", filho, ponta]).then(() => true, () => false);
         if (entrou) return { sha: filho, tentativas,
           vigente: await str(["rev-parse", ponta + ":" + caminho]) === novo, versao: atual(), impedida, estado };

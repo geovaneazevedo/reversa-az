@@ -301,3 +301,12 @@ test('8.18 configuração escondida que já estava preparada no Git também não
   assert.equal(readFileSync(n('muda.txt'),'utf8'),'um\n'); assert.equal(existsSync(n('c1')),false); assert.equal(readFileSync(n('some.txt'),'utf8'),'trabalho\n')
   assert.match(r.aviso,/c1.*e mais 2/); assert.match(c.la('diff','--cached','--name-only'),/muda\.txt/); assert.match(c.la('ls-files','-v','muda.txt'),/^h /)
 })
+
+test('8.18 lugar do último ponto que não está aqui é avisado e não mistura alterações antigas',async t=>{
+  const c=cena(t), { copiar }=await direto(), nada=join(c.dir,'nada'), n=(p,f)=>readFileSync(join(p,f),'utf8'); writeFileSync(join(c.onde,'muda.txt'),'velho\n')
+  const a=ramo=>({id:'a',pasta:c.onde,ramo:'claude/cotacao',pontoVigente:{pasta:nada,ramo,commit:null}})
+  let r=copiar(c.cwd,c.cwd,a('outro'),c.destino); assert.equal(n(c.destino.pasta,'muda.txt'),'um\n'); assert.match(r.aviso,/último ponto.*outro/)
+  const d={pasta:join(c.dir,'n2'),ramo:'codex/n2'}; r=copiar(c.cwd,c.cwd,a('claude/cotacao'),d)
+  assert.equal(n(d.pasta,'muda.txt'),'velho\n'); assert.ok(r.aviso.includes(nada))
+  r=copiar(c.cwd,c.cwd,{...a('claude/cotacao'),pontoVigente:{pasta:c.onde,ramo:'claude/cotacao',commit:null}},{pasta:join(c.dir,'n3'),ramo:'codex/n3'}); assert.equal(r.aviso,undefined)
+})

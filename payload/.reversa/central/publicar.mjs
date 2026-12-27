@@ -83,15 +83,15 @@ export async function publicar({ cwd = process.cwd(), id, ops, comum, consulta, 
         return [nome, bytes];
       });
     }
-    // Tentativas da CLI de revisão: as ainda sem desfecho, com o horário de início, e as que o monitor entregou.
+    // Tentativas sem desfecho com o marco para retomada e as já entregues.
     async function revisoesDaCLI(pai) {
       const linhas = (await git(["ls-tree", "-r", "-z", "--full-tree", pai, MONITOR])).toString().split("\0").filter(Boolean).map(linha => {
         const [, sha, nome] = /^100644 blob ([0-9a-f]{40})\t\.reversa\/monitor\/(.+)$/s.exec(linha) ?? [];
         if (!sha) throw Error("Registro de tentativa irregular no monitor. Concilie antes de prosseguir");
         return [sha, nome];
       });
-      const { reservas, finais } = conferirTentativas((await lerBlobs(linhas)).map(([nome, bytes]) => [nome, lerJson(bytes)]));
-      return { revisoes: Object.fromEntries([...reservas].filter(([codigo]) => !finais.has(codigo)).map(([codigo, r]) => [codigo, r.inicio])),
+      const { revisoes, finais } = conferirTentativas((await lerBlobs(linhas)).map(([nome, bytes]) => [nome, lerJson(bytes)]));
+      return { revisoes,
         entregues: [...finais.values()].filter(r => r.estado === "entregue").map(r => r.codigo) };
     }
     const caminho = BASE + id + ".json";

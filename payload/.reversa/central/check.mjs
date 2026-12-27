@@ -248,8 +248,13 @@ function orientar(fila, sessao, tarefas, proxima, pausa) {
           if (atual.titulares[r.acao] !== sessao.autor) continue;
           if (r.situacao === "entrega" && r.sha === t.refs.sha)
             retornos.push({ id, etapa: r.etapa, acao: r.acao });
-          else if (r.situacao !== "entrega" && ["revisao", "ci"].includes(r.etapa) && agora - Date.parse(r.at) >= 900000)
+          else if (r.situacao !== "entrega" && ["revisao", "ci"].includes(r.etapa) && agora - Date.parse(r.at) >= 900000) {
+            const v = atual.colaboracao;
+            const pedido = r.etapa === "revisao" && v?.pedidos.find(p => p.acao === r.acao);
+            const rota = pedido && exigirV8().rotaTecnica(id, v, pedido);
+            if (rota && agora - fila.revisoes?.[rota.codigo] < 900000) continue;
             alertas.push({ id, etapa: r.etapa, motivo: r.etapa === "ci" ? "conferir-ci" : "conferir-monitor" });
+          }
         }
       }
       // Lembrete, sem bloqueio: outra conversa só continua o que estiver escrito.
@@ -297,6 +302,7 @@ export function consultarFila(op, ciclo, posicao) {
   } else planos.set(op.plano, op.versao);
   const sessao = validarSessao(op, planos);
   const fila = posicao ?? lerFila(op.fila, check);
+  if (!posicao) fila.revisoes = op.fila.revisoes;
   const { capacidade } = op;
   if (![capacidade?.desenvolvimento, capacidade?.auditoria].every(n => Number.isSafeInteger(n) && n >= 0))
     throw Error("Informe as vagas locais disponíveis");

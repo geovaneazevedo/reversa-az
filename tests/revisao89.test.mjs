@@ -61,7 +61,7 @@ function tarefa(base, sha, agora, plataforma) {
     continuidade: { ...plano, prioridade: 1, prova: 'demo/plano-inicial', historico: [] } }
 }
 
-async function fixture(t, plataforma = 'codex') {
+async function fixture(t, plataforma = 'codex', extras = {}) {
   const root = mkdtempSync(join(tmpdir(), 'az89-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const cwd = join(root, 'client'), local = join(root, 'bare')
@@ -81,10 +81,12 @@ async function fixture(t, plataforma = 'codex') {
   writeFileSync(join(cwd, 'catalog.ts'), 'export const available = (stock: number) => stock >= 0\n')
   const base = commit('base')
   writeFileSync(join(cwd, 'catalog.ts'), 'export const available = (stock: number) => stock > 0\n')
+  for (const [nome, texto] of Object.entries(extras)) writeFileSync(join(cwd, nome), texto)
   const sha = commit('candidato')
   git('push', '-q', 'origin', 'HEAD')
   const agora = Date.now()
   const original = tarefa(base, sha, agora, plataforma)
+  original.colaboracao[0].arquivos.push(...Object.keys(extras))
   assert.equal(check(original).seguinte, 'revisao')
   const chamadas = []
   const run = (op = {}) => monitor({ cwd, local, agora, repo: 'demo/project', disponivel: () => true,
@@ -103,6 +105,7 @@ async function fixture(t, plataforma = 'codex') {
     assert.equal(avisos.length, 1)
     const { id, chave, pedido, digest } = avisos[0]
     assert.match(pedido, /^[a-f0-9]{64}$/)
+    if (escolhas.somenteAviso) return avisos[0]
     assert.match(digest, /^[a-f0-9]{64}$/)
     await run()
     assert.deepEqual(chamadas, [])
@@ -128,6 +131,193 @@ async function fixture(t, plataforma = 'codex') {
   }
   return { cwd,git,remote:local,run, publicar, ler, conferir, agora, chamadas, original }
 }
+
+const volume = '// descrição do estoque e das regras do catálogo\n'.repeat(5400)
+test('8.20 reserva o custo de todas as partes, exige teto e confere o conjunto', async t => {
+  const f = await fixture(t, 'codex', {'estoque.ts': volume, 'vendas.ts': volume})
+  const a = await f.publicar(false, {somenteAviso:true})
+  assert.equal(a.faixa, 'dividida')
+  assert.equal(a.chamadas, 3)
+  const { id, chave, pedido, digest } = a
+  const op = { modo:'autorizar', id, chave, pedido, digest }
+  await assert.rejects(f.run(op))
+  await assert.rejects(f.run({...op, maxChamadas:2}))
+  await f.run({modo:'configurar',limite:2})
+  assert.equal((await f.run({...op,maxChamadas:3})).avisos[0].estado,'limite')
+  assert.equal(f.chamadas.length,0)
+  await f.run({modo:'configurar',limite:3})
+  const entradas = []
+  const r = await f.run({modelo:async ({conteudo,informarUso,informarModelo})=>{
+    if (!entradas.length) informarModelo('claude-sonnet-4-6')
+    const dados=JSON.parse(conteudo)
+    entradas.push(dados)
+    informarUso({input_tokens:123,output_tokens:10, texto:'descartar'})
+    return {veredito:'aprovado',assunto:dados.diff?.includes('vendas.ts') ? assunto.replace('catalog.ts','vendas.ts') : assunto}
+  }})
+  assert.equal(r.estado,'entregue')
+  assert.equal(r.usadas,3)
+  assert.equal(r.modeloConfirmado,null)
+  assert.equal(registroFinal(f).modeloConfirmado,null)
+  assert.equal((await f.run({modo:'status'})).usadas,3)
+  assert.equal(entradas.length,3)
+  assert.equal(entradas[2].partes.length,2)
+  assert.ok(entradas[1].diff.includes('vendas.ts'))
+  assert.equal(entradas.slice(0,2).map(d=>d.diff).join('').split('descrição').length-1,10800)
+  assert.equal(r.metricas.uso.length,3)
+  assert.equal(r.metricas.registrado,true)
+  assert.equal(r.metricas.esperaMs,0)
+  const pasta=join(f.cwd,'.git','az-monitor')
+  const logs=readdirSync(pasta).filter(p=>p.endsWith('.metricas.json')).map(p=>readFileSync(join(pasta,p),'utf8'))
+  assert.ok(logs.some(l=>JSON.parse(l).estado==='limite'))
+  assert.ok(logs.some(l=>JSON.parse(l).uso.length===3))
+  assert.ok(logs.every(l=>!l.includes('descartar') && !l.includes('catalog.ts') && !l.includes('catálogo')))
+  assert.deepEqual(r.metricas.uso[0],{input_tokens:123,output_tokens:10})
+  f.conferir()
+})
+
+test('8.20 série ativa estende prazos, confirma todas as chamadas e não registra bloqueio falso',async t=>{
+  const f=await fixture(t,'codex',{'estoque.ts':volume,'vendas.ts':volume})
+  let consultas=0, durante, depois
+  const r=await f.publicar(true,{maxChamadas:3,modelo:async ({conteudo,informarModelo})=>{
+    if(!consultas++){
+      durante=await f.run({agora:f.agora+330000})
+      depois=await f.run({modo:'status',agora:f.agora+960000})
+    }
+    informarModelo('claude-sonnet-4-6')
+    return {veredito:'aprovado',assunto:JSON.parse(conteudo).diff?.includes('vendas.ts') ? assunto.replace('catalog.ts','vendas.ts') : assunto}
+  }})
+  assert.equal(durante.avisos[0].estado,'iniciada')
+  assert.equal(durante.avisos[0].prazo,0)
+  assert.equal(durante.avisos[0].registrado,undefined)
+  assert.equal(depois.avisos[0].estado,'reconciliar')
+  assert.deepEqual(depois.continuidade,[])
+  assert.ok(depois.avisos[0].prazo<15)
+  assert.equal(consultas,3)
+  assert.equal(r.modeloConfirmado,'claude-sonnet-4-6')
+  f.conferir()
+})
+
+for(const interromper of [false,true]) test('8.20 série com modelos diferentes preserva reprovação e exige conciliação'+(interromper?' após retomada':''), async t=>{
+  const f=await fixture(t,'codex',{'estoque.ts':volume,'vendas.ts':volume})
+  let n=0
+  let r=await f.publicar(true,{maxChamadas:3,modelo:async ({informarModelo})=>{
+    n++
+    if(n===1){
+      informarModelo('claude-sonnet-4-6')
+      return {veredito:'aprovado',assunto}
+    }
+    informarModelo('claude-opus-4-6')
+    if(interromper) await f.run({modo:'pausar'})
+    return {veredito:'reprovado',assunto:'O limite de estoque em vendas.ts deixou de considerar a reserva.'}
+  }})
+  assert.equal(n,2)
+  if(interromper){
+    assert.equal(r.estado,'reconciliar')
+    const pasta=join(f.cwd,'.git','az-monitor')
+    const salvo=JSON.parse(readFileSync(join(pasta,readdirSync(pasta).find(p=>p.endsWith('.retorno')))))
+    assert.equal(salvo.modeloConfirmado,null)
+    assert.equal(salvo.divergenciaModelo,true)
+    await f.run({modo:'retomar'})
+    r=await f.run()
+  }
+  assert.equal(r.estado,'reconciliar')
+  assert.equal(r.categoria,'AZ_MODELO')
+  assert.equal(r.modeloConfirmado,null)
+  const fim=registroFinal(f)
+  assert.equal(fim.estado,'entregue')
+  assert.equal(fim.modeloConfirmado,null)
+  assert.equal(fim.divergenciaModelo,true)
+  assert.equal(fim.categoria,'AZ_MODELO')
+  f.conferir('reprovado')
+  await f.run()
+  assert.equal(f.chamadas.length,0)
+})
+
+test('8.20 pacote intermediário exige autorização e não repete falha', async t => {
+  const f=await fixture(t,'codex',{'estoque.ts':volume})
+  const a=await f.publicar(false,{somenteAviso:true})
+  assert.equal(a.faixa,'ampliada')
+  const {id,chave,pedido,digest}=a
+  const op={modo:'autorizar',id,chave,pedido,digest}
+  await assert.rejects(f.run(op))
+  const r=await f.run({...op,maxChamadas:1,modelo:async()=>{throw Error()}})
+  assert.equal(r.estado,'reconciliar')
+  assert.equal((await f.run()).avisos[0].estado,'reconciliar')
+  assert.equal(f.chamadas.length,0)
+})
+
+test('8.20 pausa após uma parte impede o restante e a entrega parcial', async t => {
+  const f=await fixture(t,'codex',{'estoque.ts':volume,'vendas.ts':volume})
+  let n=0
+  const r=await f.publicar(true,{maxChamadas:3,modelo:async()=>{
+    n++
+    await f.run({modo:'pausar'})
+    return {veredito:'aprovado',assunto}
+  }})
+  assert.equal(n,1)
+  assert.equal(r.estado,'reconciliar')
+  assert.deepEqual(r.metricas.uso,[null])
+  assert.equal(r.metricas.motivo,'AZ_PAUSA')
+  await f.run({modo:'retomar'})
+  await f.run()
+  assert.equal(f.chamadas.length,0)
+  assert.ok(!f.ler().colaboracao.some(e=>e.evento==='responder'))
+})
+
+test('8.20 política local não substitui aprovação nem permite repetir tentativa', async t => {
+  const f=await fixture(t)
+  const r=await f.publicar(false,{maxChamadas:1})
+  assert.equal(r.avisos[0].estado,'login-pendente')
+  assert.ok(!r.avisos[0].revisaoLocal)
+  await f.run({modo:'politica',revisaoLocal:'permitir'})
+  const aviso=(await f.run({disponivel:()=>false})).avisos[0]
+  assert.equal(aviso.revisaoLocal.exigeCancelamento,true)
+  assert.equal(f.chamadas.length,0)
+  const falha=await f.run({modelo:async()=>{throw Error()}})
+  assert.equal(falha.estado,'reconciliar')
+  assert.ok(!(await f.run()).avisos[0].revisaoLocal)
+  assert.equal(f.chamadas.length,0)
+})
+
+test('8.20 não começa se a última parte contém dado protegido', async t => {
+  const f=await fixture(t,'codex',{'estoque.ts':volume,'vendas.ts':volume+'// cliente@demo.invalid\n'})
+  await f.run({modo:'politica',revisaoLocal:'permitir'})
+  const a=await f.publicar(false,{somenteAviso:true})
+  assert.equal(a.estado,'manual')
+  assert.equal(a.bloqueio,'AZ_FILTRO')
+  assert.ok(!a.revisaoLocal && !a.digest)
+  assert.equal((await f.run()).avisos[0].bloqueio,'AZ_FILTRO')
+  assert.equal(f.chamadas.length,0)
+})
+
+test('8.20 bloco indivisível só permite encaminhamento local com política explícita', async t => {
+  const f=await fixture(t,'codex',{'estoque.ts':volume.repeat(2)})
+  const a=await f.publicar(false,{somenteAviso:true})
+  assert.equal(a.bloqueio,'AZ_TAMANHO')
+  assert.ok(!a.revisaoLocal)
+  await f.run({modo:'politica',revisaoLocal:'permitir'})
+  const b=(await f.run()).avisos[0]
+  assert.equal(b.revisaoLocal.sha,f.original.refs.sha)
+  assert.equal(b.revisaoLocal.escrita,false)
+  assert.equal(f.chamadas.length,0)
+  const op={modo:'encaminhar',id:b.id,chave:b.chave,pedido:b.pedido,sha:b.revisaoLocal.sha,autor:'titular'}
+  await assert.rejects(f.run(op))
+  await f.run({modo:'pausar'})
+  await assert.rejects(f.run({...op,autor:'outra'}))
+  await assert.rejects(f.run({...op,sha:'a'.repeat(40)}))
+  await f.run({modo:'politica',revisaoLocal:'desativar'})
+  await assert.rejects(f.run(op))
+  await f.run({modo:'politica',revisaoLocal:'permitir'})
+  const r=await f.run(op)
+  assert.equal(r.estado,'aguarda-substituicao')
+  assert.equal(f.ler().eventos.at(-1).tipo,'cancelamento')
+  assert.equal(check(f.ler()).seguinte,'revisao')
+  assert.ok(!f.ler().colaboracao.some(e=>e.evento==='responder'))
+  await assert.rejects(f.run(op))
+  await f.run({modo:'retomar'})
+  assert.deepEqual((await f.run()).avisos,[])
+  assert.equal(f.chamadas.length,0)
+})
 
 test('limite diário começa em três e só passa a vinte após configuração explícita', async t => {
   const f = await fixture(t)

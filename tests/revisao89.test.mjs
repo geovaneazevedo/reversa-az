@@ -147,7 +147,8 @@ test('8.20 reserva o custo de todas as partes, exige teto e confere o conjunto',
   assert.equal(f.chamadas.length,0)
   await f.run({modo:'configurar',limite:3})
   const entradas = []
-  const r = await f.run({modelo:async ({conteudo,informarUso})=>{
+  const r = await f.run({modelo:async ({conteudo,informarUso,informarModelo})=>{
+    if (!entradas.length) informarModelo('claude-sonnet-4-6')
     const dados=JSON.parse(conteudo)
     entradas.push(dados)
     informarUso({input_tokens:123,output_tokens:10, texto:'descartar'})
@@ -155,6 +156,8 @@ test('8.20 reserva o custo de todas as partes, exige teto e confere o conjunto',
   }})
   assert.equal(r.estado,'entregue')
   assert.equal(r.usadas,3)
+  assert.equal(r.modeloConfirmado,null)
+  assert.equal(registroFinal(f).modeloConfirmado,null)
   assert.equal((await f.run({modo:'status'})).usadas,3)
   assert.equal(entradas.length,3)
   assert.equal(entradas[2].partes.length,2)
@@ -169,6 +172,28 @@ test('8.20 reserva o custo de todas as partes, exige teto e confere o conjunto',
   assert.ok(logs.some(l=>JSON.parse(l).uso.length===3))
   assert.ok(logs.every(l=>!l.includes('descartar') && !l.includes('catalog.ts') && !l.includes('catálogo')))
   assert.deepEqual(r.metricas.uso[0],{input_tokens:123,output_tokens:10})
+  f.conferir()
+})
+
+test('8.20 série ativa estende prazos, confirma todas as chamadas e não registra bloqueio falso',async t=>{
+  const f=await fixture(t,'codex',{'estoque.ts':volume,'vendas.ts':volume})
+  let consultas=0, durante, depois
+  const r=await f.publicar(true,{maxChamadas:3,modelo:async ({conteudo,informarModelo})=>{
+    if(!consultas++){
+      durante=await f.run({agora:f.agora+330000})
+      depois=await f.run({modo:'status',agora:f.agora+960000})
+    }
+    informarModelo('claude-sonnet-4-6')
+    return {veredito:'aprovado',assunto:JSON.parse(conteudo).diff?.includes('vendas.ts') ? assunto.replace('catalog.ts','vendas.ts') : assunto}
+  }})
+  assert.equal(durante.avisos[0].estado,'iniciada')
+  assert.equal(durante.avisos[0].prazo,0)
+  assert.equal(durante.avisos[0].registrado,undefined)
+  assert.equal(depois.avisos[0].estado,'reconciliar')
+  assert.deepEqual(depois.continuidade,[])
+  assert.ok(depois.avisos[0].prazo<15)
+  assert.equal(consultas,3)
+  assert.equal(r.modeloConfirmado,'claude-sonnet-4-6')
   f.conferir()
 })
 
@@ -196,6 +221,7 @@ test('8.20 pausa após uma parte impede o restante e a entrega parcial', async t
   assert.equal(n,1)
   assert.equal(r.estado,'reconciliar')
   assert.deepEqual(r.metricas.uso,[null])
+  assert.equal(r.metricas.motivo,'AZ_PAUSA')
   await f.run({modo:'retomar'})
   await f.run()
   assert.equal(f.chamadas.length,0)

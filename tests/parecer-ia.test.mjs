@@ -230,7 +230,10 @@ test("8.20 Codex recebe as duas partes e a conferência global por stdin", async
   const cli=simular(t,"codex","frete.js");
   cli.saida=codex(mensagem(JSON.stringify(evidencia))).replace('"turn.completed"', '"turn.completed","usage":{"input_tokens":42,"private":"x"}');
   const usos=[];
-  const r=await revisarPlano(duasPartes(),{plataforma:"codex",informarUso:u=>usos.push(u)},()=>{});
+  const orientacoes=["Parte 1 de 2","Parte 2 de 2","Conferência global"];
+  const r=await revisarPlano(duasPartes(),{plataforma:"codex",informarUso:u=>usos.push(u)},()=>{
+    cli.script='if(!s.includes('+JSON.stringify(orientacoes.shift())+'))process.exit(3);console.log('+JSON.stringify(cli.saida)+')';
+  });
   assert.deepEqual(r,evidencia);
   assert.deepEqual(usos,Array(3).fill({input_tokens:42}));
   assert.equal(cli.chamadas.length,3);

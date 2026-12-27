@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { relative } from "node:path";
 import { check, consultarFila, leituraIndividual, tempos } from "./check.mjs";
-import { candidato, idPattern, lerJson, validarRegistros } from "./rito.mjs";
+import { candidato, conferirTentativas, idPattern, lerJson, validarRegistros } from "./rito.mjs";
 
 const ambiente = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
 function git(args, input) {
@@ -17,7 +17,7 @@ function conferirPai(pai) {
     throw Error("posição");
 }
 
-function lerPosicao(pai) {
+function lerPosicao(pai, ciclo) {
   conferirPai(pai);
   const arvore = git(["ls-tree", "-z", pai + ":.reversa/central"]);
   const registros = [], arquivos = Object.create(null), vistos = new Set();
@@ -36,19 +36,31 @@ function lerPosicao(pai) {
     arquivos[id] = sha;
   }
   if (!registros.length) throw Error();
-  const entrada = registros.map(nome => arquivos[nome.slice(0, -5)] + "\n").join("");
+  const tentativas = [];
+  if (ciclo) {
+    const arvoreMonitor = git(["ls-tree", "-r", "-z", "--full-tree", pai, ".reversa/monitor/"]);
+    for (const linha of arvoreMonitor.toString().split("\0")) {
+      if (!linha) continue;
+      const m = /^100644 blob ([0-9a-f]{40})\t\.reversa\/monitor\/([0-9a-f]{64}(?:\.fim)?\.json)$/.exec(linha);
+      if (!m) throw Error();
+      tentativas.push([m[2],m[1]]);
+    }
+  }
+  const entrada = [...registros.map(nome=>arquivos[nome.slice(0,-5)]), ...tentativas.map(([,sha])=>sha)].join("\n") + "\n";
   const bytes = git(["cat-file", "--batch"], entrada);
   let inicio = 0;
-  const fila = validarRegistros(registros, arquivos, check, nome => {
+  function ler(sha) {
     const fim = bytes.indexOf(10, inicio);
     if (fim < 0) throw Error();
     const header = /^([0-9a-f]{40}) blob (\d+)$/.exec(bytes.toString("ascii", inicio, fim));
-    if (!header || header[1] !== arquivos[nome.slice(0, -5)]) throw Error();
+    if (!header || header[1] !== sha) throw Error();
     const proximo = fim + 1 + Number(header[2]);
     if (bytes[proximo] !== 10) throw Error();
     inicio = proximo + 1;
     return bytes.subarray(fim + 1, proximo);
-  });
+  }
+  const fila = validarRegistros(registros, arquivos, check, nome => ler(arquivos[nome.slice(0, -5)]));
+  if (ciclo) fila.revisoes = conferirTentativas(tentativas.map(([nome,sha])=>[nome,lerJson(ler(sha))])).revisoes;
   if (inicio !== bytes.length) throw Error();
   return fila;
 }
@@ -59,9 +71,10 @@ try {
   const id = args[medir ? 1 : 0];
   const op = lerJson(readFileSync(0, "utf8"));
   if (args.length !== (medir ? 2 : 1) || op.fila !== undefined) throw Error();
-  const fila = lerPosicao(op.pai);
+  const ciclo = !medir && ["--ciclo", "--parar"].includes(id);
+  const fila = lerPosicao(op.pai,ciclo);
   let resultado;
-  if (!medir && ["--ciclo", "--parar"].includes(id)) {
+  if (ciclo) {
     resultado = consultarFila(op, true, fila);
     if (id === "--parar" && !resultado.ciclo.podeParar) process.exitCode = 3;
     else if (!resultado.recomendacao) process.exitCode = 2;

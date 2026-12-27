@@ -278,6 +278,12 @@ export const filaInicial = ({ commit, arvore, marcador }) => /^tree [a-f0-9]{40}
   /^100644 blob [a-f0-9]{40}\t\.reversa\/central\/README\.md\n$/.test(arvore) &&
   ["AZ", "Pro"].some(edicao => marcador === "# Central Reversa " + edicao + "\n\nCoordenação exclusiva deste projeto.\n");
 
+// O início real continua valendo para orçamento e métricas. Para alertas e
+// retomada, reserve 120 s de CLI e 60 s de conferência por chamada adicional.
+export function marcoTentativa(r) {
+  return r.inicio + ((r.unidades ?? 1) - 1) * 180000;
+}
+
 // Pares [arquivo, registro] da pasta do monitor. Só um desfecho da mesma tentativa a encerra.
 export function conferirTentativas(registros) {
   const exigir = ok => { if (!ok) throw Error("Registro de tentativa irregular no monitor. Concilie antes de prosseguir"); };
@@ -298,7 +304,9 @@ export function conferirTentativas(registros) {
     const r = reservas.get(codigo);
     exigir(r?.nonce === fim.nonce && r.inicio === fim.inicio && r.pedido === fim.pedido && r.unidades === fim.unidades);
   }
-  return { reservas, finais };
+  const revisoes = Object.fromEntries([...reservas].filter(([codigo]) => !finais.has(codigo))
+    .map(([codigo, r]) => [codigo, marcoTentativa(r)]));
+  return { reservas, finais, revisoes };
 }
 
 export function titularLegada(t) {

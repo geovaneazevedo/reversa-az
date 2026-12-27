@@ -546,7 +546,13 @@ export async function revisarPlano(plano, opcoes, antes, modelo) {
   for (const dados of plano.partes) {
     await antes();
     const entrada = {...opcoes,conteudo:JSON.stringify(dados)};
-    const bruto = await (modelo ?? revisao)(entrada);
+    const orientacao = plano.chamadas === 1 ? tecnica :
+      "Parte " + (partes.length+1) + " de " + plano.partes.length + " de uma revisão dividida. " +
+      "O escopo desta chamada é somente o diff desta parte, inclusive quando contém alguns blocos de um arquivo. " +
+      "Avalie os requisitos aplicáveis aqui e indique os efeitos e contratos relevantes para a conferência global posterior. " +
+      "A ausência das demais partes é prevista. Se faltar contexto necessário para julgar esta parte, declare inconclusão. " +
+      tecnica;
+    const bruto = await (modelo ? modelo(entrada) : revisarEntrada(entrada,orientacao));
     if (plano.chamadas === 1) return bruto;
     const resposta = validarRevisao(bruto, dados.diff);
     if (resposta.veredito === "reprovado") return resposta;
@@ -565,6 +571,10 @@ export async function revisarPlano(plano, opcoes, antes, modelo) {
 }
 
 export async function revisao(opcoes) {
+  return revisarEntrada(opcoes,tecnica);
+}
+
+async function revisarEntrada(opcoes,orientacao) {
   const { plataforma, conteudo, modeloSolicitado, informarModelo, informarUso } = opcoes;
   let dados;
   try {
@@ -575,7 +585,7 @@ export async function revisao(opcoes) {
     dados = lerJson(conteudo);
     conferirEntrada(dados);
   } catch { recusar("AZ_ENTRADA"); }
-  return consultarTecnica(opcoes,dados,tecnica,dados.diff);
+  return consultarTecnica(opcoes,dados,orientacao,dados.diff);
 }
 
 async function consultarTecnica({ plataforma, timeoutMs = 120000, modeloSolicitado, informarModelo, informarUso }, dados, orientacao, diff) {

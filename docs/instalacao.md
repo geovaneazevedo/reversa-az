@@ -82,6 +82,8 @@ O instalador não altera essa configuração nem transfere estado, fila, credenc
 
 ## Atualização e conflitos
 
+Na [8.20](../payload/.reversa/central/README.md#revisões-grandes-820), pause o agendamento antes da troca e preserve as tentativas em andamento. Atualize os leitores, publicadores e monitores externos em todas as máquinas antes de autorizar séries. Uma versão antiga contabiliza apenas uma chamada e pode repetir uma tentativa bloqueada. Confirme a integridade e o estado de cada cópia antes de retomar.
+
 Na [8.19](../payload/.reversa/central/README.md#consulta-e-encerramento-819), os consumidores da saída completa do ciclo devem pedir `"resumo":false`. Atualize o leitor, os guias e os adaptadores em conjunto. A atualização não apaga cópias ou temporários existentes.
 
 Substitua a 8.19.0 pela 8.20.0. Atualize os guias e scripts da Central juntos, inclusive o monitor externo de cada máquina. Se uma entrega ficou sem confirmação, confira o registro remoto e preserve qualquer retorno local. A atualização não autoriza reenviar o pedido. As adesões conservam o limite numérico. Use o monitor atualizado para novas revisões e para escolher o [paralelismo sem teto](../payload/.reversa/central/README.md#revisões-técnicas-em-paralelo-811). Na próxima transição segura de cada sessão aberta, releia as instruções instaladas e confira a [coordenação](../payload/.reversa/central/README.md#coordenação-813). Preserve reservas em andamento. No Codex e no Claude Code, delegue as novas etapas a subagentes reais. Se a ferramenta não puder delegar, informe o impedimento. Não assuma a tarefa de outro executor.

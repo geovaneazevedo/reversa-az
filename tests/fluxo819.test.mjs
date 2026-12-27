@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {execFileSync,spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
@@ -49,6 +50,27 @@ test('8.19 revisão sem entrega há 15 minutos só avisa a titular e respeita a 
   x.eventos.at(-1).at=haMin(1)
   b.salvar(x)
   assert.deepEqual(ciclo(b).ciclo.alertas,[])
+})
+
+test('8.20 ciclo considera prazo da série no Git e volta a alertar após expiração',t=>{
+  const {tarefa:x}=tarefaEmRevisao(false,'az89-codex','codex')
+  x.colaboracao.pop()
+  const b=bancada(t,[x]),git=gitDemo(b)
+  const dir=join(b.cwd,'.reversa','central'), mon=join(b.cwd,'.reversa','monitor')
+  mkdirSync(dir,{recursive:true});mkdirSync(mon)
+  writeFileSync(join(dir,'a.json'),JSON.stringify(x))
+  const codigo=createHash('sha256').update(JSON.stringify(['a','rev'])).digest('hex')
+  instalarLeitor(dir)
+  function alertas(minutos){
+    const r={codigo,inicio:Date.now()-minutos*60000,unidades:17,estado:'iniciada',nonce:'b'.repeat(36)}
+    writeFileSync(join(mon,codigo+'.json'),JSON.stringify(r))
+    git('add','.reversa/central/a.json','.reversa/monitor')
+    git('commit','-qm','demo');git('update-ref','refs/remotes/origin/codex/reversa-central','HEAD')
+    const ctx={...op,...plano,pai:git('rev-parse','HEAD'),capacidade:{desenvolvimento:4,auditoria:3},pausa:false}
+    return cli(b,'consulta',['--ciclo'],ctx,2).ciclo.alertas
+  }
+  assert.deepEqual(alertas(32),[])
+  assert.equal(alertas(80)[0].motivo,'conferir-monitor')
 })
 
 function confirmar(x){

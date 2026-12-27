@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { check, versao } from "./check.mjs";
-import { conferirTentativas, restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
+import { conferirTentativas, marcoTentativa, restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
 import { alternativa, codigoTentativa as codigo, conflito, registrar, rotaTecnica, validarArtefato } from "./colaboracao.mjs";
 import { autenticado, parecer, planejarRevisao, revisarPlano, usoMedido, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
 
@@ -15,7 +15,7 @@ const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
 const regras = new Set(["AZ_CLI","AZ_ENVELOPE","AZ_FORMATO","AZ_CONTEUDO","AZ_EVIDENCIA","AZ_INCONCLUSIVO",
   "AZ_CONTRADICAO","AZ_INCERTEZA","AZ_CREDENCIAL","AZ_PESSOAL","AZ_ORDEM","AZ_LINK","AZ_NUMERO","AZ_CARACTERE"]);
-const categorias = new Set([...regras,"AZ_ENTRADA","AZ_MODELO"]);
+const categorias = new Set([...regras,"AZ_ENTRADA","AZ_MODELO","AZ_PAUSA","AZ_CONFERENCIA"]);
 // O motivo só acompanha uma inconclusão declarada, na escrita e na leitura.
 const comMotivo = (categoria, motivo) => categoria==="AZ_INCONCLUSIVO" && motivosInconclusivos.has(motivo) ? {motivo} : {};
 const motivosLocais = new Set(["AZ_REPROVACAO_FILTRADA","AZ_LIMPEZA"]);
@@ -248,7 +248,7 @@ function lerFotografia(g, anterior, pai) {
     if (atual.exclusiva) pausa=true;
     itens.set(t.id,{tarefa:t,atual});
   }
-  const {reservas,finais}=conferirTentativas(tentativas);
+  const {reservas,finais,revisoes}=conferirTentativas(tentativas);
   for (const fim of finais.values()) {
     const r=reservas.get(fim.codigo);
     r.estado=fim.estado;
@@ -257,7 +257,7 @@ function lerFotografia(g, anterior, pai) {
   }
   demandar(i===data.length);
   if (!itens.size) demandar(str("show",pai+":"+base+"README.md")==="# Central Reversa AZ\n\nCoordenação exclusiva deste projeto.");
-  return {pai,itens,reservas,pausa};
+  return {pai,itens,reservas,revisoes,pausa};
 }
 
 const disputaEscrita = Symbol("disputa de escrita");
@@ -357,7 +357,7 @@ function pedidos(fila) {
         d?.executor===p.destino.autor && ["reserva","progresso"].includes(d.situacao) &&
         s.titulares[p.acao]===p.autor && r?.acesso?.leitura===true && r.acesso.escrita===false &&
         !conflito(fila,id,{...v,transferencia:undefined},{tipo:"reserva",etapa:"revisao"});
-      lista.push({id,p,key:codigo(id,origem.chave),origem,interna,entregavel:!!entregavel,pronto:!!entregavel && !v.transferencia,t,s,atividade:Math.max(Date.parse(p.at),Date.parse(d?.at))});
+      lista.push({id,p,key:codigo(id,origem.chave),origem,interna,entregavel:!!entregavel,pronto:!!entregavel && !v.transferencia,t,s,atividade:Math.max(Date.parse(p.at),Date.parse(d?.at??p.at))});
     }
   }
   return lista;
@@ -425,6 +425,9 @@ function alertas(fila,agora) {
         if (at<=agora && (ultima===undefined || at>ultima)) ultima=at;
       }
     }
+    const v=s.colaboracao, pedido=v?.pedidos.find(p=>p.chave===v.pedidoTecnico);
+    const rota=pedido && rotaTecnica(id,v,pedido);
+    if(rota && agora-fila.revisoes[rota.codigo]<900000) continue;
     if (ultima!==undefined && agora-ultima>=900000)
       lista.push({id,estado:s.retomada.length?"reserva-a-conferir":"sem-progresso"});
   }
@@ -616,7 +619,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const r=fila.reservas.get(interna?alternativa(key):key), a=cfg.aceites[key];
     const salvo=r && existsSync(join(g.pasta,r.nonce+".retorno"));
     const pendente=p.tecnico && r && r.pedido===x.pedido && conciliacao(g.pasta,r.nonce);
-    const idle=hora()-Math.max(x.atividade,r?.inicio??0);
+    const marco=r?.estado==="iniciada"?marcoTentativa(r):r?.inicio??0;
+    const idle=hora()-Math.max(x.atividade,marco);
     const prazo=p.tecnico ? (idle>=900000?15:idle>=600000?10:idle>=300000?5:0) : undefined;
     if (p.tecnico && !interna && !salvo && !pendente && (!r || r.pedido===x.pedido)) {
       if(r?.estado==="bloqueada" && r.categoria!=="AZ_MODELO" && !r.unidades) x.trocar="falha";
@@ -627,7 +631,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       : a.fim<=hora() || a.pedido!==x.pedido || (p.tecnico && a.digest!==x.digest) ? "rever"
       : x.plano && x.plano.faixa!=="integral" && a.maxChamadas!==x.plano.chamadas ? "rever"
       : pendente || r?.categoria==="AZ_MODELO" || (r?.unidades && r.estado==="bloqueada") ? "reconciliar" : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
-        r.estado==="iniciada" && hora()-r.inicio>300000 ? "reconciliar" : r.estado)
+        r.estado==="iniciada" && hora()-marco>300000 ? "reconciliar" : r.estado)
       : interna || fila.reservas.has(alternativa(key)) ? "reconciliar"
       : !cabe(limite,usadas+(x.plano?.chamadas??1)-1) ? "limite" : "pronta";
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
@@ -751,8 +755,10 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   const validar=r=>x.p.tecnico?validarRevisao(r,lerJson(conteudo).diff):validarTexto(r);
   let resposta, categoria, motivo, modeloConfirmado=null, divergente=false;
   const uso=[];
+  const confirmacoes=new Set();
   const informarModelo=valor=>{
     demandar(modeloValido(plataforma,valor));
+    confirmacoes.add(uso.length);
     if ((modeloSolicitado && modeloSolicitado!==valor) || (modeloConfirmado && modeloConfirmado!==valor)) divergente=true;
     modeloConfirmado=valor;
   };
@@ -795,8 +801,12 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     function antes() {
       if(uso.length) {
         if(divergente) throw Object.assign(Error(),{code:"AZ_MODELO"});
-        fila=ler(g,fila.pai);
-        demandar(vigente() && dia(hora())===dia(inicio) && (lerLocal().limite??3)===limite);
+        try {
+          fila=ler(g,fila.pai);
+          demandar(vigente() && dia(hora())===dia(inicio) && (lerLocal().limite??3)===limite);
+        } catch {
+          throw Object.assign(Error(),{code:pausado() || fila.pausa ? "AZ_PAUSA" : "AZ_CONFERENCIA"});
+        }
       }
       demandar(uso.length<x.plano.chamadas);
       uso.push(null);
@@ -819,6 +829,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       resposta=undefined;
     }
   }
+  if(!retomada && confirmacoes.size!==uso.length) modeloConfirmado=null;
   const dadosModelo=x.p.tecnico ? {modeloSolicitado:modeloSolicitado??null,modeloConfirmado} : {};
   if (divergente && resposta?.veredito!=="reprovado") {
     categoria="AZ_MODELO";

@@ -790,6 +790,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const salvo=lerJson(readFileSync(destino));
     demandar(salvo.codigo===rota && salvo.pedido===reserva.pedido && salvo.nonce===reserva.nonce);
     if(x.p.tecnico && salvo.modeloConfirmado!=null) informarModelo(salvo.modeloConfirmado);
+    if(x.p.tecnico && salvo.divergenciaModelo===true) divergente=true;
     try { resposta=validar(salvo.resposta); }
     catch (erro) {
       if(!x.p.tecnico) throw erro;
@@ -829,11 +830,12 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       resposta=undefined;
     }
   }
-  if(!retomada && confirmacoes.size!==uso.length) modeloConfirmado=null;
-  const dadosModelo=x.p.tecnico ? {modeloSolicitado:modeloSolicitado??null,modeloConfirmado} : {};
-  if (divergente && resposta?.veredito!=="reprovado") {
+  const divergenciaModelo=divergente && x.plano?.chamadas>1;
+  if(divergenciaModelo || (!retomada && confirmacoes.size!==uso.length)) modeloConfirmado=null;
+  const dadosModelo=x.p.tecnico ? {modeloSolicitado:modeloSolicitado??null,modeloConfirmado,...(divergenciaModelo && {divergenciaModelo})} : {};
+  if (divergente && (divergenciaModelo || resposta?.veredito!=="reprovado")) {
     categoria="AZ_MODELO";
-    resposta=undefined;
+    if(resposta?.veredito!=="reprovado") resposta=undefined;
   }
   if (!retomada && resposta) {
     try {

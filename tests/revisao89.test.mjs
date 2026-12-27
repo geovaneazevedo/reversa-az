@@ -197,6 +197,42 @@ test('8.20 série ativa estende prazos, confirma todas as chamadas e não regist
   f.conferir()
 })
 
+for(const interromper of [false,true]) test('8.20 série com modelos diferentes preserva reprovação e exige conciliação'+(interromper?' após retomada':''), async t=>{
+  const f=await fixture(t,'codex',{'estoque.ts':volume,'vendas.ts':volume})
+  let n=0
+  let r=await f.publicar(true,{maxChamadas:3,modelo:async ({informarModelo})=>{
+    n++
+    if(n===1){
+      informarModelo('claude-sonnet-4-6')
+      return {veredito:'aprovado',assunto}
+    }
+    informarModelo('claude-opus-4-6')
+    if(interromper) await f.run({modo:'pausar'})
+    return {veredito:'reprovado',assunto:'O limite de estoque em vendas.ts deixou de considerar a reserva.'}
+  }})
+  assert.equal(n,2)
+  if(interromper){
+    assert.equal(r.estado,'reconciliar')
+    const pasta=join(f.cwd,'.git','az-monitor')
+    const salvo=JSON.parse(readFileSync(join(pasta,readdirSync(pasta).find(p=>p.endsWith('.retorno')))))
+    assert.equal(salvo.modeloConfirmado,null)
+    assert.equal(salvo.divergenciaModelo,true)
+    await f.run({modo:'retomar'})
+    r=await f.run()
+  }
+  assert.equal(r.estado,'reconciliar')
+  assert.equal(r.categoria,'AZ_MODELO')
+  assert.equal(r.modeloConfirmado,null)
+  const fim=registroFinal(f)
+  assert.equal(fim.estado,'entregue')
+  assert.equal(fim.modeloConfirmado,null)
+  assert.equal(fim.divergenciaModelo,true)
+  assert.equal(fim.categoria,'AZ_MODELO')
+  f.conferir('reprovado')
+  await f.run()
+  assert.equal(f.chamadas.length,0)
+})
+
 test('8.20 pacote intermediário exige autorização e não repete falha', async t => {
   const f=await fixture(t,'codex',{'estoque.ts':volume})
   const a=await f.publicar(false,{somenteAviso:true})

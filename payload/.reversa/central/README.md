@@ -389,7 +389,9 @@ Confirme o cancelamento na Central. Registre `substituir-executor` com a ação 
 
 **Prazos e modelo em séries.** Cada parte recebe a posição na série e avalia seu próprio escopo. O modelo só fica confirmado quando todas as chamadas executadas comprovam o mesmo modelo. Uma divergência exige conciliação e nunca descarta uma reprovação. Para os prazos de 5, 10 e 15 minutos do monitor, os alertas do ciclo e a retomada da revisão, acrescente três minutos por chamada adicional ao início da tentativa em aberto. São dois minutos de CLI e um de margem para conferência. Por exemplo, para três chamadas, o monitor indica conciliação depois de onze minutos e a retomada exige pelo menos 21 minutos e a confirmação prevista. Confira sempre a execução real antes de intervir. O horário de cobrança e as métricas usam o início real.
 
-Confira a indicação de revisão local antes de pausar. Um diff bruto acima de 4 MiB recebe `AZ_LIMITE` sem encaminhamento, pois ultrapassa a capacidade de inspeção. O monitor também não encaminha por esgotamento de cota. Uma interrupção exige conciliação.
+Em uma série com divergência, confira `divergenciaModelo: true`, `modeloConfirmado: null` e `AZ_MODELO`. Uma reprovação válida fica registrada como entregue na Central e o monitor pede conciliação da divergência, inclusive após recuperar um retorno local. Não descarte a reprovação. Em uma chamada única, o registro preserva o modelo efetivamente informado.
+
+Confira a indicação de revisão local antes de pausar. Um diff bruto acima de 4 MiB recebe `AZ_LIMITE` sem encaminhamento, pois ultrapassa a capacidade de inspeção. Uma leitura que exceda o buffer do Git pode parar antes com `AZ_INTEGRIDADE`. O monitor também não encaminha por esgotamento de cota. Uma interrupção exige conciliação. Para os prazos de séries, prefira `consulta.mjs --ciclo` com o pai conferido. O ciclo por arquivos locais sem os dados de tentativas pode antecipar o alerta.
 
 ### Filtro do parecer técnico
 

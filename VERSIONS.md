@@ -2,6 +2,12 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.20.0
+
+[Revisões grandes](payload/.reversa/central/README.md#revisões-grandes-820) usam o pacote inteiro até 512 KiB. Acima de 256 KiB a autorização precisa incluir a contagem exata de chamadas. Pacotes maiores que 512 KiB passam por partes completas e conferência global. As prévias continuam em 64 KiB. O monitor reconhece literais reservados em testes, registra esperas, bloqueios e uso informado pelas ferramentas e pode indicar revisão independente local por política expressa.
+
+**Migração.** Pause o agendamento e confira tentativas abertas antes de atualizar. Atualize os leitores, monitor externo e adaptador em todas as máquinas antes de habilitar revisões grandes. Monitores antigos contam uma reserva como uma única chamada. Preserve adesões, retornos e a fila. O JSON ganha campos opcionais. Não há mudança de permissões, ativação automática de política local ou autorização para repetir uma chamada.
+
 ## v8.19.0
 
 [Consultas em memória e encerramento](payload/.reversa/central/README.md#consulta-e-encerramento-819) reduzem a criação de temporários. O ciclo avisa sobre revisões e CI sem entrega e sugere conferir a causa após reprovações repetidas. A leitura individual identifica provas confirmadas, o diagnóstico mede retrabalho e o relatório de espaço é somente leitura.

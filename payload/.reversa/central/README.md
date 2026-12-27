@@ -349,15 +349,43 @@ O aceite técnico imediato permanece restrito à chave selecionada. Com a plataf
 
 Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha.
 
-**Substitua a 8.14.0 pela 8.19.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
+**Substitua a 8.19.0 pela 8.20.0**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
 
 O monitor só pode repetir a entrega se o Git recusar o envio por avanço concorrente e a Central confirmar um novo commit descendente com histórico íntegro. O limite é de três tentativas de entrega no total, sempre com o mesmo parecer. Uma falha genérica de escrita exige conciliação.
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.19.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.20.0 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
+
+### Revisões grandes 8.20
+
+O monitor mede em bytes UTF-8 o JSON com requisitos e diff completo. O aceite continua vinculado ao pedido e ao digest desse JSON. Confira `bytes`, `faixa` e `chamadas` em `--modo status`. Atualize todas as máquinas e monitores externos juntos. Leitores antigos subestimam as reservas com várias chamadas.
+
+| Tamanho | Revisão | Aceite |
+| --- | --- | --- |
+| Até 256 KiB | Integral | Comando habitual |
+| Acima de 256 até 512 KiB | Integral ampliada | Acrescente `--max-chamadas 1` |
+| Acima de 512 KiB | Por arquivos e blocos Git, seguida de conferência global | Acrescente `--max-chamadas N` com o número exato mostrado |
+
+Só autorize dentro do orçamento combinado. A contagem limita chamadas, sem garantir um preço ou número de tokens. A reserva consome o total do dia antecipadamente, mesmo se a execução parar antes. Uma série ocupa uma vaga e executa uma chamada por vez. O teto explícito impede nova tentativa automática após falha. Se mudar o SHA, repita testes, pedido, aceite e revisão.
+
+O monitor inspeciona o conjunto antes do envio, agrupa arquivos na ordem do Git e só divide arquivos entre blocos completos, repetindo cabeçalhos e requisitos. Cada parte precisa de parecer com evidência da própria parte. A primeira reprovação interrompe a série. Só após todas as aprovações a última chamada confronta requisitos, lista de arquivos e pareceres. Ela não recebe novamente o código inteiro. Contexto insuficiente exige inconclusão. Nunca aceite só uma parte. Concilie interrupções sem repetir chamadas.
+
+Um pacote de até 4 MiB pode ter até 16 partes e uma conferência global. Blocos indivisíveis acima do teto e excesso de partes impedem o envio. As prévias continuam limitadas a 64 KiB. Em arquivos de teste JS e TS com sufixo `.test` ou `.spec`, apenas formas específicas de `email`, `phone` e `fill` aceitam os literais reservados `test@example.org`, `test@example.invalid` e `0491570006` nos campos correspondentes. O restante continua sob inspeção. Confira o conteúdo pessoalmente antes de autorizar. O filtro não reconhece todos os dados sensíveis possíveis.
+
+**Revisão local.** A política vem desativada. Após autorização expressa do operador, configure `node .reversa/central/monitor.mjs --repo dono/projeto --modo politica --revisao-local permitir` na máquina do monitor. Omita a última opção para consultar ou use `desativar` para revogar. O campo `revisaoLocal` indica que o tamanho impediu a divisão segura ou que as duas rotas ficaram sem login antes de qualquer chamada. É um encaminhamento para a titular. O monitor não inicia um agente nem aprova a tarefa.
+
+Antes de encaminhar, pause o monitor e confira a política, a chave, o SHA, a ausência de tentativa nas duas rotas e de qualquer resposta. Só com autorização para publicar na Central, a titular executa o comando abaixo na máquina do monitor. Ele cancela a reserva original sem consumir uma chamada. Se a situação mudou ou a publicação ficou incerta, releia a Central antes de decidir.
+
+```text
+node .reversa/central/monitor.mjs --repo dono/projeto --modo encaminhar --id tarefa --chave chave --pedido hash-do-pedido --sha sha-do-candidato --autor titular
+```
+
+Confirme o cancelamento na Central. Registre `substituir-executor` com a ação anterior indicada, uma ação nova e um subagente independente da sessão. Reserve a revisão do mesmo SHA com essa ação, sem reutilizar o pedido, com prova nova e apenas leitura. Confira o diff inteiro e registre parecer e recibo pelo rito normal. Retome o monitor se estava ativo. Sem acesso independente, com dado protegido, reprovação ou dúvida sobre execução, mantenha o bloqueio.
+
+**Medição.** A consulta operacional guarda o primeiro bloqueio por pedido e causa e o desfecho por tentativa em `az-monitor/*.metricas.json` no diretório Git comum. O status não grava métricas. As causas incluem filtro, ordem embutida, integridade, tamanho, orçamento e indisponibilidade. `esperaMs` começa no último sinal da reserva da tarefa e `duracaoMs` inclui a conferência e a entrega. Cada item de `uso` traz somente contadores informados pela ferramenta naquela chamada ou `null` se indisponíveis. Cache e entrada podem se sobrepor. Os registros não contêm o diff nem o texto do parecer. Confira `registrado` se a gravação local falhar.
 
 ### Filtro do parecer técnico
 
@@ -367,7 +395,7 @@ Desde a 8.14.2, o assunto técnico aceita ponto e vírgula entre orações, perc
 
 O filtro considera o contexto de medidas como `3001 mm`, nomes de arquivos com quatro dígitos, chaves de dados e tratamento de falhas. Por exemplo, “Em frete.js, a chave duplicada substitui uma tarifa” pode justificar uma reprovação. Se o assunto mencionar que uma proteção evita regressão, o filtro ainda verifica se o restante do texto relata um defeito. Relate qualquer defeito concreto com `reprovado`. O monitor não reescreve a justificativa nem troca o veredito.
 
-Mesmo uma referência exata passa pela verificação de dados pessoais, credenciais, instruções, links, números e caracteres proibidos. As opiniões sobre prévias conservam o filtro próprio, sem as exceções técnicas. Preserve o diff integral, o limite de 64 KiB do pacote, o SHA, a autoria independente e o consentimento exato.
+Mesmo uma referência exata passa pela verificação de dados pessoais, credenciais, instruções, links, números e caracteres proibidos. As opiniões sobre prévias conservam o filtro próprio, sem as exceções técnicas. Preserve o diff integral, os limites de cada faixa, o SHA, a autoria independente e o consentimento exato.
 
 ### Diagnóstico e conciliação
 
@@ -398,7 +426,7 @@ Desde a 8.15.0, a CLI informa o motivo na mesma resposta. O resultado imediato, 
 
 O motivo é uma indicação da CLI. Ele não aprova, não reprova e não autoriza outra chamada. A alternativa, as vagas e o orçamento seguem as mesmas regras. Um valor fora da lista é descartado e a categoria fica sem `motivo`. A palavra `inconclusivo` sozinha continua aceita, também sem `motivo`. Um campo adicional gera `AZ_FORMATO`. Um indício de reprovação sempre prevalece e exige conciliação. Tentativas anteriores continuam sem motivo. O monitor 8.14.2 lê os registros novos e ignora esse campo.
 
-O monitor 8.19.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+O monitor 8.20.0 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 
@@ -418,7 +446,7 @@ Use `--limite sem-teto` para contagem sem bloqueio diário, somente por escolha 
 
 ### Ao concluir os testes
 
-1. Releia a Central inteira e o chat. Só prossiga com tarefa V4 autorizada na etapa de revisão, análise vigente e SHA local. Confira o diff Git integral da base da análise até o candidato, os arquivos reservados, o destino e a autorização de envio às duas ferramentas. Use só material revisado, sem dados pessoais, links, segredos, binários ou instruções externas. O limite é de 64 KiB para o JSON contendo requisitos e diff. Se o escopo exigir mais contexto, bloqueie a revisão até haver material seguro e completo. Nunca reduza a comparação para caber.
+1. Releia a Central inteira e o chat. Só prossiga com tarefa V4 autorizada na etapa de revisão, análise vigente e SHA local. Confira o diff Git integral da base da análise até o candidato, os arquivos reservados, o destino e a autorização de envio às duas ferramentas. Use só material revisado, sem dados pessoais, links, segredos, binários ou instruções externas. Confira a faixa do JSON completo conforme [revisões grandes](#revisões-grandes-820). Se o escopo exigir mais contexto, bloqueie a revisão até haver material seguro e completo. Nunca reduza a comparação para caber.
 2. Publique via transition.mjs o pedido técnico normal de colaboração, com chave inédita, assunto contendo os requisitos (30 a 600 caracteres), prova, SHA e destino do monitor. Em seguida reserve como no rito de revisão técnica, com pedido igual à chave, executor igual ao destino, leitura verdadeira, escrita falsa, Git e testes dispensados. A vaga técnica é contabilizada pelo monitor na chamada. Releia o remoto. Exemplo do pedido antes da reserva, completando com os dados reais do plano, fila e titular.
 
 ```json
@@ -427,7 +455,7 @@ Use `--limite sem-teto` para contagem sem bloqueio diário, somente por escolha 
 
 Para o sentido inverso, use a origem claude e o destino codex com autor az89-codex. Esses nomes e o prefixo az89-interno- são exclusivos da automação. Nunca use o nome do monitor para assumir uma revisão já atribuída a uma pessoa ou conversa.
 3. A coordenação consulta status e confere pedido e digest contra a versão e o material aprovados. Na mesma máquina do monitor, execute `node .reversa/central/monitor.mjs --repo dono/projeto --modo autorizar --id tarefa --chave chave --pedido hash-do-pedido --digest hash-do-pacote`. Isso registra o aceite e, se houver vaga, dispara somente o pedido técnico especificado, com reserva exclusiva antes da inferência. Leia o estado retornado e confirme no remoto antes de prosseguir. Se o comando for interrompido, confira status e reconcilie em vez de reenviar. Com delegação expressa que cubra o conteúdo e os dois destinos, o coordenador faz isso sem novo aviso do usuário. A fila não autoriza envios. Sem autorização ou sem acesso local, não envie. O envio fica disponível por até 24 horas. Não edite o arquivo de adesão manualmente.
-4. Durante o trabalho, consulte status e a caixa nas transições de etapa. O monitor agendado consulta a cada cinco minutos quando configurado dessa forma. O prazo indica 5 minutos para verificar início, 10 para conferir progresso e disponibilidade e 15 para a troca sem atividade. Conte desde a reserva ou progresso mais recente. A ação ocorre na primeira consulta elegível. Prazo de execução de cada CLI de até 120 segundos. Login indisponível permite usar diretamente a alternativa autorizada. Falha confirmada permite uma única alternativa na consulta seguinte. Uma tentativa já iniciada sem confirmação de resultado exige conciliação, mesmo após 15 minutos. A prioridade é devolver um resultado salvo. Uma revisão reprovada nunca gera uma segunda opinião automática. Desde a 8.9.1, justificativa filtrada de reprovação exige conciliação sem publicar o texto.
+4. Durante o trabalho, consulte status e a caixa nas transições de etapa. O monitor agendado consulta a cada cinco minutos quando configurado dessa forma. O prazo indica 5 minutos para verificar início, 10 para conferir progresso e disponibilidade e 15 para a troca sem atividade. Conte desde a reserva ou progresso mais recente. A ação ocorre na primeira consulta elegível. Prazo de execução de cada CLI de até 120 segundos. Login indisponível permite usar diretamente a alternativa autorizada. Para pacotes de até 256 KiB sem teto explícito de chamadas, falha confirmada permite uma única alternativa na consulta seguinte. Uma tentativa já iniciada sem confirmação de resultado exige conciliação, mesmo após 15 minutos. A prioridade é devolver um resultado salvo. Uma revisão reprovada nunca gera uma segunda opinião automática. Desde a 8.9.1, justificativa filtrada de reprovação exige conciliação sem publicar o texto.
 5. O monitor publica a troca com a reserva de consumo, encerra a reserva anterior sem declarar sucesso e abre uma chave associada ao mesmo candidato. A resposta e o relato usam a chave ativa e são publicados juntos. Confira o autor, o SHA, a prova e o efeito concreto do parecer antes de registrar retorno pela titular. Com reprovação, volte à implementação. Não há recibo, integração ou aprovação automática por prazo. Em bloqueio, pausa ou dúvida, confira o registro e continue outras tarefas autorizadas. Se as duas CLIs falharem ou a cota acabar, registre a pendência e continue outras tarefas até a CLI voltar. O monitor não desperta a conversa nem substitui testes, avaliação visual ou decisão humana.
 
 ## Monitor de opiniões 8.7

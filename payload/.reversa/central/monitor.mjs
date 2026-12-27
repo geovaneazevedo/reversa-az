@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { check, versao } from "./check.mjs";
 import { conferirTentativas, restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
 import { alternativa, codigoTentativa as codigo, conflito, registrar, rotaTecnica, validarArtefato } from "./colaboracao.mjs";
-import { autenticado, parecer, revisao, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
+import { autenticado, parecer, planejarRevisao, revisarPlano, usoMedido, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
 
 const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
@@ -43,10 +43,24 @@ const cliente = p => p.destino?.plataforma;
 const outraCLI = p => cliente(p)==="codex" ? "claude" : "codex";
 const cabe = (limite, usadas) => limite==="sem-teto" || usadas<limite;
 
+// Um arquivo exclusivo por tentativa ou primeiro bloqueio de cada tipo.
+// Falha de telemetria nunca provoca reenvio de uma chamada paga.
+function registrarMetrica(pasta,nome,dados) {
+  try {
+    writeFileSync(join(pasta,nome+".metricas.json"),JSON.stringify(dados),{flag:"wx",mode:0o600});
+    return true;
+  } catch (erro) { return erro.code==="EEXIST"; }
+}
+
 export function validarTexto(texto) {
-  demandar(typeof texto === "string" && texto.trim() && Buffer.byteLength(texto) <= 65536 &&
-    !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|[\w.+-]+@[\w.-]+\.\w+|(?:\+?\d[ ().-]*){9}|https?:|www\.|data:|bearer\s|authorization:|(?:senha|password|secret|token|api[-_]?key)\s*[:=]|-----BEGIN |gh[pousr]_|github_pat_|sk-[\w-]{12}|AKIA[A-Z0-9]{16}/i.test(texto));
+  demandar(typeof texto === "string" && Buffer.byteLength(texto) <= 65536);
+  inspecionarTexto(texto);
   return texto;
+}
+
+function inspecionarTexto(texto) {
+  if (!texto.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|[\w.+-]@[\w.-]+\.\w+|(?:\+?\d[ ().-]*){9}|https?:|www\.|data:|bearer\s|authorization:|(?:senha|password|secret|token|api[-_]?key)\s*[:=]|-----BEGIN |gh[pousr]_|github_pat_|sk-[\w-]{12}|AKIA[A-Z0-9]{16}/i.test(texto))
+    throw Object.assign(Error("Material protegido."),{code:"AZ_FILTRO"});
 }
 
 // Conferir somente a representação de inspeção. O aceite, o digest e a CLI
@@ -56,6 +70,12 @@ function hashEstruturado(v) {
   return new Set(v.match(/[a-f]/g)).size>=4 && !/\d{10}|^\d{9}|\d{9}$/.test(v);
 }
 function inspecionarLinha(linha, arquivo, fontes, par) {
+  if (fontes && /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(arquivo)) {
+    // Literais exatos em campos e chamadas. O restante da linha continua sob inspeção.
+    linha=linha.replace(/^(\s*fill\((['"])contact\2,\s*)(['"])(?:test@example\.(?:org|invalid)|0491570006)\3(\);)$/, '$1""$4')
+      .replace(/^(\s*(?:\w+:\s*"\w*",\s*)*email:\s*)(['"])test@example\.(?:org|invalid)\2(?=,)/, '$1""')
+      .replace(/^(\s*phone:\s*)(['"])0491570006\2(?=,)/, '$1""');
+  }
   if (/\.[cm]?tsx?$/.test(arquivo)) {
     if (/^(?:@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@ )?\s*(?:export )?(?:async )?function \w+\(/.test(linha) &&
         !/(?:\/\/|\/\*|['\x60])/.test(linha)) {
@@ -65,12 +85,6 @@ function inspecionarLinha(linha, arquivo, fontes, par) {
     }
     linha=linha.replace(/^(\s*\w+: \(data): FormData\) => void;$/,"$1 FormData) => void;")
       .replace(/^(\s*captchaToken): value\("turnstileToken"\),\s*$/,"$1");
-    if (/\.test\.[cm]?tsx?$/.test(arquivo)) {
-      // Literais reservados, e apenas em chamadas ou campos de teste.
-      linha=linha.replace(/^(\s*fill\("contact", )"(test@example\.org|0491570006)"(\);)$/, '$1""$3')
-        .replace(/^(\s*(?:\w+:\s*"\w*",\s*)*email:\s*)"test@example\.org"(?=,)/, '$1""')
-        .replace(/^(\s*phone:\s*)"0491570006"(?=,)/, '$1""');
-    }
     if (/\.tsx$/.test(arquivo) && !/(?:\/\/|\/\*|<!--)/.test(linha)) {
       linha=linha.replace(/(<svg(?: viewBox="0 0 \d\d \d\d")?(?: aria-hidden="true")?><path d=")([mlML][mlMLzZ0-9 .-]{8,512})("\s*\/><\/svg>)/g,(todo,inicio,d,fim)=>{
         if (/(?:\d[ -]*){9}/.test(d) || !/\d\.\d/.test(d) || !/[zZ]$/.test(d)) return todo;
@@ -107,9 +121,10 @@ function inspecionarLinha(linha, arquivo, fontes, par) {
 // Os identificadores vêm de git diff --raw para o mesmo par de commits.
 // Uma linha do hunk começa com espaço, + ou - e nunca é um índice Git.
 export function validarDiff(diff, bruto) {
-  demandar(typeof diff==="string" && Buffer.byteLength(diff)<=65536 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(diff));
+  demandar(typeof diff==="string" && Buffer.byteLength(diff)<=4*1024*1024 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(diff));
   // Verifique também atribuições com nome entre aspas, sem retirar aspas do pacote.
-  demandar(!/(?:senha|password|secret|token|api[-_]?key|authorization)["']\s*[:=]/i.test(diff));
+  if (/(?:senha|password|secret|token|api[-_]?key|authorization)["']\s*[:=]/i.test(diff))
+    throw Object.assign(Error("Material protegido."),{code:"AZ_FILTRO"});
   const registros=bruto.split("\0");
   demandar(registros.pop()==="" && registros.length>0 && registros.length%2===0);
   let i=0, arquivo, indice;
@@ -150,7 +165,7 @@ export function validarDiff(diff, bruto) {
     return linha;
   }).join("\n");
   demandar(!indice && i===registros.length);
-  validarTexto(copia);
+  inspecionarTexto(copia);
   return diff;
 }
 
@@ -258,10 +273,11 @@ function publicar(g,fila,registro,tarefa) {
       const blob=gravar(["hash-object","-w","--stdin"],Buffer.from(JSON.stringify(dados,null,2)+"\n"));
       gravar(["update-index","--add","--cacheinfo","100644,"+blob+","+path]);
     }
-    salvar(ledger+registro.codigo+(registro.estado==="iniciada"?".json":".fim.json"),registro);
+    if(registro) salvar(ledger+registro.codigo+(registro.estado==="iniciada"?".json":".fim.json"),registro);
     if (tarefa) salvar(base+tarefa.id+".json",tarefa);
     const tree=gravar(["write-tree"]);
-    const child=gravar(["commit-tree",tree,"-p",fila.pai,"-m","monitor: "+registro.estado+" "+registro.codigo.slice(0,12)]);
+    const mensagem=registro ? registro.estado+" "+registro.codigo.slice(0,12) : "encaminhar revisão local";
+    const child=gravar(["commit-tree",tree,"-p",fila.pai,"-m","monitor: "+mensagem]);
     demandar(str("rev-parse",child+"^")===fila.pai);
     const alvo=child+":"+ref;
     try {
@@ -271,7 +287,7 @@ function publicar(g,fila,registro,tarefa) {
       // Aceite apenas a recusa do Git para esta referência. Falhas de transporte
       // podem ocorrer depois da gravação e não provam que a entrega foi recusada.
       const linhas=erro.stdout?.toString().split(/\r?\n/).filter(s=>s.includes("\t"));
-      if (registro.estado!=="iniciada" && erro.status===1 && !erro.signal && linhas?.length===1 &&
+      if (registro && registro.estado!=="iniciada" && erro.status===1 && !erro.signal && linhas?.length===1 &&
           ["fetch first","non-fast-forward"].some(m=>linhas[0]==="!\t"+alvo+"\t[rejected] ("+m+")"))
         throw disputaEscrita;
       throw erro;
@@ -305,12 +321,12 @@ function pacote(g,s,p) {
   demandar(paths.length && paths.every(path=>s.colaboracao.arquivos.includes(path) &&
     !/(?:^|\/)(?:\.env|\.git\/|\.npmrc|\.ssh\/)|credential|secret|password|(?:^|\/)id_rsa|\.(?:key|pem|pfx|p12|sqlite|db)$/i.test(path)));
   const raw=g.git([...args,"--unified=3","--src-prefix=a/","--dst-prefix=b/",base,p.sha,"--"]);
+  if(raw.length>4*1024*1024) throw Object.assign(Error("Comparação fora do limite de inspeção."),{code:"AZ_LIMITE"});
   const diff=new TextDecoder("utf-8",{fatal:true}).decode(raw);
   demandar((diff.match(/^diff --git /gm)??[]).length===paths.length &&
     (diff.match(/^@@ /gm)??[]).length>=paths.length &&
     !/^(?:Binary files |GIT binary patch|(?:new file mode |deleted file mode |old mode |new mode |index .* )(?:120000|160000))/m.test(diff));
   const conteudo=JSON.stringify({requisitos:validarTexto(p.assunto),diff:validarDiff(diff,g.git([...args,"--raw","-z",base,p.sha,"--"]).toString("utf8"))});
-  demandar(Buffer.byteLength(conteudo)<=65536);
   return conteudo;
 }
 
@@ -463,14 +479,17 @@ async function drenar(grupos, vagas, ativas, executar) {
   return resultados;
 }
 
-export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite,codex,claude,vagas:novaCapacidade}) {
+export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite,codex,claude,vagas:novaCapacidade,maxChamadas,revisaoLocal,autor,sha}) {
+  demandar(modo==="encaminhar" || (autor===undefined && sha===undefined));
+  demandar(maxChamadas===undefined || (modo==="autorizar" && Number.isSafeInteger(maxChamadas) && maxChamadas>=1 && maxChamadas<=17));
+  demandar(revisaoLocal===undefined || (modo==="politica" && ["permitir","desativar"].includes(revisaoLocal)));
   demandar(novaCapacidade===undefined || modo==="paralelismo");
   const escolheu = codex !== undefined || claude !== undefined;
   demandar(!escolheu || modo==="modelos" || modo==="autorizar");
   demandar(/^[\w-]+\/[\w.-]+$/.test(repo) && !/^geovaneazevedo\/reversa-(az|pro)$/i.test(repo) &&
-    ["ativar","configurar","paralelismo","modelos","autorizar","consultar","status","pausar","retomar"].includes(modo));
+    ["ativar","configurar","paralelismo","modelos","autorizar","consultar","status","pausar","retomar","politica","encaminhar"].includes(modo));
   demandar(local ? typeof modelo==="function" : !modelo && agora===undefined && disponivel===undefined);
-  const g=origem(cwd,repo,local,["pausar","retomar","modelos","paralelismo"].includes(modo));
+  const g=origem(cwd,repo,local,["pausar","retomar","modelos","paralelismo","politica"].includes(modo));
   const pausa=join(g.pasta,"pausa");
   const pausado=()=>existsSync(pausa);
   const arquivo=join(g.pasta,"adesao.json");
@@ -492,6 +511,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {pausa:pausado()};
   }
   if (modo!=="ativar") demandar(cfg?.repo===repo && candidato(cfg.base));
+  if (modo==="politica") {
+    demandar(novoLimite===undefined && ![id,chave,pedido,digest].some(v=>v!==undefined));
+    if (revisaoLocal) salvar({...cfg,revisaoLocal});
+    return {revisaoLocal:revisaoLocal??cfg.revisaoLocal??"desativar"};
+  }
   const validoVagas=n=>Number.isSafeInteger(n) && n>=1 && n<=10;
   function capacidade(dados) {
     const n=dados?.vagas===undefined ? 10 : dados.vagas;
@@ -540,28 +564,40 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     return {limite:cfg.limite,desde89:cfg.desde89};
   }
   const imediato=modo==="consultar" && [id,chave,pedido,digest].some(v=>v!==undefined);
-  const novos=lista.filter(x=>(!imediato && modo!=="autorizar") || (x.id===id && x.p.chave===chave))
+  const novos=lista.filter(x=>(!imediato && !["autorizar","encaminhar"].includes(modo)) || (x.id===id && x.p.chave===chave))
     .filter(({key,p,origem})=>!cfg.anteriores.includes(key) &&
     Date.parse((origem??p).at)>=(p.tecnico?cfg.desde89:cfg.inicio) && Date.parse(p.at)<=hora());
   for(const x of novos) {
     x.pedido=identidade(x.origem??x.p);
     x.digest=x.p.artefato?.hash;
     if (x.p.tecnico && x.entregavel) {
+      x.elegivel=x.pronto;
       try {
         x.conteudo=pacote(g,x.s,x.p);
+        x.plano=planejarRevisao(x.conteudo);
         x.digest=versao(x.conteudo);
-      } catch { x.pronto=x.entregavel=false; }
+      } catch (erro) {
+        x.bloqueio=["AZ_FILTRO","AZ_ORDEM","AZ_TAMANHO","AZ_LIMITE"].includes(erro.code)?erro.code:"AZ_INTEGRIDADE";
+        x.pronto=x.entregavel=false;
+      }
     }
+  }
+  function podeEncaminhar(x,semLogin) {
+    return cfg.revisaoLocal==="permitir" && x?.elegivel && !x.interna &&
+      (x.bloqueio==="AZ_TAMANHO" || (x.pronto && semLogin)) &&
+      !fila.reservas.has(x.key) && !fila.reservas.has(alternativa(x.key));
   }
   if(modo==="autorizar") {
     const x=novos.find(x=>x.id===id && x.p.chave===chave);
     demandar(!pausado() && x?.pronto && !x.interna && x.pedido===pedido &&
       !fila.reservas.has(x.key) && !fila.reservas.has(alternativa(x.key)) && x.digest===digest && digest);
     demandar(!escolheu || x.p.tecnico);
+    if(maxChamadas!==undefined || (x.plano && x.plano.faixa!=="integral"))
+      demandar(x.plano && maxChamadas===x.plano.chamadas);
     if(!x.p.tecnico) material(g,x.p);
     const velho=cfg.aceites[x.key];
     demandar(!velho || velho.fim<=hora() || velho.pedido!==pedido);
-    cfg.aceites[x.key]={pedido,fim:hora()+86400000,...(x.p.tecnico && {digest,modelos})};
+    cfg.aceites[x.key]={pedido,fim:hora()+86400000,...(x.p.tecnico && {digest,modelos,maxChamadas})};
     salvar(cfg);
     if (!x.p.tecnico) return {id,chave,autorizada:true};
     // A autorização técnica é também o disparo. A agenda só recupera pendências.
@@ -574,7 +610,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     demandar(novos.length===1);
   }
   const contagem=hora();
-  const usadas=[...fila.reservas.values()].filter(r=>dia(r.inicio)===dia(contagem)).length;
+  const usadas=[...fila.reservas.values()].filter(r=>dia(r.inicio)===dia(contagem)).reduce((n,r)=>n+(r.unidades??1),0);
   const avisos=novos.map(x=>{
     const {id,p,key,pronto,interna}=x;
     const r=fila.reservas.get(interna?alternativa(key):key), a=cfg.aceites[key];
@@ -583,35 +619,67 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const idle=hora()-Math.max(x.atividade,r?.inicio??0);
     const prazo=p.tecnico ? (idle>=900000?15:idle>=600000?10:idle>=300000?5:0) : undefined;
     if (p.tecnico && !interna && !salvo && !pendente && (!r || r.pedido===x.pedido)) {
-      if(r?.estado==="bloqueada" && r.categoria!=="AZ_MODELO") x.trocar="falha";
+      if(r?.estado==="bloqueada" && r.categoria!=="AZ_MODELO" && !r.unidades) x.trocar="falha";
       else if(prazo===15 && !r) x.trocar="sem-progresso";
     }
     const emCurso=x.entregavel && r?.estado==="iniciada" && r.pedido===x.pedido;
     const estado=!pronto && !emCurso ? "manual" : !a ? "aguarda-aceite"
       : a.fim<=hora() || a.pedido!==x.pedido || (p.tecnico && a.digest!==x.digest) ? "rever"
-      : pendente || r?.categoria==="AZ_MODELO" ? "reconciliar" : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
+      : x.plano && x.plano.faixa!=="integral" && a.maxChamadas!==x.plano.chamadas ? "rever"
+      : pendente || r?.categoria==="AZ_MODELO" || (r?.unidades && r.estado==="bloqueada") ? "reconciliar" : r && !x.trocar ? (r.estado==="iniciada" && r.pedido===a.pedido && salvo ? "devolver" :
         r.estado==="iniciada" && hora()-r.inicio>300000 ? "reconciliar" : r.estado)
       : interna || fila.reservas.has(alternativa(key)) ? "reconciliar"
-      : !cabe(limite,usadas) ? "limite" : "pronta";
+      : !cabe(limite,usadas+(x.plano?.chamadas??1)-1) ? "limite" : "pronta";
     return {id,chave:p.chave,destino:cliente(p),estado,pedido:x.pedido,digest:x.digest,
+      ...(x.bloqueio && {bloqueio:x.bloqueio}),
+      ...(x.plano && {bytes:x.plano.bytes,faixa:x.plano.faixa,chamadas:x.plano.chamadas}),
       ...(p.tecnico && {prazo,alternativa:x.trocar,modelos:a?selecionarModelos(a.modelos):modelos}),
       ...pendente,
       ...(!pendente && p.tecnico && categorias.has(r?.categoria) && {categoria:r.categoria,...comMotivo(r.categoria,r.motivo)})};
   });
   const ativas=ocupacao(fila,lista);
   const status={base:fila.pai,vagas,ativas,pausa:pausado() || fila.pausa,limite,usadas,avisos,modelos,continuidade:alertas(fila,hora())};
-  if(modo==="status" || status.pausa) {
-    for(const [i,a] of avisos.entries()) {
-      const x=novos[i];
-      if(a.estado==="pronta" && x.p.tecnico && !cabe(vagas,ativas[x.trocar?outraCLI(x.p):a.destino]))
-        a.estado="aguardar-vaga";
-    }
-    return status;
+  function orientar(a,x) {
+    if(!x.p.tecnico || status.pausa) return;
+    a.esperaMs=Math.max(0,contagem-x.atividade);
+    if(podeEncaminhar(x,a.estado==="login-pendente" && !login(a.destino)))
+      a.revisaoLocal={sha:x.p.sha,independente:true,escrita:false,exigeCancelamento:true};
+    if(modo!=="consultar" || ["pronta","devolver","iniciada","entregue"].includes(a.estado)) return;
+    const motivo=a.bloqueio??a.categoria??a.estado;
+    a.registrado=registrarMetrica(g.pasta,versao(x.key+x.pedido+motivo),
+      {pedido:x.pedido,at:contagem,estado:a.estado,motivo,esperaMs:a.esperaMs,bytes:a.bytes,uso:[]});
   }
   const logins=new Map();
   function login(plat) {
     if(!logins.has(plat)) logins.set(plat,local ? (disponivel?.(plat)??true) : autenticado(plat));
     return logins.get(plat);
+  }
+  if(modo==="encaminhar") {
+    const x=novos[0];
+    demandar(pausado() && !fila.pausa && novos.length===1 && cfg.revisaoLocal==="permitir" &&
+      x.pedido===pedido && x.p.sha===sha && x.p.autor===autor && !digest && novoLimite===undefined);
+    const semLogin=avisos[0].estado==="pronta" && !login("codex") && !login("claude");
+    demandar(podeEncaminhar(x,semLogin));
+    const {acao}=x.p;
+    const prova="monitor/local/"+pedido;
+    x.t.eventos.push({tipo:"cancelamento",autor,acao,etapa:"revisao",at:new Date().toISOString(),prova,
+      proxima:"Indicar revisor independente de leitura"});
+    const estado=check(x.t);
+    demandar(estado.canceladas.includes(acao) && !estado.colaboracao.pedidoTecnico &&
+      pausado() && versao(readFileSync(arquivo))===original);
+    // Sem reserva de consumo. O mesmo pai Git impede concorrer com uma chamada.
+    const confirmada=publicar(g,fila,null,x.t).itens.get(id);
+    demandar(confirmada.atual.canceladas.includes(acao) && confirmada.tarefa.refs.sha===sha);
+    return {id,chave,pedido,sha,anterior:acao,estado:"aguarda-substituicao",prova};
+  }
+  if(modo==="status" || status.pausa) {
+    for(const [i,a] of avisos.entries()) {
+      const x=novos[i];
+      if(a.estado==="pronta" && x.p.tecnico && !cabe(vagas,ativas[x.trocar?outraCLI(x.p):a.destino]))
+        a.estado="aguardar-vaga";
+      orientar(a,x);
+    }
+    return status;
   }
   for (const [i,x] of avisos.entries()) {
     if(x.estado!=="pronta") continue;
@@ -633,6 +701,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   for(const [cli,grupo] of Object.entries(grupos)) {
     if(!cabe(vagas,ativas[cli]) && !grupo.some(a=>a.estado==="devolver")) grupo.length=0;
   }
+  avisos.forEach((a,i)=>orientar(a,novos[i]));
   // O aceite imediato continua restrito ao pedido selecionado. A consulta
   // geral redespacha apenas chaves distintas numa fotografia finita da fila.
   if(!imediato && grupos.codex.length+grupos.claude.length>1) {
@@ -651,13 +720,16 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   const autorizados=selecionarModelos(cfg.aceites[key].modelos);
   const modeloSolicitado=x.p.tecnico ? autorizados[plataforma] : undefined;
   const reserva=retomada ? fila.reservas.get(rota) : {codigo:rota,nonce:randomUUID(),estado:"iniciada",inicio,pedido:x.pedido,plataforma,
+    ...(cfg.aceites[key].maxChamadas && {unidades:x.plano.chamadas}),
     ...(x.p.tecnico && {modeloSolicitado:modeloSolicitado??null})};
+  const total=usadas+(retomada?0:reserva.unidades??1);
   const conteudo=x.p.tecnico?x.conteudo:material(g,x.p);
   // Com aviso de retomada aberto, só a entrega continua valendo. Uma chamada nova, não.
   function vigente(entrega=false) {
     const c=lerLocal(), a=c.aceites[key];
     const atual=pedidos(fila).find(y=>y.key===key && (y.pronto || (entrega && y.entregavel)) && cliente(y.p)===plataforma);
     if(c.repo!==repo || pausado() || a?.pedido!==reserva.pedido || a.fim<=hora() ||
+      (reserva.unidades && a.maxChamadas!==reserva.unidades) ||
       !atual || identidade(atual.origem??atual.p)!==a.pedido ||
       JSON.stringify(fila.reservas.get(rota))!==JSON.stringify(reserva)) return;
     if(x.p.tecnico && ((reserva.modeloSolicitado??undefined)!==modeloSolicitado ||
@@ -677,8 +749,19 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   }
   const destino=join(g.pasta,reserva.nonce+".retorno");
   const validar=r=>x.p.tecnico?validarRevisao(r,lerJson(conteudo).diff):validarTexto(r);
-  let resposta, categoria, motivo, modeloConfirmado=null;
-  const informarModelo=valor=>{ demandar(modeloValido(plataforma,valor)); modeloConfirmado=valor; };
+  let resposta, categoria, motivo, modeloConfirmado=null, divergente=false;
+  const uso=[];
+  const informarModelo=valor=>{
+    demandar(modeloValido(plataforma,valor));
+    if ((modeloSolicitado && modeloSolicitado!==valor) || (modeloConfirmado && modeloConfirmado!==valor)) divergente=true;
+    modeloConfirmado=valor;
+  };
+  function metricas(estado,causa) {
+    if(!x.p.tecnico || retomada) return {};
+    const dados={pedido:x.pedido,at:inicio,estado,motivo:causa,bytes:x.plano.bytes,plataforma,
+      esperaMs:Math.max(0,inicio-x.atividade),duracaoMs:Math.max(0,hora()-inicio),reservadas:x.plano.chamadas,uso};
+    return {metricas:{...dados,registrado:registrarMetrica(g.pasta,reserva.nonce,dados)}};
+  }
   function reconciliar(erro,bruto) {
     const negativa=bruto?.veredito==="reprovado" || erro?.code==="AZ_REPROVACAO_FILTRADA";
     const causa=erro?.code==="AZ_REPROVACAO_FILTRADA" ? erro.regra : erro?.code;
@@ -694,7 +777,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       registrado=true;
     } catch {} // Sem escrita, preserve a reserva e sinalize a ausência de prova persistente.
     return {id:alvo,chave:x.p.chave,estado:"reconciliar",categoria,...(regra && {regra}),registrado,
-      limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
+      ...metricas("reconciliar",categoria),limite,usadas:total,continuidade:alertas(fila,hora())};
   }
   if(retomada) {
     demandar(vigente(true));
@@ -708,11 +791,22 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     }
     demandar(x.p.tecnico || resposta.length<=540);
   } else {
-    demandar(vigente() && dia(hora())===dia(inicio) && cabe(lerLocal().limite??3,usadas));
-    const chamar=modelo??(x.p.tecnico?revisao:parecer);
+    demandar(vigente() && dia(hora())===dia(inicio) && cabe(lerLocal().limite??3,total-1));
+    function antes() {
+      if(uso.length) {
+        if(divergente) throw Object.assign(Error(),{code:"AZ_MODELO"});
+        fila=ler(g,fila.pai);
+        demandar(vigente() && dia(hora())===dia(inicio) && (lerLocal().limite??3)===limite);
+      }
+      demandar(uso.length<x.plano.chamadas);
+      uso.push(null);
+    }
     let bruto;
     try {
-      bruto=await chamar({plataforma,conteudo,timeoutMs:120000,...(x.p.tecnico && {modeloSolicitado,informarModelo})});
+      bruto=x.p.tecnico
+        ? await revisarPlano(x.plano,{plataforma,timeoutMs:120000,modeloSolicitado,informarModelo,
+          informarUso:valor=>{ uso[uso.length-1]=usoMedido(valor); }},antes,modelo)
+        : await (modelo??parecer)({plataforma,conteudo,timeoutMs:120000});
       resposta=validar(bruto);
       demandar(x.p.tecnico || resposta.length<=540);
     } catch (erro) {
@@ -726,7 +820,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     }
   }
   const dadosModelo=x.p.tecnico ? {modeloSolicitado:modeloSolicitado??null,modeloConfirmado} : {};
-  if (modeloSolicitado && modeloConfirmado && modeloConfirmado!==modeloSolicitado && resposta?.veredito!=="reprovado") {
+  if (divergente && resposta?.veredito!=="reprovado") {
     categoria="AZ_MODELO";
     resposta=undefined;
   }
@@ -755,10 +849,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
         demandar(fila.itens.get(alvo).atual.colaboracao.pedidos.some(q=>q.chave===p.chave && q.resposta?.prova==="monitor/"+rota));
         rmSync(destino,{force:true});
       }
-      return {id:alvo,chave:p.chave,estado:categoria==="AZ_MODELO"?"reconciliar":estado,...dadosModelo,...(categoria && {categoria}),...comMotivo(categoria,motivo),plataforma,limite,usadas:usadas+(retomada?0:1),continuidade:alertas(fila,hora())};
+      const resultado=categoria==="AZ_MODELO" || (reserva.unidades && !resposta) ? "reconciliar" : estado;
+      return {id:alvo,chave:p.chave,estado:resultado,...dadosModelo,...(categoria && {categoria}),...comMotivo(categoria,motivo),plataforma,limite,usadas:total,...metricas(resultado,categoria),continuidade:alertas(fila,hora())};
     } catch (erro) { if (erro!==disputaEscrita) break; }
   }
-  return {id:alvo,chave:x.p.chave,estado:"reconciliar",continuidade:alertas(fila,hora())};
+  return {id:alvo,chave:x.p.chave,estado:"reconciliar",...metricas("reconciliar",categoria??"AZ_ENTREGA"),continuidade:alertas(fila,hora())};
 }
 
 // Só o tipo da falha sai do processo. A mensagem original pode conter caminhos e dados.
@@ -775,7 +870,9 @@ export function prioridadeNormal(sistema=os) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   prioridadeNormal();
   try {
-    const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas"].map(k=>[k,{type:"string"}]))});
+    const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas","max-chamadas","revisao-local","autor","sha"].map(k=>[k,{type:"string"}]))});
+    if (values["max-chamadas"]!==undefined) values.maxChamadas=Number(values["max-chamadas"]);
+    values.revisaoLocal=values["revisao-local"];
     if(values.vagas!==undefined && values.vagas!=="sem-teto") {
       demandar(/^(?:[1-9]|10)$/.test(values.vagas));
       values.vagas=Number(values.vagas);

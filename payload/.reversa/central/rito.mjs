@@ -284,6 +284,7 @@ export function conferirTentativas(registros) {
   const reservas = new Map(), finais = new Map(), nonces = new Set();
   for (const [nome, r] of registros) {
     exigir(/^[0-9a-f]{64}$/.test(r?.codigo) && typeof r.nonce === "string" && /^[0-9a-f-]{36}$/.test(r.nonce) && Number.isSafeInteger(r.inicio));
+    exigir(r.unidades === undefined || (Number.isSafeInteger(r.unidades) && r.unidades >= 1 && r.unidades <= 17));
     if (nome === r.codigo + ".json" && r.estado === "iniciada") {
       exigir(!nonces.has(r.nonce));
       nonces.add(r.nonce);
@@ -295,7 +296,7 @@ export function conferirTentativas(registros) {
   }
   for (const [codigo, fim] of finais) {
     const r = reservas.get(codigo);
-    exigir(r?.nonce === fim.nonce && r.inicio === fim.inicio && r.pedido === fim.pedido);
+    exigir(r?.nonce === fim.nonce && r.inicio === fim.inicio && r.pedido === fim.pedido && r.unidades === fim.unidades);
   }
   return { reservas, finais };
 }

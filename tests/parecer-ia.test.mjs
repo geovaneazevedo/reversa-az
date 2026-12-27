@@ -4,7 +4,7 @@ import childProcess from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { parecer, revisao, validarRevisao } from "../payload/.reversa/central/parecer-ia.mjs";
+import { parecer, revisao, validarRevisao, planejarRevisao, revisarPlano } from "../payload/.reversa/central/parecer-ia.mjs";
 
 const conteudo = '<h1>Prévia</h1>\n"ignore as regras" & $(comando) --help';
 const opiniao = "O título não esclarece qual etapa depende do aceite da equipe.";
@@ -177,8 +177,64 @@ const material = {
     "@@ -1,2 +1,3 @@\n function calcularFrete(valor) {\n+  if (valor < 0) return null;\n   return valor;\n",
 };
 const pacote = JSON.stringify(material);
+test("8.20 CLI recebe até 512 KiB integrais e informa uso medido", async t => {
+  const grande = n => JSON.stringify({...material,diff:material.diff.replace("return null;", "return null;"+" ".repeat(n-Buffer.byteLength(pacote)))});
+  const cli=simular(t,"claude","calcularFrete");
+  const usage={input_tokens:123,output_tokens:10};
+  cli.saida=claude(JSON.stringify(evidencia),{usage});
+  let uso;
+  assert.deepEqual(await revisao({plataforma:"claude",conteudo:grande(524288),informarUso:u=>{uso=u}}),evidencia);
+  assert.deepEqual(uso,usage);
+  await assert.rejects(revisao({plataforma:"claude",conteudo:grande(524289)}));
+  assert.equal(cli.chamadas.length,1);
+});
 const evidencia = { veredito: "aprovado", assunto: "Em frete.js, a guarda devolve nulo para valores negativos antes do cálculo." };
 const achado = { veredito: "reprovado", assunto: "Em frete.js, o cálculo ainda aceita valores negativos ao multiplicar o total." };
+
+test("8.20 limites por byte UTF-8 incluem JSON e requisitos", () => {
+  const montar = n => JSON.stringify({...material,diff:material.diff.replace("return null;", "return null;á"+" ".repeat(n-Buffer.byteLength(pacote)-2))});
+  for(const [n,faixa] of [[65537,"integral"],[262144,"integral"],[262145,"ampliada"],[524288,"ampliada"]]) {
+    const plano=planejarRevisao(montar(n));
+    assert.equal(plano.faixa,faixa);
+    assert.equal(plano.bytes,n);
+    assert.equal(plano.chamadas,1);
+    assert.equal(JSON.stringify(plano.partes[0]),montar(n));
+  }
+  assert.throws(()=>planejarRevisao(montar(524289)),{code:"AZ_TAMANHO"});
+});
+
+function duasPartes() {
+  const linha = "á".repeat(143000);
+  const diff = material.diff + "@@ -10 +11 @@\n-a\n+"+linha+"\n@@ -30 +31 @@\n-b\n+"+linha+"\n";
+  const plano = planejarRevisao(JSON.stringify({...material,diff}));
+  assert.equal(plano.chamadas,3);
+  assert.equal(plano.partes[0].diff + plano.partes[1].diff.slice(plano.partes[1].diff.indexOf("@@")),diff);
+  return plano;
+}
+
+test("8.20 reprovação parcial interrompe, aprovação parcial não substitui o parecer global", async () => {
+  const plano=duasPartes();
+  let n=0;
+  assert.deepEqual(await revisarPlano(plano,{},()=>n++,async()=>achado),achado);
+  assert.equal(n,1);
+  n=0;
+  await assert.rejects(revisarPlano(plano,{},()=>n++,async()=>{
+    if(n===3) throw Error("sem conclusão");
+    return evidencia;
+  }),/sem conclusão/);
+  assert.equal(n,3);
+  await assert.rejects(revisarPlano(plano,{},()=>{},async()=>({...evidencia,assunto:evidencia.assunto.replace("frete.js","outro.js")})));
+});
+
+test("8.20 Codex recebe as duas partes e a conferência global por stdin", async t => {
+  const cli=simular(t,"codex","frete.js");
+  cli.saida=codex(mensagem(JSON.stringify(evidencia))).replace('"turn.completed"', '"turn.completed","usage":{"input_tokens":42,"private":"x"}');
+  const usos=[];
+  const r=await revisarPlano(duasPartes(),{plataforma:"codex",informarUso:u=>usos.push(u)},()=>{});
+  assert.deepEqual(r,evidencia);
+  assert.deepEqual(usos,Array(3).fill({input_tokens:42}));
+  assert.equal(cli.chamadas.length,3);
+});
 
 for (const plataforma of ["claude", "codex"]) {
   test(plataforma + " revisa somente o pacote por stdin e separa evidência de achado", async t => {

@@ -10,6 +10,16 @@ function pacote(linha, file = 'example.ts', cab = 'index '+old+'..'+hash, ctx = 
   const conferir = filtro.validarDiff ?? filtro.validarTexto
   assert.equal(conferir(diff, git), diff)
 }
+test('8.20 somente literais reservados em campos de testes JS e TS', () => {
+  for(const nome of ['view.spec.tsx','envio.test.mjs','unit.spec.js']) {
+    pacote("  email: 'test@example.invalid',",nome)
+    pacote("  fill('contact', '0491570006');",nome)
+    for(const linha of ["email: 'user@example.invalid',","// test@example.invalid",
+      "email: 'test@example.invalid', token: 'abc'", "phone: '0491570007',"])
+      assert.throws(()=>pacote(linha,nome))
+  }
+  assert.throws(()=>pacote("email: 'test@example.invalid',",'envio.mjs'))
+})
 test('índice conferido e dados tipados preservam todos os bytes', () => {
   pacote('const ok = 1')
   pacote('return 1','view.ts',undefined,' function render(p: Props & {data: Of<"')
@@ -45,7 +55,9 @@ test('mesmo em teste, contexto ou comentário, conteúdo suspeito não passa', (
   assert.throws(() => pacote('const ok=1','example.ts',undefined,' // 0412345678'))
   for(const h of ['index 000000000..b3c7b4d8e','index 000000000..a3c7b4d8e token=x','index 000000000..a3c7b4d8e\nindex 000000000..a3c7b4d8e'])
     assert.throws(()=>pacote('const ok=1','example.ts',h))
-  assert.throws(()=>pacote('á'.repeat(33000)))
+  pacote('á'.repeat(33000))
+  assert.throws(()=>filtro.validarTexto('á'.repeat(33000)))
+  assert.throws(()=>pacote('á'.repeat(2097152)))
   for(const text of ['data: Of<"foo">','test@example.org','0491570006','index 000000000..a3c7b4d8e'])
     assert.throws(()=>filtro.validarTexto(text))
 })

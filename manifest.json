@@ -1,5 +1,5 @@
 {
-  "version": "8.20.1",
+  "version": "8.20.2",
   "files": {
     ".agents/skills/reversa-add/SKILL.md": "01bbf75d8e790283af131587c332c192e27bc26d696e4fbf36cad2e8a6939b2d",
     ".agents/skills/reversa-add/agents/openai.yaml": "47f855f71f10c22a9c7d404320f22737f4a3be0da647e9844845f191a000877e",
@@ -266,7 +266,7 @@
     ".agents/skills/reversa/references/step-02-resume.md": "a77d7d9879d1f9c31e8a311b15968b62601cf35d3390ea2e01753a04efab4022",
     ".agents/skills/reversa/references/step-03-specs-organization.md": "608fa3e4b83cb6d59214823841706de3a37c24bb911fa175ada88bb2b068896f",
     ".agents/skills/reversa/references/step-04-regression-check.md": "f09b751ba77a2eec54bdbf18daca597be2c9097740d9c6916ac640235ad33001",
-    ".reversa/central/README.md": "b9854c5b56b8834efd3b15222bc607e45a1da1f47eeaf90d050220cc3e7f7c99",
+    ".reversa/central/README.md": "84d1604761fc32c23d36b9d9eeb0cb199784b3ed6c3a725a5fbf56e5b54d775b",
     ".reversa/central/THIRD_PARTY_NOTICES.md": "4ac65d951f8c6011c3dc2edbe63b7391fa5286ee6f212807a85b4349df37b6a3",
     ".reversa/central/atividade.mjs": "79c063320b5530813fd3fdbd5794ada2253fac87984ad1c63d1cf654a46ee530",
     ".reversa/central/auditoria.mjs": "95bc0e42e6d35a852c276b2b8bcaaf0e79cc4d6b3b1cb4d545778080930de0b8",
@@ -277,8 +277,8 @@
     ".reversa/central/escopo.mjs": "ed9a4b4c7db6067ac144702c2290e3014d1ce54fe6f42da9d2ab9e6f6df20774",
     ".reversa/central/espaco.mjs": "642f5db62f61fc4a6469f0ac64e225be88c4bc1f0c30242b7786e00609aeb523",
     ".reversa/central/impacto.mjs": "2cb9f36e47256e61d9735a1480bbafcf55852b585751dbd9b087e8c7e089bec5",
-    ".reversa/central/monitor.mjs": "bd67e96da3307525d7d5757221408873f2cfab84966c5ff8eb40d97928607b09",
-    ".reversa/central/parecer-ia.mjs": "2e17b24aee73f5f50252b336922c17e06cc29b2c6a1f82840663b9c69cb21619",
+    ".reversa/central/monitor.mjs": "255204cc8263017d3b64d0246aecd466681ef4eec2be10578a0a29d9f02e8c7f",
+    ".reversa/central/parecer-ia.mjs": "1930efaccce00f9e69d6fbb888c8b3b7cebd9376ebb094c512b2f4061cefcc98",
     ".reversa/central/pesado.mjs": "af1ef8a63b925b9c98cfc60ade27a665b5205d686b3bbd71781ed5c7366c3abe",
     ".reversa/central/publicar.mjs": "e1a8f97b538a56c110b6dce7b9f630065fbb5491d101fa27ff189c9740a147a0",
     ".reversa/central/puxar.mjs": "26be83132582b2e2543882cd2d9818ae66da27b83b0fd619e8bba634677bae2c",
@@ -291,9 +291,9 @@
     ".reversa/templates/quality-template.md": "f7595ae00f44ce3bc6dc67a3bbdb29e5c5d8a89e6f02b5acfbbd686aa5fb04d5",
     ".reversa/templates/requirements-template.md": "dc7afce8c9808a5a79cbb6b4c88a64dfa340e57863d68249a9ac3b76ce338407",
     ".reversa/templates/roadmap-template.md": "aec902a1db408a8809f42c5cc056b5c734142c4d7b30636e03213dd2c8076ee4",
-    ".reversa/version": "11f80cb2d7672e4b1f1dc56e7b72ba678bca1de74f7dc28e8d4430f25683551d",
-    "AGENTS.md": "eada6740cde4029f949ec3baa43c7c79ae3b631d493d0d1c751e0dd1b4527588",
-    "CLAUDE.md": "eada6740cde4029f949ec3baa43c7c79ae3b631d493d0d1c751e0dd1b4527588",
-    "GEMINI.md": "eada6740cde4029f949ec3baa43c7c79ae3b631d493d0d1c751e0dd1b4527588"
+    ".reversa/version": "2c9742262342593fa6912be6a7088341c4d78a126289b11dd07e085bd7a14996",
+    "AGENTS.md": "831e23b9643d96daa2478c6ce426b5342c04be44ba35edc4ce2f6a82da2ba283",
+    "CLAUDE.md": "831e23b9643d96daa2478c6ce426b5342c04be44ba35edc4ce2f6a82da2ba283",
+    "GEMINI.md": "831e23b9643d96daa2478c6ce426b5342c04be44ba35edc4ce2f6a82da2ba283"
   }
 }

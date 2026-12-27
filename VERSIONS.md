@@ -2,6 +2,12 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.20.2
+
+[Referências oficiais para revisão](payload/.reversa/central/README.md#referências-oficiais-8202). Um hash com nove algarismos seguidos podia bloquear o lock de uma atualização. As expressões de proteção também podiam ser confundidas com ordens. O monitor agora aceita referências locais a commits aprovados pelo operador e confere a origem, a tag, o manifesto, o caminho e os bytes. A comparação integral, seu digest, as reservas e o orçamento permanecem iguais.
+
+**Migração.** Atualize o monitor e o adaptador juntos, inclusive nas cópias externas. Não há migração de fila nem cadastro automático de confiança. Informe as versões de origem e destino com `--oficial` na consulta, na autorização e na execução agendada que precisar delas. Sem essas referências prevalece a inspeção conservadora. Não reinicie uma chamada pendente nem altere o candidato para instalar o monitor.
+
 ## v8.20.1
 
 Corrige o falso positivo `AZ_ORDEM` nos rótulos de auditoria em Markdown, incluindo `## Veredito`. A conferência distingue linhas literais de relatório de ordens ao revisor. A revisão continua recebendo a comparação completa, sem alterar o digest nem retirar a documentação. A filtragem de dados protegidos continua obrigatória.

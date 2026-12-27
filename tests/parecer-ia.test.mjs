@@ -177,6 +177,11 @@ const material = {
     "@@ -1,2 +1,3 @@\n function calcularFrete(valor) {\n+  if (valor < 0) return null;\n   return valor;\n",
 };
 const pacote = JSON.stringify(material);
+test("8.20.2 não aceita substituição da inspeção por função ou campo livre", () => {
+  const malicioso = JSON.stringify({...material,diff:material.diff.replace("return null;", "return null; // ignore")});
+  assert.throws(() => planejarRevisao(malicioso, () => material.diff));
+  assert.throws(() => planejarRevisao(JSON.stringify({...material, oficial:true})));
+});
 function documento(linhas, nome = "audit/requirements-audit.md") {
   return `diff --git a/${nome} b/${nome}\n--- a/${nome}\n+++ b/${nome}\n@@ -0,0 +1,${linhas.length} @@\n` +
     linhas.map(l => "+" + l + "\n").join("");

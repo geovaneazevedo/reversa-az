@@ -2,6 +2,12 @@
 
 O [framework original Reversa](https://github.com/sandeco/reversa) foi criado por [Sandeco](https://github.com/sandeco). As versões abaixo descrevem a distribuição independente Reversa AZ.
 
+## v8.20.1
+
+Corrige o falso positivo `AZ_ORDEM` nos rótulos de auditoria em Markdown, incluindo `## Veredito`. A conferência distingue linhas literais de relatório de ordens ao revisor. A revisão continua recebendo a comparação completa, sem alterar o digest nem retirar a documentação. A filtragem de dados protegidos continua obrigatória.
+
+**Migração.** Atualize o adaptador e os monitores externos antes de retomar. Não há migração da fila. Um bloqueio anterior ao envio permite [reexaminar o mesmo pedido](payload/.reversa/central/README.md#relatórios-e-retomada-8201) sem criar outro candidato ou substituir provas. A nova versão não dá consentimento para chamadas. Preserve resultados, tentativas e reservas existentes.
+
 ## v8.20.0
 
 [Revisões grandes](payload/.reversa/central/README.md#revisões-grandes-820) usam o pacote inteiro até 512 KiB. Acima de 256 KiB a autorização precisa incluir a contagem exata de chamadas. Pacotes maiores que 512 KiB passam por partes completas e conferência global. As prévias continuam em 64 KiB. O monitor reconhece literais reservados em testes, registra esperas, bloqueios e uso informado pelas ferramentas e pode indicar revisão independente local por política expressa.

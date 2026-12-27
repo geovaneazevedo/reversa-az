@@ -590,6 +590,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       (x.bloqueio==="AZ_TAMANHO" || (x.pronto && semLogin)) &&
       !fila.reservas.has(x.key) && !fila.reservas.has(alternativa(x.key));
   }
+  const validadeAceite = 86400000;
   if(modo==="autorizar") {
     const x=novos.find(x=>x.id===id && x.p.chave===chave);
     demandar(!pausado() && x?.pronto && !x.interna && x.pedido===pedido &&
@@ -600,7 +601,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     if(!x.p.tecnico) material(g,x.p);
     const velho=cfg.aceites[x.key];
     demandar(!velho || velho.fim<=hora() || velho.pedido!==pedido);
-    cfg.aceites[x.key]={pedido,fim:hora()+86400000,...(x.p.tecnico && {digest,modelos,maxChamadas})};
+    cfg.aceites[x.key]={pedido,fim:hora()+validadeAceite,...(x.p.tecnico && {digest,modelos,maxChamadas})};
     salvar(cfg);
     if (!x.p.tecnico) return {id,chave,autorizada:true};
     // A autorização técnica é também o disparo. A agenda só recupera pendências.
@@ -620,7 +621,11 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     const salvo=r && existsSync(join(g.pasta,r.nonce+".retorno"));
     const pendente=p.tecnico && r && r.pedido===x.pedido && conciliacao(g.pasta,r.nonce);
     const marco=r?.estado==="iniciada"?marcoTentativa(r):r?.inicio??0;
-    const idle=hora()-Math.max(x.atividade,marco);
+    // O tempo bloqueado antes do primeiro aceite não é inatividade do revisor.
+    // O aceite já guarda o vencimento. Não altere reservas nem migre o histórico.
+    const aceite=p.tecnico && !r && !interna && a?.pedido===x.pedido && a.digest===x.digest && a.fim>contagem
+      ? a.fim-validadeAceite : 0;
+    const idle=hora()-Math.max(x.atividade,marco,aceite);
     const prazo=p.tecnico ? (idle>=900000?15:idle>=600000?10:idle>=300000?5:0) : undefined;
     if (p.tecnico && !interna && !salvo && !pendente && (!r || r.pedido===x.pedido)) {
       if(r?.estado==="bloqueada" && r.categoria!=="AZ_MODELO" && !r.unidades) x.trocar="falha";

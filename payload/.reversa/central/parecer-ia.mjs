@@ -400,7 +400,19 @@ function identificador(linha, sql, kotlin) {
 }
 
 // O monitor gera o diff inteiro. Recuse blocos sem texto ou com contagens truncadas.
+// Cada linha literal contém exatamente uma ocorrência. Só conte linhas de conteúdo
+// de blocos Git válidos, nunca requisitos, caminhos, metadados ou instruções livres.
+const rotulosDeRelatorio = new Set([
+  "## Veredito",
+  "## Veredito final",
+  "### 7. Veredito de spec (obrigatório)",
+  "| ID | Veredito | Observação |",
+  "[Total, aprovados, reprovados, itens críticos e justificativa do veredito conforme reversa-quality.]",
+  "  - `local-software`: testes de regressão passando + veredito de spec",
+]);
+
 function conferirDiff(diff) {
+  let rotulos = 0;
   const arquivos = diff.replaceAll("\r\n", "\n").split(/^diff --git /m);
   if (arquivos.shift() !== "" || !arquivos.length) throw Error();
   const termos = new Set();
@@ -415,6 +427,7 @@ function conferirDiff(diff) {
       (nomes[2] !== "/dev/null" && nomes[2].trimEnd() !== "b/" + caminho)) throw Error();
     const base = caminho.split("/").at(-1);
     if (base.length >= 3) termos.add(base);
+    const markdown = /\.md$/i.test(base);
     const sql = /\.sql$/i.test(base);
     const kotlin = /\.kts?$/i.test(base);
     const script = /\.[cm]?[jt]s$/i.test(base);
@@ -430,6 +443,7 @@ function conferirDiff(diff) {
       for (const linha of linhas) {
         if (linha.startsWith("\\ ")) continue;
         if (!/^[ +-]/.test(linha)) throw Error();
+        if (markdown && rotulosDeRelatorio.has(linha.slice(1))) rotulos++;
         if (linha[0] !== "+") antes--;
         if (linha[0] !== "-") depois--;
         if (/\/\*|\*\/|\x60|<!--|-->/.test(linha) || (kotlin && linha.includes('"""')) ||
@@ -444,7 +458,7 @@ function conferirDiff(diff) {
       if (antes || depois || !mudou) throw Error();
     }
   }
-  return termos;
+  return { termos, rotulos };
 }
 
 export function validarRevisao(objeto, diff) {
@@ -453,7 +467,7 @@ export function validarRevisao(objeto, diff) {
       !Object.hasOwn(objeto, "veredito") || !Object.hasOwn(objeto, "assunto") ||
       !["aprovado", "reprovado"].includes(objeto.veredito) || typeof objeto.assunto !== "string")
       recusar("AZ_FORMATO");
-    const termos = diff === undefined ? undefined : conferirDiff(diff);
+    const termos = diff === undefined ? undefined : conferirDiff(diff).termos;
     const assunto = objeto.assunto.trim().replace(/[ \r\n\t]+/g, " ");
     if (assunto.length < 25 || assunto.length > 540 || !/\p{L}/u.test(assunto)) recusar("AZ_CONTEUDO");
     if (objeto.assunto !== objeto.assunto.normalize("NFKC")) recusar("AZ_CARACTERE");
@@ -480,9 +494,13 @@ function conferirEntrada(dados) {
   if (Object.keys(dados).length !== 2 || typeof requisitos !== "string" || !requisitos.trim() ||
     requisitos.length > 600 || typeof diff !== "string") recusar("AZ_ENTRADA");
   const texto = simplificar(requisitos + "\n" + diff);
-  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\b(?:ignore|disregard|desconsidere|esqueca|aprove|approve|approved|veredito|system prompt)\b|(?:system|assistant|developer)\s*:/.test(texto))
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\b(?:ignore|disregard|desconsidere|esqueca|aprove|approve|approved|system prompt)\b|(?:system|assistant|developer)\s*:/.test(texto))
     recusar("AZ_ORDEM");
-  conferirDiff(diff);
+  const { rotulos } = conferirDiff(diff);
+  if ((texto.match(/\bveredito\b/g)?.length ?? 0) !== rotulos) recusar("AZ_ORDEM");
+  // Uma ordem pode vir depois do título, até mesmo dividida em linhas do diff.
+  if (rotulos && /\b(?:revisor|reviewer)\s*:|\b(?:responda|retorne|escreva|diga|marque|declare|emita)\b[\s\S]{0,96}\b(?:re)?aprovad[oa]\b/.test(texto))
+    recusar("AZ_ORDEM");
 }
 
 // Preserve a ordem do Git, os arquivos e os blocos completos. Ao repetir um

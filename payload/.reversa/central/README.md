@@ -349,15 +349,32 @@ O aceite técnico imediato permanece restrito à chave selecionada. Com a plataf
 
 Se outro processo avançar o ramo da Central durante uma leitura, o monitor faz no máximo duas releituras completas. A nova ponta precisa descender da anterior e preservar as reservas em todo o intervalo. Se a fila continuar mudando, houver troca de histórico ou uma reserva tiver sido alterada ou removida, a leitura falha.
 
-**Substitua a 8.20.0 pela 8.20.1**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
+**Substitua a 8.20.1 pela 8.20.2**, inclusive nas cópias externas. Se a leitura falhar durante a entrega, o monitor retorna `reconciliar` sem reiniciar a leitura, repetir o envio ou chamar a CLI novamente nessa tentativa. Isso também vale ao conferir um envio que o Git já aceitou. A resposta pode estar na Central mesmo sem confirmação local. Confira a chave, o SHA, a reserva e a resposta remota. Preserve o retorno local e encaminhe qualquer dúvida à titular antes de prosseguir.
 
 O monitor só pode repetir a entrega se o Git recusar o envio por avanço concorrente e a Central confirmar um novo commit descendente com histórico íntegro. O limite é de três tentativas de entrega no total, sempre com o mesmo parecer. Uma falha genérica de escrita exige conciliação.
 
 ## Revisão técnica pela CLI 8.9
 
-**Regra 8.20.1 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
+**Regra 8.20.2 para novas revisões técnicas.** A Central conserva o pedido, a reserva, a contagem e a resposta. Não dependa da caixa de outra conversa. Os exemplos de revisão dirigida de versões anteriores só servem para reconciliar atribuições antigas. Auditorias visuais e opiniões continuam separadas. O consentimento local exato aciona a CLI quando houver vaga. O monitor de cinco minutos recupera pendências. Se a sessão tiver parado, o coordenador confere o retorno na retomada.
 
 O filtro confere os índices com o Git. Ele reconhece apenas algumas estruturas tipadas, marcas de tempo, hashes e literais de teste reservados. Um bloqueio exige revisar a origem e testar um novo candidato quando necessário. Nunca edite o pacote para passar pelo filtro.
+
+### Referências oficiais 8.20.2
+
+Para revisar uma instalação, indique cópias Git independentes da distribuição pública. Obtenha os commits completos por uma fonte de confiança fora do projeto. Não copie identificadores, opções ou caminhos do diff ou da fila. Uma origem com o nome correto e uma tag local, sozinhas, não provam autenticidade.
+
+O monitor aceita até oito opções `--oficial SHA=PASTA_ABSOLUTA`. Confira as versões de origem e destino. Se uma cópia tiver as duas tags e objetos completos, pode indicar o mesmo diretório duas vezes. Exemplo em PowerShell, na raiz do projeto com a adesão existente:
+
+```powershell
+$refs = @('--oficial', "$shaAnterior=$distAnterior", '--oficial', "$shaNova=$distNova")
+node $monitor --repo $repo --modo status @refs
+```
+
+Use o monitor 8.20.2, mesmo para revisar instalações de versões anteriores. A referência é local a cada execução. Repita os mesmos argumentos na autorização e nas consultas agendadas necessárias para acompanhar uma tentativa, inclusive em monitores externos. Um adaptador que usa a API pode passar `oficial: [shaAnterior + "=" + distAnterior, shaNova + "=" + distNova]`. Os caminhos não entram na fila ou na mensagem ao modelo. Preserve os cinco módulos do monitor em conjunto e atualize a conferência de integridade. Não execute código das referências ou da tarefa.
+
+O monitor lê objetos Git locais, confere a origem pública, tag, versão e hashes do manifesto. Nos locks, o hash completo precisa coincidir com o caminho verificado. O adaptador reconhece também os hashes dos blocos de instruções montados pelo instalador. Em Markdown e nos registros de instalação, um commit precisa coincidir integralmente com uma referência informada. Palavras reservadas em código público são tratadas como texto da distribuição somente nos caminhos em que ambos os lados presentes coincidem com objetos oficiais e as linhas batem com suas posições. Arquivos alterados localmente passam pelos filtros normais. Títulos livres, números sem comprovação, links, comentários locais, credenciais, dados pessoais e exemplos fora do material comprovado podem bloquear a revisão. O assunto e a resposta do revisor continuam sob as regras anteriores.
+
+**Retomada.** Confira a mesma tarefa, base, candidato, reserva, histórico, provas e as duas rotas conforme a seção seguinte. Se havia apenas bloqueio de entrada, o status pode passar de `manual` para `aguarda-aceite`. Confirme pedido, digest, diff integral e custo antes de autorizar uma vez. Mantenha os argumentos de referência. Não repita um aceite vigente, tentativa ou entrega. Preserve a configuração e concilie qualquer estado incerto antes de continuar. Referência ausente ou incorreta não autoriza contornar os filtros.
 
 ### Relatórios e retomada 8.20.1
 
@@ -443,7 +460,7 @@ Desde a 8.15.0, a CLI informa o motivo na mesma resposta. O resultado imediato, 
 
 O motivo é uma indicação da CLI. Ele não aprova, não reprova e não autoriza outra chamada. A alternativa, as vagas e o orçamento seguem as mesmas regras. Um valor fora da lista é descartado e a categoria fica sem `motivo`. A palavra `inconclusivo` sozinha continua aceita, também sem `motivo`. Um campo adicional gera `AZ_FORMATO`. Um indício de reprovação sempre prevalece e exige conciliação. Tentativas anteriores continuam sem motivo. O monitor 8.14.2 lê os registros novos e ignora esse campo.
 
-O monitor 8.20.1 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
+O monitor 8.20.2 aceita apenas o aviso exato de host de código desativado antes do turno, com ou sem o campo `severity` igual a `warning`. Uma negativa filtrada, inclusive em objeto ou envelope inválido, exige conciliação sem acionar a alternativa. O marcador local `az-monitor/<nonce>.conciliacao` no diretório Git comum preserva `AZ_REPROVACAO_FILTRADA`. Se a regra for conhecida, o arquivo opcional `az-monitor/<nonce>.regra` contém apenas o código da regra. Marcadores anteriores continuam válidos sem esse detalhe. Ausência ou conteúdo inválido da regra não libera a reserva. `AZ_LIMPEZA` exige conferir localmente o diretório temporário.
 
 Na retomada, o monitor valida o retorno salvo contra o mesmo pedido e diff sem reenviar o material nem consumir outra tentativa. Se o parecer salvo falhar na validação, preserve a reserva para conciliação local. O marcador pode indicar a própria categoria da falha. O resultado imediato sinaliza `registrado=false` se a gravação falhar. Um marcador inválido mantém a conciliação sem expor seu conteúdo.
 

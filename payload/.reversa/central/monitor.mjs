@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { check, versao } from "./check.mjs";
 import { conferirTentativas, marcoTentativa, restricaoFila, candidato, conferirFormato, idPattern, lerJson } from "./rito.mjs";
 import { alternativa, codigoTentativa as codigo, conflito, registrar, rotaTecnica, validarArtefato } from "./colaboracao.mjs";
-import { autenticado, parecer, planejarRevisao, revisarPlano, usoMedido, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
+import { autenticado, parecer, planejarRevisao, referenciasOficiais, revisarPlano, usoMedido, validarRevisao, modeloValido, motivosInconclusivos } from "./parecer-ia.mjs";
 
 const ref = "refs/heads/codex/reversa-central";
 const base = ".reversa/central/";
@@ -326,8 +326,11 @@ function pacote(g,s,p) {
   demandar((diff.match(/^diff --git /gm)??[]).length===paths.length &&
     (diff.match(/^@@ /gm)??[]).length>=paths.length &&
     !/^(?:Binary files |GIT binary patch|(?:new file mode |deleted file mode |old mode |new mode |index .* )(?:120000|160000))/m.test(diff));
-  const conteudo=JSON.stringify({requisitos:validarTexto(p.assunto),diff:validarDiff(diff,g.git([...args,"--raw","-z",base,p.sha,"--"]).toString("utf8"))});
-  return conteudo;
+  const bruto=g.git([...args,"--raw","-z",base,p.sha,"--"]).toString("utf8");
+  const inspecao=g.refs && g.refs(g.git([...args,"--raw","--no-abbrev","-z",base,p.sha,"--"]).toString("utf8"));
+  validarDiff(inspecao?inspecao(diff):diff,bruto);
+  const conteudo=JSON.stringify({requisitos:validarTexto(p.assunto),diff});
+  return {conteudo,inspecao};
 }
 
 function pedidos(fila) {
@@ -482,7 +485,7 @@ async function drenar(grupos, vagas, ativas, executar) {
   return resultados;
 }
 
-export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite,codex,claude,vagas:novaCapacidade,maxChamadas,revisaoLocal,autor,sha}) {
+export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,digest,pedido,local,modelo,agora,disponivel,limite:novoLimite,codex,claude,vagas:novaCapacidade,maxChamadas,revisaoLocal,autor,sha,oficial}) {
   demandar(modo==="encaminhar" || (autor===undefined && sha===undefined));
   demandar(maxChamadas===undefined || (modo==="autorizar" && Number.isSafeInteger(maxChamadas) && maxChamadas>=1 && maxChamadas<=17));
   demandar(revisaoLocal===undefined || (modo==="politica" && ["permitir","desativar"].includes(revisaoLocal)));
@@ -493,6 +496,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     ["ativar","configurar","paralelismo","modelos","autorizar","consultar","status","pausar","retomar","politica","encaminhar"].includes(modo));
   demandar(local ? typeof modelo==="function" : !modelo && agora===undefined && disponivel===undefined);
   const g=origem(cwd,repo,local,["pausar","retomar","modelos","paralelismo","politica"].includes(modo));
+  if(oficial) g.refs=referenciasOficiais(oficial);
   const pausa=join(g.pasta,"pausa");
   const pausado=()=>existsSync(pausa);
   const arquivo=join(g.pasta,"adesao.json");
@@ -576,8 +580,9 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     if (x.p.tecnico && x.entregavel) {
       x.elegivel=x.pronto;
       try {
-        x.conteudo=pacote(g,x.s,x.p);
-        x.plano=planejarRevisao(x.conteudo);
+        const pacoteAtual=pacote(g,x.s,x.p);
+        x.conteudo=pacoteAtual.conteudo;
+        x.plano=planejarRevisao(x.conteudo,pacoteAtual.inspecao);
         x.digest=versao(x.conteudo);
       } catch (erro) {
         x.bloqueio=["AZ_FILTRO","AZ_ORDEM","AZ_TAMANHO","AZ_LIMITE"].includes(erro.code)?erro.code:"AZ_INTEGRIDADE";
@@ -606,7 +611,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
     if (!x.p.tecnico) return {id,chave,autorizada:true};
     // A autorização técnica é também o disparo. A agenda só recupera pendências.
     // Releia a fila, a pausa e o aceite exato. Não consuma a vez de outra tarefa.
-    return monitor({cwd,repo,local,modelo,agora,disponivel,modo:"consultar",id,chave,pedido,digest});
+    return monitor({cwd,repo,local,modelo,agora,disponivel,oficial,modo:"consultar",id,chave,pedido,digest});
   }
   if(imediato) {
     const alvo=novos.find(x=>x.id===id && x.p.chave===chave);
@@ -715,8 +720,8 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
   // geral redespacha apenas chaves distintas numa fotografia finita da fila.
   if(!imediato && grupos.codex.length+grupos.claude.length>1) {
     const lote=await drenar(grupos,vagas,ativas,({id,chave,pedido,digest})=>
-      monitor({cwd,repo,local,modelo,agora,disponivel,modo:"consultar",id,chave,pedido,digest}));
-    return {...await monitor({cwd,repo,local,modelo,agora,disponivel,modo:"status"}),lote};
+      monitor({cwd,repo,local,modelo,agora,disponivel,oficial,modo:"consultar",id,chave,pedido,digest}));
+    return {...await monitor({cwd,repo,local,modelo,agora,disponivel,oficial,modo:"status"}),lote};
   }
   const idx=avisos.findIndex(x=>["pronta","devolver"].includes(x.estado));
   if (idx<0) return status;
@@ -742,7 +747,7 @@ export async function monitor({cwd=process.cwd(),repo,modo="consultar",id,chave,
       !atual || identidade(atual.origem??atual.p)!==a.pedido ||
       JSON.stringify(fila.reservas.get(rota))!==JSON.stringify(reserva)) return;
     if(x.p.tecnico && ((reserva.modeloSolicitado??undefined)!==modeloSolicitado ||
-      JSON.stringify(selecionarModelos(a.modelos))!==JSON.stringify(autorizados) || a.digest!==x.digest || versao(pacote(g,atual.s,atual.p))!==a.digest)) return;
+      JSON.stringify(selecionarModelos(a.modelos))!==JSON.stringify(autorizados) || a.digest!==x.digest || versao(pacote(g,atual.s,atual.p).conteudo)!==a.digest)) return;
     return atual.p;
   }
   if(!retomada) {
@@ -888,7 +893,8 @@ export function prioridadeNormal(sistema=os) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   prioridadeNormal();
   try {
-    const {values}=parseArgs({options:Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas","max-chamadas","revisao-local","autor","sha"].map(k=>[k,{type:"string"}]))});
+    const options=Object.fromEntries(["repo","modo","id","chave","digest","pedido","limite","codex","claude","vagas","max-chamadas","revisao-local","autor","sha"].map(k=>[k,{type:"string"}]));
+    const {values}=parseArgs({options:{...options,oficial:{type:"string",multiple:true}}});
     if (values["max-chamadas"]!==undefined) values.maxChamadas=Number(values["max-chamadas"]);
     values.revisaoLocal=values["revisao-local"];
     if(values.vagas!==undefined && values.vagas!=="sem-teto") {

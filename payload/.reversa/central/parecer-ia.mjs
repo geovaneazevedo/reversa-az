@@ -1,4 +1,5 @@
 import childProcess from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -489,26 +490,138 @@ export function validarRevisao(objeto, diff) {
 }
 
 const teto = 512 * 1024;
-function conferirEntrada(dados) {
+// Referências locais escolhidas pelo operador, nunca pela fila. Leia objetos do
+// commit fixado, sem confiar na árvore de trabalho, no lock proposto ou na tag só.
+const inspecoes = new WeakSet();
+function exigirReferencia(ok) {
+  if (!ok) recusar("AZ_INTEGRIDADE");
+}
+export function referenciasOficiais(oficial) {
+  const versao = bytes => createHash("sha256").update(bytes).digest("hex");
+  const blobs=new Map(), hashes=new Map(), commits=new Set();
+  const adicionar=(mapa,nome,valor)=>{
+    if(!mapa.has(nome)) mapa.set(nome,new Set());
+    mapa.get(nome).add(valor);
+  };
+  exigirReferencia(Array.isArray(oficial) && oficial.length>0 && oficial.length<=8);
+  for(const item of oficial) {
+    const m=/^([a-f0-9]{40})=(.+)$/.exec(item);
+    exigirReferencia(m && isAbsolute(m[2]));
+    const [,sha,dir]=m;
+    const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)));
+    const git=(args,input)=>childProcess.execFileSync("git",["--no-replace-objects",...args],{
+      cwd:dir,env:{...env,GIT_NO_LAZY_FETCH:"1",GIT_TERMINAL_PROMPT:"0"},input,
+      timeout:30000,windowsHide:true,maxBuffer:32*1024*1024,stdio:["pipe","pipe","pipe"]});
+    const str=(...args)=>git(args).toString().trim();
+    exigirReferencia(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)geovaneazevedo\/reversa-az(?:\.git)?$/.test(str("remote","get-url","--all","origin")));
+    const {version,files}=lerJson(git(["cat-file","blob",sha+":manifest.json"]));
+    exigirReferencia(/^\d+\.\d+\.\d+$/.test(version) && str("rev-parse","refs/tags/v"+version+"^{commit}")===sha &&
+      str("cat-file","blob",sha+":VERSION")===version);
+    const nomes=Object.keys(files);
+    exigirReferencia(nomes.includes(".reversa/version") && nomes.every(n=>!/[\r\n\0]/.test(n)));
+    const dados=git(["cat-file","--batch"],nomes.map(n=>sha+":payload/"+n+"\n").join(""));
+    let i=0;
+    for(const nome of nomes) {
+      const fim=dados.indexOf(10,i);
+      exigirReferencia(fim>i);
+      const cab=/^([a-f0-9]{40}) blob (\d+)$/.exec(dados.toString("ascii",i,fim));
+      exigirReferencia(cab);
+      i=fim+1+Number(cab[2]);
+      const bytes=dados.subarray(fim+1,i);
+      exigirReferencia(dados[i++]===10 && versao(bytes)===files[nome]);
+      if(nome===".reversa/version") exigirReferencia(bytes.toString().trim()===version);
+      blobs.set(nome+"\0"+cab[1],bytes.toString("utf8").split("\n"));
+      adicionar(hashes,nome,files[nome]);
+      if(["AGENTS.md","CLAUDE.md","GEMINI.md"].includes(nome)) {
+        const bloco="<!-- BEGIN REVERSA PRO -->\n"+bytes+(bytes.at(-1)===10?"":"\n")+"<!-- END REVERSA PRO -->\n";
+        adicionar(hashes,nome,versao(bloco));
+      }
+    }
+    exigirReferencia(i===dados.length);
+    commits.add(sha);
+  }
+  return bruto=>inspecaoOficial({blobs,hashes,commits},bruto);
+}
+
+// Um nome ou prefixo de objeto não é prova. Compare os dois lados do Git
+// com blobs completos do mesmo caminho nas versões públicas confirmadas.
+function inspecaoOficial(refs, bruto) {
+  const publicos=new Map(), campos=bruto.split("\0");
+  exigirReferencia(campos.pop()==="" && campos.length%2===0);
+  for(let i=0;i<campos.length;i+=2) {
+    const nome=campos[i+1];
+    const m=/^:(?:000000|100644|100755) (?:000000|100644|100755) ([a-f0-9]{40}) ([a-f0-9]{40}) [AMD]$/.exec(campos[i]);
+    exigirReferencia(m);
+    const lados=m.slice(1).map(id=>/^0{40}$/.test(id)?[]:refs.blobs.get(nome+"\0"+id));
+    if(lados.every(Boolean)) publicos.set(nome,{lados,contextos:new Set(lados[0])});
+  }
+  const inspecionar=diff=>{
+    let publico, antes, depois, lock=false, md=false, bloco=false;
+    return diff.split("\n").map(linha=>{
+      if(linha.startsWith("diff --git ")) {
+        const m=/^diff --git a\/(.+) b\/\1$/.exec(linha);
+        exigirReferencia(m);
+        publico=publicos.get(m[1]);
+        lock=[".reversa/reversa-pro.lock.json",".reversa/az-workslot.json","manifest.json"].includes(m[1]);
+        md=/\.md$/i.test(m[1]);
+        bloco=false;
+      } else if(linha.startsWith("@@ ")) {
+        bloco=true;
+        if(publico) {
+          const faixa=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(linha);
+          exigirReferencia(faixa);
+          antes=Number(faixa[1])-1;
+          depois=Number(faixa[2])-1;
+          const contexto=linha.slice(faixa[0].length);
+          if(contexto.startsWith(" ") && publico.contextos.has(contexto.slice(1))) return faixa[0];
+        }
+      } else if(bloco && /^[ +-]/.test(linha)) {
+        if(publico) {
+          const texto=linha.slice(1);
+          if(linha[0]!=="+") exigirReferencia(publico.lados[0][antes++]===texto);
+          if(linha[0]!=="-") exigirReferencia(publico.lados[1][depois++]===texto);
+          return linha[0]+".";
+        }
+        if(lock) linha=linha.replace(/^([ +-][ \t]*"([^"\\]+)":\s*")([a-f0-9]{64})(",?\r?)$/,
+          (todo,prefixo,nome,hash,fim)=>refs.hashes.get(nome)?.has(hash)?prefixo+"hash"+fim:todo);
+        if(md || lock) linha=linha.replace(/\b[a-f0-9]{40}\b/g,id=>refs.commits.has(id)?"commit":id);
+      }
+      return linha;
+    }).join("\n");
+  };
+  inspecoes.add(inspecionar);
+  return inspecionar;
+}
+
+// A prova é local, vinculada à parte exata. Nunca aceite uma exceção no JSON
+// recebido nem repasse a representação de inspeção ao modelo.
+const partesOficiais = new WeakMap();
+function conferirEntrada(dados, inspecao) {
   const { requisitos, diff } = dados;
   if (Object.keys(dados).length !== 2 || typeof requisitos !== "string" || !requisitos.trim() ||
     requisitos.length > 600 || typeof diff !== "string") recusar("AZ_ENTRADA");
-  const texto = simplificar(requisitos + "\n" + diff);
+  const leitura = inspecao ? inspecao(diff) : diff;
+  const texto = simplificar(requisitos + "\n" + leitura);
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\b(?:ignore|disregard|desconsidere|esqueca|aprove|approve|approved|system prompt)\b|(?:system|assistant|developer)\s*:/.test(texto))
     recusar("AZ_ORDEM");
-  const { rotulos } = conferirDiff(diff);
+  const { rotulos } = conferirDiff(leitura);
   if ((texto.match(/\bveredito\b/g)?.length ?? 0) !== rotulos) recusar("AZ_ORDEM");
   // Uma ordem pode vir depois do título, até mesmo dividida em linhas do diff.
   if (rotulos && /\b(?:revisor|reviewer)\s*:|\b(?:responda|retorne|escreva|diga|marque|declare|emita)\b[\s\S]{0,96}\b(?:re)?aprovad[oa]\b/.test(texto))
     recusar("AZ_ORDEM");
+  if (inspecao) {
+    conferirDiff(diff);
+    partesOficiais.set(dados, { original:JSON.stringify(dados), inspecao });
+  }
 }
 
 // Preserve a ordem do Git, os arquivos e os blocos completos. Ao repetir um
 // cabeçalho, conte também seus bytes escapados e a repetição dos requisitos.
-export function planejarRevisao(conteudo) {
+export function planejarRevisao(conteudo, inspecao) {
+  if (inspecao) exigirReferencia(inspecoes.has(inspecao));
   const bytes = Buffer.byteLength(conteudo);
   const dados = lerJson(conteudo);
-  conferirEntrada(dados);
+  conferirEntrada(dados, inspecao);
   if (bytes <= teto) return {bytes, faixa:bytes <= teto/2 ? "integral" : "ampliada", chamadas:1, partes:[dados]};
   if (bytes > 4 * 1024 * 1024) recusar("AZ_TAMANHO");
   const { requisitos, diff } = dados;
@@ -546,7 +659,7 @@ export function planejarRevisao(conteudo) {
   }
   fechar();
   if (partes.length > 16 || partes.length < 2) recusar("AZ_TAMANHO");
-  for (const parte of partes) conferirEntrada(parte);
+  for (const parte of partes) conferirEntrada(parte, inspecao);
   // Reserve espaço até para 540 caracteres escapados em cada parecer.
   const panorama = partes.map(p => ({arquivos:nomesDoDiff(p.diff),parecer:""}));
   if (Buffer.byteLength(JSON.stringify({requisitos,partes:panorama}))+3240*partes.length > teto)
@@ -570,7 +683,9 @@ export async function revisarPlano(plano, opcoes, antes, modelo) {
       "Avalie os requisitos aplicáveis aqui e indique os efeitos e contratos relevantes para a conferência global posterior. " +
       "A ausência das demais partes é prevista. Se faltar contexto necessário para julgar esta parte, declare inconclusão. " +
       tecnica;
-    const bruto = await (modelo ? modelo(entrada) : revisarEntrada(entrada,orientacao));
+    const prova = partesOficiais.get(dados);
+    if (prova && prova.original !== entrada.conteudo) recusar("AZ_ENTRADA");
+    const bruto = await (modelo ? modelo(entrada) : revisarEntrada(entrada,orientacao,prova?.inspecao));
     if (plano.chamadas === 1) return bruto;
     const resposta = validarRevisao(bruto, dados.diff);
     if (resposta.veredito === "reprovado") return resposta;
@@ -592,7 +707,7 @@ export async function revisao(opcoes) {
   return revisarEntrada(opcoes,tecnica);
 }
 
-async function revisarEntrada(opcoes,orientacao) {
+async function revisarEntrada(opcoes,orientacao,inspecao) {
   const { plataforma, conteudo, modeloSolicitado, informarModelo, informarUso } = opcoes;
   let dados;
   try {
@@ -601,7 +716,7 @@ async function revisarEntrada(opcoes,orientacao) {
     if (informarModelo !== undefined && typeof informarModelo !== "function") throw Error();
     if (informarUso !== undefined && typeof informarUso !== "function") throw Error();
     dados = lerJson(conteudo);
-    conferirEntrada(dados);
+    conferirEntrada(dados,inspecao);
   } catch { recusar("AZ_ENTRADA"); }
   return consultarTecnica(opcoes,dados,orientacao,dados.diff);
 }
